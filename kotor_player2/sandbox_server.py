@@ -189,6 +189,73 @@ MAX_GALAXY_PLAYERS = 128
 DEFAULT_GALAXY_PLAYERS = 64
 
 
+def _clean_int(val, default: int, lo: int, hi: int) -> int:
+    fallback = max(lo, min(hi, int(default)))
+    if isinstance(val, bool) or val is None:
+        return fallback
+    if isinstance(val, int):
+        n = val
+    elif isinstance(val, float):
+        if not math.isfinite(val):
+            return fallback
+        n = int(val)
+    elif isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return fallback
+        try:
+            n = int(s)
+        except ValueError:
+            try:
+                f = float(s)
+            except (ValueError, OverflowError):
+                return fallback
+            if not math.isfinite(f):
+                return fallback
+            n = int(f)
+    else:
+        try:
+            f = float(val)
+            if not math.isfinite(f):
+                return fallback
+            n = int(f)
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+    return max(lo, min(hi, n))
+
+
+def _clean_float(val, default: float, lo: float, hi: float, ndigits: int = 2) -> float:
+    if isinstance(val, bool) or val is None:
+        f = float(default)
+    else:
+        try:
+            f = float(val)
+        except (TypeError, ValueError, OverflowError):
+            f = float(default)
+        if not math.isfinite(f):
+            f = float(default)
+    return round(max(lo, min(hi, f)), ndigits)
+
+
+def _clean_bool(val, default: bool) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return bool(default)
+    if isinstance(val, float) and not math.isfinite(val):
+        return bool(default)
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ('1', 'true', 'yes', 'on', 'y'):
+            return True
+        if s in ('0', 'false', 'no', 'off', 'n', ''):
+            return False
+        return bool(default)
+    return bool(val)
+
+
 @dataclass
 class SandboxServerConfig:
     server_name: str = 'KotOR: Unscripted Persistent Galaxy'
@@ -267,10 +334,12 @@ class SandboxServerConfig:
 
     def clean(self):
         self.server_name = ' '.join(str(self.server_name or 'KotOR Persistent Galaxy').split())[:48] or 'KotOR Persistent Galaxy'
-        self.port = max(1024, min(65535, int(self.port)))
-        self.max_players = max(1, min(MAX_PLAYERS_PER_ZONE, int(self.max_players)))
+        self.port = _clean_int(self.port, 27016, 1024, 65535)
+        self.max_players = _clean_int(self.max_players, DEFAULT_PLAYERS_PER_ZONE, 1, MAX_PLAYERS_PER_ZONE)
         raw_galaxy = getattr(self, 'max_galaxy_players', DEFAULT_GALAXY_PLAYERS)
-        self.max_galaxy_players = max(self.max_players, min(MAX_GALAXY_PLAYERS, int(raw_galaxy or DEFAULT_GALAXY_PLAYERS)))
+        if raw_galaxy in (0, '', None) or isinstance(raw_galaxy, bool):
+            raw_galaxy = DEFAULT_GALAXY_PLAYERS
+        self.max_galaxy_players = _clean_int(raw_galaxy, DEFAULT_GALAXY_PLAYERS, self.max_players, MAX_GALAXY_PLAYERS)
         self.password = str(self.password or '').strip()[:32]
         self.galaxy_mode = sandbox_mod.normalize_galaxy_mode(self.galaxy_mode)
         zid = str(self.zone_id or sandbox_mod.DEFAULT_HUB_ZONE_ID).strip().lower()
@@ -283,37 +352,37 @@ class SandboxServerConfig:
             elif self.galaxy_mode == 'k1' and zspec.game_id != 'k1':
                 zid = sandbox_mod.DEFAULT_HUB_ZONE_ID
         self.zone_id = zid
-        self.bot_count = max(0, min(8, int(self.bot_count)))
-        self.xp_multiplier = round(max(0.25, min(5.0, float(self.xp_multiplier))), 2)
+        self.bot_count = _clean_int(self.bot_count, 4, 0, 8)
+        self.xp_multiplier = _clean_float(self.xp_multiplier, 1.0, 0.25, 5.0, 2)
         max_unlock_lvl = 50 if self.galaxy_mode in ('k2', 'combined') else 20
-        self.jedi_unlock_level = max(1, min(max_unlock_lvl, int(self.jedi_unlock_level)))
-        self.camp_respawn_sec = max(15, min(3600, int(self.camp_respawn_sec)))
-        self.chest_respawn_sec = max(20, min(3600, int(self.chest_respawn_sec)))
-        self.boss_respawn_sec = max(30, min(7200, int(self.boss_respawn_sec)))
-        self.patrol_respawn_sec = max(15, min(3600, int(self.patrol_respawn_sec)))
-        self.npc_respawn_sec = max(10, min(3600, int(self.npc_respawn_sec)))
-        raw_ev_iv = int(self.event_interval_sec or 0)
+        self.jedi_unlock_level = _clean_int(self.jedi_unlock_level, 8, 1, max_unlock_lvl)
+        self.camp_respawn_sec = _clean_int(self.camp_respawn_sec, 90, 15, 3600)
+        self.chest_respawn_sec = _clean_int(self.chest_respawn_sec, 240, 20, 3600)
+        self.boss_respawn_sec = _clean_int(self.boss_respawn_sec, 600, 30, 7200)
+        self.patrol_respawn_sec = _clean_int(self.patrol_respawn_sec, 120, 15, 3600)
+        self.npc_respawn_sec = _clean_int(self.npc_respawn_sec, 60, 10, 3600)
+        raw_ev_iv = _clean_int(self.event_interval_sec, 2700, -1, 86400)
         self.event_interval_sec = 0 if raw_ev_iv <= 0 else max(60, min(86400, raw_ev_iv))
-        self.boss_hp_multiplier = round(max(2.0, min(12.0, float(self.boss_hp_multiplier))), 2)
-        self.boss_force_ward = bool(self.boss_force_ward)
-        self.rift_hold_sec = max(5, min(300, int(self.rift_hold_sec)))
-        self.enemy_scaling_per_player = round(max(0.0, min(2.0, float(self.enemy_scaling_per_player))), 2)
-        self.enemy_hp_multiplier = round(max(0.25, min(10.0, float(self.enemy_hp_multiplier))), 2)
-        self.enemy_damage_multiplier = round(max(0.25, min(5.0, float(self.enemy_damage_multiplier))), 2)
-        self.boss_damage_multiplier = round(max(0.25, min(5.0, float(self.boss_damage_multiplier))), 2)
-        self.credit_multiplier = round(max(0.25, min(10.0, float(self.credit_multiplier))), 2)
-        self.loot_drop_multiplier = round(max(0.25, min(5.0, float(self.loot_drop_multiplier))), 2)
-        self.vendor_price_multiplier = round(max(0.25, min(5.0, float(self.vendor_price_multiplier))), 2)
-        self.vendor_commission_pct = max(0, min(25, int(self.vendor_commission_pct)))
-        self.vendor_npc_buyer_window_sec = max(0, min(86400, int(self.vendor_npc_buyer_window_sec)))
-        self.vendor_npc_daily_cap_items = max(0, min(50, int(self.vendor_npc_daily_cap_items)))
-        self.vendor_npc_daily_cap_credits = max(0, min(100000, int(self.vendor_npc_daily_cap_credits)))
+        self.boss_hp_multiplier = _clean_float(self.boss_hp_multiplier, 5.0, 2.0, 12.0, 2)
+        self.boss_force_ward = _clean_bool(self.boss_force_ward, True)
+        self.rift_hold_sec = _clean_int(self.rift_hold_sec, 45, 5, 300)
+        self.enemy_scaling_per_player = _clean_float(self.enemy_scaling_per_player, 0.0, 0.0, 2.0, 2)
+        self.enemy_hp_multiplier = _clean_float(self.enemy_hp_multiplier, 1.0, 0.25, 10.0, 2)
+        self.enemy_damage_multiplier = _clean_float(self.enemy_damage_multiplier, 1.0, 0.25, 5.0, 2)
+        self.boss_damage_multiplier = _clean_float(self.boss_damage_multiplier, 1.0, 0.25, 5.0, 2)
+        self.credit_multiplier = _clean_float(self.credit_multiplier, 1.0, 0.25, 10.0, 2)
+        self.loot_drop_multiplier = _clean_float(self.loot_drop_multiplier, 1.0, 0.25, 5.0, 2)
+        self.vendor_price_multiplier = _clean_float(self.vendor_price_multiplier, 1.0, 0.25, 5.0, 2)
+        self.vendor_commission_pct = _clean_int(self.vendor_commission_pct, 5, 0, 25)
+        self.vendor_npc_buyer_window_sec = _clean_int(self.vendor_npc_buyer_window_sec, 1800, 0, 86400)
+        self.vendor_npc_daily_cap_items = _clean_int(self.vendor_npc_daily_cap_items, 6, 0, 50)
+        self.vendor_npc_daily_cap_credits = _clean_int(self.vendor_npc_daily_cap_credits, 5000, 0, 100000)
         max_lvl = 50 if self.galaxy_mode in ('k2', 'combined') else 20
-        self.starting_level = max(1, min(max_lvl, int(self.starting_level)))
-        self.starting_credits = max(0, min(100000, int(self.starting_credits)))
-        self.death_credit_penalty_pct = max(0, min(50, int(self.death_credit_penalty_pct)))
-        self.pvp_enabled = bool(self.pvp_enabled)
-        self.allow_player_chat_commands = bool(self.allow_player_chat_commands)
+        self.starting_level = _clean_int(self.starting_level, 1, 1, max_lvl)
+        self.starting_credits = _clean_int(self.starting_credits, 500, 0, 100000)
+        self.death_credit_penalty_pct = _clean_int(self.death_credit_penalty_pct, 0, 0, 50)
+        self.pvp_enabled = _clean_bool(self.pvp_enabled, False)
+        self.allow_player_chat_commands = _clean_bool(self.allow_player_chat_commands, False)
         raw_admins = self.admin_players
         if isinstance(raw_admins, str):
             raw_admins = [x.strip() for x in raw_admins.split(',')]
@@ -324,26 +393,32 @@ class SandboxServerConfig:
                 cleaned_admins.append(aname[:48])
         self.admin_players = cleaned_admins[:32]
         self.motd = ' '.join(str(self.motd or '').split())[:160]
-        raw_rcon = int(self.rcon_port or 0)
+        raw_rcon = _clean_int(self.rcon_port, 0, -1, 65535)
         self.rcon_port = 0 if raw_rcon <= 0 else max(1024, min(65535, raw_rcon))
-        slot = int(self.save_slot)
+        slot = _clean_int(self.save_slot, 1000, 0, 999999)
         self.save_slot = 1000 if slot in (0, 1) else max(2, min(999999, slot))
         self.public_host = str(self.public_host or '').strip()[:120]
-        self.idle_shard_ttl_sec = max(30, min(3600, int(self.idle_shard_ttl_sec)))
-        self.day_night_cycle_sec = round(max(10.0, min(86400.0, float(self.day_night_cycle_sec))), 1)
-        hr = float(self.initial_world_hour) % 24.0
-        self.initial_world_hour = round(hr, 2)
-        self.npc_barks_enabled = bool(self.npc_barks_enabled)
-        self.authoritative_vault = bool(self.authoritative_vault)
-        self.shard_port_span = max(2, min(64, int(self.shard_port_span)))
-        self.single_port_mux = bool(self.single_port_mux)
-        self.enforce_raid_level_gate = bool(self.enforce_raid_level_gate)
-        self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
-        self.gear_attunement_enabled = bool(getattr(self, 'gear_attunement_enabled', False))
-        self.species_traits = bool(getattr(self, 'species_traits', False))
-        self.alignment_boons = bool(getattr(self, 'alignment_boons', False))
-        self.auto_update_enabled = bool(self.auto_update_enabled)
-        self.auto_report_crashes = bool(self.auto_report_crashes)
+        self.idle_shard_ttl_sec = _clean_int(self.idle_shard_ttl_sec, 180, 30, 3600)
+        self.day_night_cycle_sec = _clean_float(self.day_night_cycle_sec, 1200.0, 10.0, 86400.0, 1)
+        try:
+            hr_raw = None if (isinstance(self.initial_world_hour, bool) or self.initial_world_hour is None) else float(self.initial_world_hour)
+        except (TypeError, ValueError, OverflowError):
+            hr_raw = None
+        if hr_raw is None or not math.isfinite(hr_raw):
+            self.initial_world_hour = 10.0
+        else:
+            self.initial_world_hour = round(hr_raw % 24.0, 2)
+        self.npc_barks_enabled = _clean_bool(self.npc_barks_enabled, True)
+        self.authoritative_vault = _clean_bool(self.authoritative_vault, True)
+        self.shard_port_span = _clean_int(self.shard_port_span, 16, 2, 64)
+        self.single_port_mux = _clean_bool(self.single_port_mux, False)
+        self.enforce_raid_level_gate = _clean_bool(self.enforce_raid_level_gate, True)
+        self.enforce_raid_attunement = _clean_bool(self.enforce_raid_attunement, True)
+        self.gear_attunement_enabled = _clean_bool(getattr(self, 'gear_attunement_enabled', False), False)
+        self.species_traits = _clean_bool(getattr(self, 'species_traits', False), False)
+        self.alignment_boons = _clean_bool(getattr(self, 'alignment_boons', False), False)
+        self.auto_update_enabled = _clean_bool(self.auto_update_enabled, False)
+        self.auto_report_crashes = _clean_bool(self.auto_report_crashes, False)
         try:
             self.github_repo = updater_mod.validate_github_repo(str(self.github_repo or 'KennyG1990/kotor-unscripted'))
         except ValueError:
@@ -360,7 +435,7 @@ class SandboxServerConfig:
                 self.github_remote_url = ''
         else:
             self.github_remote_url = ''
-        self.update_check_interval_sec = round(max(10.0, min(86400.0, float(self.update_check_interval_sec))), 1)
+        self.update_check_interval_sec = _clean_float(self.update_check_interval_sec, 120.0, 10.0, 86400.0, 1)
         prov = str(self.ai_provider or 'openrouter').strip().lower()
         self.ai_provider = prov if prov in ('openrouter', 'player2') else 'openrouter'
         pm = str(self.primary_model or '').strip()
@@ -374,19 +449,19 @@ class SandboxServerConfig:
             if slug and MODEL_SLUG_RE.fullmatch(slug) and slug != self.primary_model and slug not in cleaned_fb:
                 cleaned_fb.append(slug)
         self.fallback_models = cleaned_fb[:5]
-        self.temperature = round(max(0.0, min(1.5, float(self.temperature))), 2)
-        self.usd_hour_cap = round(max(0.05, min(50.0, float(self.usd_hour_cap))), 2)
-        self.max_llm_calls_per_hour = max(0, min(1000, int(self.max_llm_calls_per_hour)))
-        self.council_enabled = bool(self.council_enabled)
+        self.temperature = _clean_float(self.temperature, 0.7, 0.0, 1.5, 2)
+        self.usd_hour_cap = _clean_float(self.usd_hour_cap, 1.0, 0.05, 50.0, 2)
+        self.max_llm_calls_per_hour = _clean_int(self.max_llm_calls_per_hour, 60, 0, 1000)
+        self.council_enabled = _clean_bool(self.council_enabled, True)
         cmode = str(self.council_autonomy_mode or 'directives_only').strip().lower()
         self.council_autonomy_mode = (
             cmode
             if cmode in ('directives_only', 'autonomous_skirmishes', 'full_autonomous')
             else 'directives_only'
         )
-        self.council_cadence_minutes = max(1, min(120, int(self.council_cadence_minutes)))
-        self.council_max_llm_calls_per_hour = max(0, min(120, int(self.council_max_llm_calls_per_hour)))
-        self.public_listing = bool(self.public_listing)
+        self.council_cadence_minutes = _clean_int(self.council_cadence_minutes, 10, 1, 120)
+        self.council_max_llm_calls_per_hour = _clean_int(self.council_max_llm_calls_per_hour, 12, 0, 120)
+        self.public_listing = _clean_bool(self.public_listing, False)
         raw_dir_url = str(self.directory_url or '').strip()[:260]
         if raw_dir_url:
             try:
@@ -480,7 +555,7 @@ def save_server_config(root, config: SandboxServerConfig):
     server_dir, _, _ = diag_mod.resolve_sandbox_server_dir(root)
     path = server_dir / 'server-config.json'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(cfg), indent=2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(asdict(cfg), indent=2, allow_nan=False) + '\n', encoding='utf-8')
     return cfg, path
 
 def load_server_config(root) -> SandboxServerConfig:

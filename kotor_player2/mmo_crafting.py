@@ -2315,9 +2315,35 @@ class CraftingManager:
         fam = str(family or '').strip().lower()
         if fam not in MATERIAL_FAMILIES:
             return False, f"Unknown material family '{family}'.", None
-        amount = max(1, min(99, int(qty)))
-        bucket = _quantized_bucket(stats)
-        clean_stats = {a: max(1, min(1000, int(stats.get(a, 500)))) for a in AXES}
+        if isinstance(qty, bool) or qty is None:
+            return False, f"Material quantity must be a positive integer (got {qty!r}).", None
+        parsed_qty: int | None = None
+        if isinstance(qty, int):
+            parsed_qty = qty
+        elif isinstance(qty, float):
+            if math.isfinite(qty) and qty.is_integer():
+                parsed_qty = int(qty)
+        elif isinstance(qty, str):
+            try:
+                parsed_qty = int(qty.strip())
+            except ValueError:
+                parsed_qty = None
+        if parsed_qty is None or parsed_qty <= 0:
+            return False, f"Material quantity must be a positive integer (got {qty!r}).", None
+        amount = min(99, parsed_qty)
+
+        raw_stats = stats if isinstance(stats, dict) else {}
+        clean_stats: dict[str, int] = {}
+        for a in AXES:
+            sv = raw_stats.get(a, 500)
+            if isinstance(sv, bool) or sv is None or (isinstance(sv, float) and not math.isfinite(sv)):
+                clean_stats[a] = 500
+            else:
+                try:
+                    clean_stats[a] = max(1, min(1000, int(sv)))
+                except (TypeError, ValueError, OverflowError):
+                    clean_stats[a] = 500
+        bucket = _quantized_bucket(clean_stats)
 
         with self.lock:
             self._load_unlocked()

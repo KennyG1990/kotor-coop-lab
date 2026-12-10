@@ -807,7 +807,7 @@ class LauncherState:
         cleaned = cfg.clean()
         cfg_path = self.sandbox_server_dir / 'server-config.json'
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(json.dumps(asdict(cleaned), indent=2) + '\n', encoding='utf-8')
+        cfg_path.write_text(json.dumps(asdict(cleaned), indent=2, allow_nan=False) + '\n', encoding='utf-8')
         return cleaned, cfg_path
 
     def sandbox_server_snapshot(self):

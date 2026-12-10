@@ -2263,10 +2263,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 cluster.ensure_shard('ebo_m12aa')
                 cluster.ensure_shard('danm14aa')
                 for zname, expected_roles in (
-                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44, 'holodeck_term': 53}),
-                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44, 'holodeck_term': 53}),
+                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53}),
+                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53}),
                     ('ebo_m12aa', {'galaxy_map': 23, 'ebon_ramp': 53, 'kolto_tank': 39, 'holodeck_term': 53, 'ship_vault': 39, 'craft_bench': 23}),
-                    ('danm14aa', {'local_transit': 53, 'craft_node_0': 14, 'craft_node_1': 9, 'craft_node_2': 44, 'conquest_beacon': 53}),
+                    ('danm14aa', {'local_transit': 53, 'craft_node_0': 72, 'craft_node_1': 133, 'craft_node_2': 77, 'conquest_beacon': 53}),
                 ):
                     by_role = {p['role']: p['appearance'] for p in hosts[zname].placeables}
                     self.assertEqual(by_role, expected_roles, zname)

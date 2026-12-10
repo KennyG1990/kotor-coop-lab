@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-10",
+  "slug": "config-nan-spend-cap-and-input-hardening-verification",
+  "title": "SandboxServerConfig NaN/Spend-Cap/Bool Hardening, Crafting add_material_lot & Bank Quantity Guards",
+  "baseline_commit": "24c10b9",
+  "lane": "FULL",
+  "status": "VERIFIED",
+  "standing_hazard_sweep": {
+    "surfaces_audited": [
+      "SandboxServerConfig.usd_hour_cap (meter/limit: $0.05..$50.00/hr, safe default $1.00/hr on NaN/Inf/None/bool/invalid)",
+      "SandboxServerConfig.max_llm_calls_per_hour (meter/limit: 0..1000/hr, safe default 60 on non-finite/invalid)",
+      "SandboxServerConfig.council_max_llm_calls_per_hour (meter/limit: 0..120/hr, safe default 12 on non-finite/invalid)",
+      "server-config.json serialization in save_server_config & launcher_app._save_sandbox_cfg (allow_nan=False)",
+      "mmo_crafting.CraftingManager.add_material_lot (qty 1..99, rejects <=0/bool/NaN/Inf/non-int)",
+      "mmo_economy.bank_deposit & bank_withdraw (qty 1..MAX_TRADE_QTY, rejects <=0/bool/NaN/Inf/non-int)"
+    ],
+    "hazard_fixed": "usd_hour_cap=NaN previously clamped to MAX $50.00/hr instead of $1.00/hr due to Python max(0.05, min(50.0, float('nan'))) semantics; now strictly guarded via _clean_float() math.isfinite() fallback."
+  },
+  "root_causes": [
+    {
+      "surface": "kotor_player2/sandbox_server.py & kotor_player2/launcher_app.py",
+      "tag": "REPRODUCED",
+      "finding": "NaN/Inf jumped float caps (including usd_hour_cap) to MAX, initial_world_hour leaked bare NaN into JSON, bool('false')/'0'/'off' evaluated True, single corrupt fields wiped whole server-config.json on load, and json.dumps lacked allow_nan=False.",
+      "fix": "Added _clean_int, _clean_float, and _clean_bool helpers across every field of SandboxServerConfig.clean() preserving valid sibling fields on partial corruption, and added allow_nan=False in save_server_config and launcher_app._save_sandbox_cfg."
+    },
+    {
+      "surface": "kotor_player2/mmo_crafting.py",
+      "tag": "REPRODUCED",
+      "finding": "add_material_lot clamped qty <= 0 to +1 free material lot, accepted bool True, and crashed with unhandled exceptions on None/NaN/Inf/strings/corrupt stats.",
+      "fix": "Validated qty strictly via finite integer check (1..99), returning (False, ..., None) cleanly on <=0/bool/NaN/Inf/strings, and sanitized stats axes prior to _quantized_bucket()."
+    },
+    {
+      "surface": "kotor_player2/mmo_economy.py",
+      "tag": "REPRODUCED",
+      "finding": "bank_deposit and bank_withdraw raised unhandled TypeError/ValueError/OverflowError on non-int/bool/non-finite count arguments.",
+      "fix": "Added _parse_positive_qty() rejecting bool/None/NaN/Inf/non-integer/out-of-range counts and wired it across both bank_deposit and bank_withdraw."
+    },
+    {
+      "surface": "tests/test_sandbox_server.py",
+      "tag": "REPRODUCED",
+      "finding": "Legacy assertion at lines 2266-2269 still asserted pre-24c10b9 craft_bench=44 and craft_node_0/1/2=(14,9,44) instead of 168 and (72,133,77). Added to allowlist in plan update.",
+      "fix": "Updated expected_roles in test_terminal_appearances_story_ambusher_cleanup_and_native_transitions to 168 and (72, 133, 77)."
+    }
+  ],
+  "allowlisted_files": [
+    "kotor_player2/sandbox_server.py",
+    "kotor_player2/launcher_app.py",
+    "kotor_player2/mmo_crafting.py",
+    "kotor_player2/mmo_economy.py",
+    "tests/test_config_economy_crafting_hardening.py",
+    "tests/test_sandbox_server.py",
+    "validation/2026-12-10-config-nan-spend-cap-and-input-hardening-verification.json"
+  ],
+  "validations": [
+    {
+      "layer": "unit_and_integration_11_suites",
+      "command": "python -m pytest -q tests/test_config_economy_crafting_hardening.py tests/test_sandbox_server.py tests/test_launcher_server.py tests/test_mmo_crafting.py tests/test_mmo_economy_and_comlink.py tests/test_gear_attunement.py tests/test_alignment.py tests/test_cluster_store.py tests/test_server_rcon_and_security.py tests/test_retail_item_resrefs_and_labels.py tests/test_spec_sheets.py",
+      "exit_code": 0,
+      "result": "130 passed in 104.95s (0 failures, 0 skipped)"
+    }
+  ],
+  "negative_path_checks": [
+    "usd_hour_cap=NaN/Inf/-Inf/'nan'/None/'abc'/True reverts safely to $1.00/hr (never $50.00/hr)",
+    "initial_world_hour=NaN/Inf reverts to 10.0; json.dumps(..., allow_nan=False) verified against bare NaN rejection",
+    "string booleans 'false'/'0'/'no'/'off' parse as False cleanly",
+    "add_material_lot rejects -5, 0, True, False, None, 'abc', NaN, Inf with (False, ..., None) and zero state mutation",
+    "bank_deposit & bank_withdraw reject 'abc', None, NaN, Inf, True, False, 0, -3, 1.5, 999 with (False, ...)"
+  ]
+}

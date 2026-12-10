@@ -652,6 +652,27 @@ def _resolve_forged_item_metadata(daemon, match: dict, label: str) -> tuple[bool
     return True, '', meta
 
 
+def _parse_positive_qty(val, max_qty: int = MAX_TRADE_QTY) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        n = val
+    elif isinstance(val, float):
+        if not math.isfinite(val) or not val.is_integer():
+            return None
+        n = int(val)
+    elif isinstance(val, str):
+        try:
+            n = int(val.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    if n < 1 or n > max_qty:
+        return None
+    return n
+
+
 def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
     with _bank_lock(daemon):
         prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
@@ -677,7 +698,8 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             return True, f"[BANK] {speaker} deposited {amt} cr (Vault balance: {prec['bank_credits']} cr)."
 
         # Item deposit (use #idx if numeric with # prefix or string name/resref/craftId)
-        if count < 1 or count > MAX_TRADE_QTY:
+        qty = _parse_positive_qty(count, MAX_TRADE_QTY)
+        if qty is None:
             return False, f"{speaker}: item deposit quantity must be 1..{MAX_TRADE_QTY}."
         q = target[1:] if target.startswith('#') else target
         try:
@@ -695,7 +717,7 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
         craft_id = str(match.get('craftId') or '').strip()
         bitems = _bank_items_list(prec)
         if craft_id:
-            if int(count) != 1:
+            if qty != 1:
                 return False, f"{speaker}: forged item '{label}' ({craft_id}) must be deposited one at a time."
             ok_meta, ferr, meta = _resolve_forged_item_metadata(daemon, match, label)
             if not ok_meta:
@@ -729,7 +751,7 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             and not str(it.get('craftId') or '').strip()
             and str(it.get('resref') or '').lower() == resref
         )
-        if available < count:
+        if available < qty:
             return False, f"{speaker}: only {available}x unequipped {label} available."
 
         existing = next(
@@ -741,25 +763,25 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             return False, f"{speaker}: Galactic Bank is full ({max_slots} stacks max)."
 
         try:
-            tres = daemon._sandbox_op('take_item', tref, resref, int(count))
+            tres = daemon._sandbox_op('take_item', tref, resref, qty)
             removed = int((tres or {}).get('removed') or 0)
-            if removed != int(count):
+            if removed != qty:
                 if removed > 0:
                     try:
                         daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * removed))
                     except RuntimeError:
                         pass
-                return False, f"{speaker}: item deposit failed (could only remove {removed}/{count}x {resref}; rolled back)."
+                return False, f"{speaker}: item deposit failed (could only remove {removed}/{qty}x {resref}; rolled back)."
         except RuntimeError as err:
             return False, f"{speaker}: item deposit failed ({err})."
 
         if existing is not None:
-            existing['count'] = int(existing.get('count') or 1) + int(count)
+            existing['count'] = int(existing.get('count') or 1) + qty
         else:
-            bitems.append({'resref': resref, 'name': label, 'count': int(count)})
+            bitems.append({'resref': resref, 'name': label, 'count': qty})
         daemon._dirty_players.add(speaker)
         daemon._save_players()
-        return True, f"[BANK] {speaker} vaulted {count}x {label}."
+        return True, f"[BANK] {speaker} vaulted {qty}x {label}."
 
 
 def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
@@ -787,7 +809,8 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
                 return False, f"{speaker}: withdrawal failed ({err})."
             return True, f"[BANK] {speaker} withdrew {amt} cr (Vault balance: {prec['bank_credits']} cr)."
 
-        if count < 1 or count > MAX_TRADE_QTY:
+        qty = _parse_positive_qty(count, MAX_TRADE_QTY)
+        if qty is None:
             return False, f"{speaker}: withdrawal quantity must be 1..{MAX_TRADE_QTY}."
         q = target[1:] if target.startswith('#') else target
         entry = None
@@ -809,19 +832,19 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
             return False, f"{speaker}: no vaulted item matching '{target}'."
 
         have = int(entry.get('count') or 1)
-        if count > have:
+        if qty > have:
             return False, f"{speaker}: Vault only holds {have}x {entry.get('name') or entry.get('resref')}."
         meta = entry.get('metadata') if isinstance(entry.get('metadata'), dict) and entry.get('metadata') else None
-        if meta and int(count) != 1:
+        if meta and qty != 1:
             return False, f"{speaker}: special/forged vaulted items must be withdrawn one at a time."
 
         resref = str(entry.get('resref') or '').lower()
         item_label = entry.get('name') or resref
-        removed_entry = count >= have
+        removed_entry = qty >= have
         if removed_entry:
             bitems.pop(entry_idx)
         else:
-            entry['count'] = have - int(count)
+            entry['count'] = have - qty
         daemon._dirty_players.add(speaker)
         daemon._save_players()
 
@@ -842,10 +865,10 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
             return True, f"[BANK] {speaker} withdrew 1x {item_label} from Vault."
 
         try:
-            gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
+            gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * qty))
             added = list((gres or {}).get('items') or ())
             skipped = list((gres or {}).get('skipped') or ())
-            if len(added) != int(count) or skipped:
+            if len(added) != qty or skipped:
                 if added:
                     try:
                         daemon._sandbox_op('take_item', tref, resref, len(added))
@@ -857,7 +880,7 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
             _restore_vault_item()
             return False, f"{speaker}: withdrawal failed ({err})."
 
-        return True, f"[BANK] {speaker} withdrew {count}x {item_label} from Vault."
+        return True, f"[BANK] {speaker} withdrew {qty}x {item_label} from Vault."
 
 
 class TradeManager:
