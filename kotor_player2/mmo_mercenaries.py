@@ -28,10 +28,16 @@ DROID_PROTOCOL_SLOTS = 2
 REFLEX_PROTOCOL_FEAT_ID = 125
 DROID_TEMPLATES: frozenset[str] = frozenset({
     'g_assaultdroid01',
+    'g_assaultdroid02',
+    'g_assaultdroid03',
     'g_wardroid01',
+    'g_wardroid02',
     'p_t3m4',
-    'c_drdastro01',
-    'g_drdmkone01',
+    'c_drdastro',
+    'c_drdmkone',
+    'c_drdwar',
+    'c_drdprot',
+    'c_drdassassin',
 })
 DROID_LIEUTENANT_PRESETS: frozenset[str] = frozenset({'slicer'})
 LIEUTENANT_TALK_COOLDOWN_SEC = 8.0

@@ -86,7 +86,7 @@ PLC_CORPSE = 42          # PLC_GenCrps
 PLC_METAL_CASE = 138     # PLC_Bag02 (forensic locker / dropped heirloom container)
 PLC_COMP_PANEL = 23      # PLC_CompPnl (network relay / security terminal / extraction beacon)
 PLC_FOOTLOCKER = 39      # PLC_FootLker (salvage stash)
-PLC_CRYSTAL = 44         # PLC_WorkBnch / crystal/nexus shrine prop
+PLC_CRYSTAL = 133        # PLC_RakatHol (1.00m x 1.00m x 0.50m crystal/nexus shrine prop, K1+K2)
 
 # Verified non-unique retail reward templates (is_unique_item == False)
 QUEST_REWARD_ITEMS = (

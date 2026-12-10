@@ -307,3 +307,120 @@ def test_binary_raid_boss_utcs_and_k2_class_gear_and_force_jump():
     assert 'p_kreia_evil001' in mal_utcs
     for _, _, _, _, tpls in flashpoint_mod.RevanApexRaidEncounterManager.BEACONS:
         assert any(t.lower() in kor_utcs for t in tpls), tpls
+
+
+def test_placeable_models_and_droid_templates_without_game_files():
+    import inspect
+    import re
+    from kotor_player2 import conquest as conquest_mod, flashpoint as flashpoint_mod, mmo_mercenaries as mercs_mod
+
+    # 1. Crafting & quest placeables use real 3D KotOR props (no GlowPuddle=44, plc_noready=9, or wall button=14).
+    assert craft_mod.PLC_WORKBENCH == 168
+    assert craft_mod.PLC_HARVESTER == 165
+    assert dq_mod.PLC_CRYSTAL == 133
+    assert set(craft_mod.MATERIAL_FAMILIES.keys()).issubset(set(craft_mod.PLC_RESOURCE_VEIN_BY_FAMILY.keys()))
+
+    forbidden = {9, 14, 44, 58, 91}
+    assert craft_mod.PLC_WORKBENCH not in forbidden
+    assert craft_mod.PLC_HARVESTER not in forbidden
+    assert dq_mod.PLC_CRYSTAL not in forbidden
+    for app in tuple(craft_mod.PLC_RESOURCE_VEINS) + tuple(craft_mod.PLC_RESOURCE_VEIN_BY_FAMILY.values()):
+        assert app not in forbidden
+    assert conquest_mod.PLC_CONQUEST_BEACON not in forbidden
+
+    # 2. Flashpoint/Raid managers no longer pass 58 (JnkSwoop2) or 91 (Rubble) or nonexistent lev40_wardroid.
+    fp_src = Path(flashpoint_mod.__file__).read_text(encoding='utf-8')
+    term_ids = {int(m) for m in re.findall(r'_spawn_term\(\s*(\d+)', fp_src)}
+    assert not (term_ids & forbidden), sorted(term_ids & forbidden)
+    lev_src = inspect.getsource(flashpoint_mod.LeviathanRaidEncounterManager)
+    assert "'g_wardroid02'" in lev_src
+    assert 'lev40_wardroid' not in lev_src
+
+    # 3. Droid merc templates use real K1+K2 UTCs; negative path rejects organic soldiers.
+    assert 'c_drdastro01' not in mercs_mod.DROID_TEMPLATES
+    assert 'g_drdmkone01' not in mercs_mod.DROID_TEMPLATES
+    assert 'c_drdastro' in mercs_mod.DROID_TEMPLATES
+    assert 'c_drdmkone' in mercs_mod.DROID_TEMPLATES
+    assert mercs_mod.is_droid_merc(tpl='c_drdastro') is True
+    assert mercs_mod.is_droid_merc(tpl='g_sithtroop01') is False
+
+
+def test_binary_placeables_2da_mdls_and_droid_utcs_k1_k2():
+    k1_dir = ROOT / 'test-install'
+    k2_dir = ROOT / 'games' / 'k2'
+    if not (k1_dir / 'chitin.key').is_file() or not (k2_dir / 'chitin.key').is_file():
+        pytest.skip('Retail K1/K2 chitin.key directories unavailable in test environment')
+
+    from pykotor.extract.installation import Installation
+    from pykotor.resource.formats.mdl import read_mdl
+    from pykotor.resource.formats.twoda import read_2da
+    from pykotor.resource.type import ResourceType
+
+    from kotor_player2 import conquest as conquest_mod, mmo_mercenaries as mercs_mod
+
+    k1 = Installation(k1_dir)
+    k2 = Installation(k2_dir)
+    k1_plc = read_2da(k1.resource('placeables', ResourceType.TwoDA).data)
+    k2_plc = read_2da(k2.resource('placeables', ResourceType.TwoDA).data)
+    k1_mdl = {r.resname().lower() for r in k1.chitin_resources() if r.restype() == ResourceType.MDL}
+    k2_mdl = {r.resname().lower() for r in k2.chitin_resources() if r.restype() == ResourceType.MDL}
+    k1_utc = {r.resname().lower() for r in k1.chitin_resources() if r.restype() == ResourceType.UTC}
+    k2_utc = {r.resname().lower() for r in k2.chitin_resources() if r.restype() == ResourceType.UTC}
+
+    def _mesh_dz(inst: Installation, mdl_name: str) -> float:
+        r_mdl = inst.resource(mdl_name, ResourceType.MDL)
+        r_mdx = inst.resource(mdl_name, ResourceType.MDX)
+        assert r_mdl is not None, mdl_name
+        m = read_mdl(r_mdl.data, source_ext=r_mdx.data if r_mdx else None)
+        zs: list[float] = []
+
+        def _walk(node, oz: float):
+            pz = oz + node.position.z
+            if node.mesh and node.mesh.vertex_positions:
+                for v in node.mesh.vertex_positions:
+                    zs.append(pz + v.z)
+            for ch in node.children:
+                _walk(ch, pz)
+
+        _walk(m.root, 0.0)
+        return (max(zs) - min(zs)) if zs else 0.0
+
+    bad_mdls = {'plc_noready', 'plc_glowpudl', 'plc_jnkswpb2', 'plc_rubble'}
+    plc_ids = sorted(
+        {
+            craft_mod.PLC_WORKBENCH,
+            craft_mod.PLC_HARVESTER,
+            *craft_mod.PLC_RESOURCE_VEINS,
+            *craft_mod.PLC_RESOURCE_VEIN_BY_FAMILY.values(),
+            dq_mod.PLC_CORPSE,
+            dq_mod.PLC_METAL_CASE,
+            dq_mod.PLC_COMP_PANEL,
+            dq_mod.PLC_FOOTLOCKER,
+            dq_mod.PLC_CRYSTAL,
+            conquest_mod.PLC_CONQUEST_BEACON,
+            23, 53, 92, 93, 103, 107, 122, 133, 147, 151, 154,
+        }
+    )
+    for pid in plc_ids:
+        r1 = k1_plc.get_row(pid)
+        r2 = k2_plc.get_row(pid)
+        l1 = r1.get_string('label').strip()
+        l2 = r2.get_string('label').strip()
+        m1 = r1.get_string('modelname').strip().lower()
+        m2 = r2.get_string('modelname').strip().lower()
+        assert l1 and l1 == l2, (pid, l1, l2)
+        assert m1 and m1 == m2 and m1 not in bad_mdls, (pid, m1, m2)
+        assert m1 in k1_mdl and m2 in k2_mdl, (pid, m1)
+        dz = _mesh_dz(k1, m1)
+        min_dz = (
+            0.08
+            if pid == dq_mod.PLC_METAL_CASE
+            else (0.20 if pid == dq_mod.PLC_CORPSE else 0.35)
+        )
+        assert dz >= min_dz, (pid, m1, dz)
+
+    assert 'g_wardroid02' in k1_utc and 'g_wardroid02' in k2_utc
+    for dtpl in sorted(mercs_mod.DROID_TEMPLATES):
+        assert dtpl in k1_utc, dtpl
+        if dtpl != 'p_t3m4':
+            assert dtpl in k2_utc, dtpl

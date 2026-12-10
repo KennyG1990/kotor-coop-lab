@@ -1145,7 +1145,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
         self.stage2_droids = []
         self.stage2_overseer_id = None
         self.turret_console_id = self._spawn_term(
-            58, 'mmo_lev_turret', 'fp_lev_turret',
+            53, 'mmo_lev_turret', 'fp_lev_turret',
             (base[0] + 3.2, base[1] - 2.0, base[2]),
             'Bridge Turret Matrix',
         )
@@ -1153,7 +1153,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             off_y = -1.8 if idx == 0 else 1.8
             pos = self.daemon._safe_point((base[0] + 6.0, base[1] + off_y, base[2]), clearance=0.75)
             res = self.daemon._spawn_hostile_creature(
-                ('lev40_wardroid', 'g_assaultdroid01'),
+                ('g_wardroid02', 'g_wardroid01', 'g_assaultdroid01'),
                 pos,
                 tier='mob',
             )
@@ -1433,7 +1433,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.stage2_droids = []
         self.stage2_overseer_id = None
         self.turret_console_id = self._spawn_term(
-            58, 'mmo_sf_suppressor', 'fp_sf_suppressor',
+            122, 'mmo_sf_suppressor', 'fp_sf_suppressor',
             (base[0] + 3.0, base[1] - 2.0, base[2]),
             'Rakatan Force Suppressor',
         )
@@ -1494,7 +1494,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         for idx in range(2):
             off_y = -3.4 if idx == 0 else 3.4
             tid = self._spawn_term(
-                91, 'mmo_sf_stasis', 'fp_sf_stasis',
+                151, 'mmo_sf_stasis', 'fp_sf_stasis',
                 (base[0] + 5.6, base[1] + off_y, base[2]),
                 f'Captive Jedi Stasis Tank {idx + 1}',
             )
@@ -2107,7 +2107,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
         self.stage2_droids = []
         self.stage2_overseer_id = None
         self.turret_console_id = self._spawn_term(
-            58, 'mmo_rav_beam', 'fp_rav_beam',
+            154, 'mmo_rav_beam', 'fp_rav_beam',
             (base[0] + 3.0, base[1] - 2.0, base[2]),
             'Bridge Mass-Shadow Stabilizer',
         )
@@ -2627,7 +2627,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 self.beacon_props[ekey] = int(pid)
         mpos = self.daemon._safe_point((base[0] + 0.0, base[1] + 3.7, base[2]), clearance=0.85)
         self.mirror_pos = mpos
-        self.mirror_id = self._spawn_term(91, 'mmo_fp_rev_mirror', 'fp_rev_mirror', mpos, 'Shattered Mirror of Revan')
+        self.mirror_id = self._spawn_term(92, 'mmo_fp_rev_mirror', 'fp_rev_mirror', mpos, 'Shattered Mirror of Revan')
         self.daemon._say(
             "[SECRET TOMB] The cavern stands silent — NO Revan awaits an idle wanderer. Ignite all 4 Galaxy Echo Beacons & wake the Shattered Mirror!"
         )
@@ -2851,8 +2851,11 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
 
         pcount = max(4, len(self.daemon._active_guest_names))
         boss_pos = self.daemon._safe_point(center, clearance=0.95)
-        for off_y, role, name in ((-2.8, 'fp_rev_light', 'Revan Light Resonance Pylon'), (2.8, 'fp_rev_dark', 'Revan Dark Crucible Pylon')):
-            pid = self._spawn_term(91, f'mmo_{role}', role, (boss_pos[0], boss_pos[1] + off_y, boss_pos[2]), name)
+        for off_y, role, name, plc_app in (
+            (-2.8, 'fp_rev_light', 'Revan Light Resonance Pylon', 107),
+            (2.8, 'fp_rev_dark', 'Revan Dark Crucible Pylon', 93),
+        ):
+            pid = self._spawn_term(plc_app, f'mmo_{role}', role, (boss_pos[0], boss_pos[1] + off_y, boss_pos[2]), name)
             if pid:
                 self.pylon_ids.append(int(pid))
         res = self.daemon._spawn_hostile_creature(

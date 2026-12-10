@@ -234,10 +234,16 @@ for _rcp in CONSUMABLE_RECIPES.values():
         _cap = int(_rcp['npc_unit_cap'])
         CONSUMABLE_CAP_BY_RESREF[_rr] = min(CONSUMABLE_CAP_BY_RESREF.get(_rr, _cap), _cap)
 
-# Verified placeable appearances & workbench anchor roles
-PLC_RESOURCE_VEINS = (14, 9, 44)  # Footlocker / Metal Case / Comp Panel
-PLC_WORKBENCH = 44  # Computer/Workbench console (verified global placeable appearance)
-PLC_HARVESTER = 44  # Planetary extraction harvester rig (verified global placeable appearance)
+# Verified K1+K2 placeables.2da appearances (identical label & MDL in both games)
+PLC_RESOURCE_VEIN_BY_FAMILY: dict[str, int] = {
+    'ore': 72,          # MetalBox_octagonal (plc_metalbox, 0.97x0.97x0.69m)
+    'crystal': 133,     # RakatanHolo (plc_rakathol, 1.00x1.00x0.50m)
+    'biopolymer': 77,   # PlasticCrate_cylinder (plc_plstccrt, 0.75x0.75x0.83m)
+    'techparts': 39,    # Footlocker (plc_footlker, 0.60x1.20x0.40m)
+}
+PLC_RESOURCE_VEINS = (72, 133, 77, 39)
+PLC_WORKBENCH = 168  # RepairTable1 (plc_reptab1, 2.15x1.00x1.65m — Ebon Hawk Workbench)
+PLC_HARVESTER = 165  # KoltoHarvester1 (plc_kolp1, 1.08x1.00x2.22m — upright extractor rig)
 
 # CRAFT-7 Deployable Planetary Extraction Harvester constants & anti-arbitrage caps
 HARVESTER_DEED_BASE_COST = 600
@@ -5400,7 +5406,7 @@ def sync_zone_crafting_objects(
             else:
                 ang = idx * 2.1 + 0.7
                 pt = (bx + math.cos(ang) * 7.0, by + math.sin(ang) * 7.0, bz)
-            app = PLC_RESOURCE_VEINS[idx % len(PLC_RESOURCE_VEINS)]
+            app = PLC_RESOURCE_VEIN_BY_FAMILY.get(fam, PLC_RESOURCE_VEINS[idx % len(PLC_RESOURCE_VEINS)])
             role = f'craft_node_{idx}'
             label = f'{daemon.zone.planet} {MATERIAL_FAMILIES[fam]["short"]} Vein'
             rec = daemon._spawn_placeable_terminal(

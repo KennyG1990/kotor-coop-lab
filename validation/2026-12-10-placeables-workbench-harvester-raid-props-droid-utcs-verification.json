@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-10",
+  "slug": "placeables-workbench-harvester-raid-props-droid-utcs-verification",
+  "title": "Binary-Verified Placeable Models, Leviathan War Droid & Droid Mercenary UTC Templates",
+  "baseline_commit": "89abae8",
+  "lane": "FULL",
+  "status": "VERIFIED",
+  "root_causes": [
+    {
+      "surface": "kotor_player2/mmo_crafting.py",
+      "tag": "REPRODUCED",
+      "finding": "PLC_WORKBENCH=44, PLC_HARVESTER=44, and PLC_RESOURCE_VEINS=(14, 9, 44) spawned 1cm flat GlowPuddle (plc_glowpudl, dz=0.01m), unfinished placeholder plc_noready (row 9), and wall button (14).",
+      "fix": "Mapped PLC_WORKBENCH=168 (RepairTable1 plc_reptab1, 2.15x1.00x1.65m), PLC_HARVESTER=165 (KoltoHarvester1 plc_kolp1, 1.08x1.00x2.22m), and PLC_RESOURCE_VEIN_BY_FAMILY to ore=72 (MetalBox_octagonal, 0.97x0.97x0.69m), crystal=133 (RakatanHolo, 1.00x1.00x0.50m), biopolymer=77 (PlasticCrate_cylinder, 0.75x0.75x0.83m), techparts=39 (Footlocker, 0.60x1.20x0.40m)."
+    },
+    {
+      "surface": "kotor_player2/dynamic_quests.py",
+      "tag": "REPRODUCED",
+      "finding": "PLC_CRYSTAL=44 spawned 1cm GlowPuddle instead of a visible shrine/crystal pedestal.",
+      "fix": "Set PLC_CRYSTAL=133 (RakatanHolo plc_rakathol, identical label and MDL in K1+K2)."
+    },
+    {
+      "surface": "kotor_player2/flashpoint.py",
+      "tag": "REPRODUCED",
+      "finding": "Leviathan Turret Matrix, Star Forge Suppressor, and Ravager Beam Stabilizer spawned 58 (JnkSwoop2 3.74m broken swoop bike); Stasis Tanks, Shattered Mirror, and Revan Pylons spawned 91 (Rubble pile); Leviathan War Droids led with nonexistent lev40_wardroid.",
+      "fix": "Set mmo_lev_turret=53 (InfoTerminal), lev40 War Droids -> ('g_wardroid02', 'g_wardroid01', 'g_assaultdroid01'), mmo_sf_suppressor=122 (RakatanComputer), mmo_sf_stasis=151 (ForceCage), mmo_rav_beam=154 (PowerConductor), mmo_fp_rev_mirror=92 (RuneObelisk), and Revan Pylons -> 107 (Statue2_heroic_Jedi) & 93 (RunePillar)."
+    },
+    {
+      "surface": "kotor_player2/mmo_mercenaries.py",
+      "tag": "REPRODUCED",
+      "finding": "DROID_TEMPLATES listed nonexistent 'c_drdastro01' and 'g_drdmkone01' instead of retail K1+K2 UTCs.",
+      "fix": "Updated DROID_TEMPLATES to binary-verified chitin.key UTCs ('g_assaultdroid01'..'03', 'g_wardroid01'..'02', 'p_t3m4', 'c_drdastro', 'c_drdmkone', 'c_drdwar', 'c_drdprot', 'c_drdassassin')."
+    }
+  ],
+  "allowlisted_files": [
+    "kotor_player2/mmo_crafting.py",
+    "kotor_player2/dynamic_quests.py",
+    "kotor_player2/flashpoint.py",
+    "kotor_player2/mmo_mercenaries.py",
+    "tests/test_retail_item_resrefs_and_labels.py",
+    "validation/2026-12-10-placeables-workbench-harvester-raid-props-droid-utcs-verification.json"
+  ],
+  "validations": [
+    {
+      "layer": "unit_and_binary_placeables_2da_mdl_utc",
+      "command": "python -m pytest -q tests/test_retail_item_resrefs_and_labels.py tests/test_mmo_crafting.py tests/test_mercenary_squads.py tests/test_dynamic_quests.py tests/test_dynamic_quests_and_origins.py tests/test_custom_character_and_flashpoint.py tests/test_zero_pause_story_off_and_raids.py tests/test_raid3_legendary_cadence.py tests/test_revan_summon_events.py tests/test_conquest.py tests/test_all_39_zones_integrity.py tests/test_spec_sheets.py",
+      "exit_code": 0,
+      "result": "71 passed in 57.50s (0 failures, 0 skipped)"
+    },
+    {
+      "layer": "live_headless_opengl_3d_render",
+      "scene": "danm14aa",
+      "spawned_appearances": [168, 165, 151, 72, 133, 77],
+      "pixel_mean_rgb": [90.4, 63.77, 49.57],
+      "pixel_stddev_rgb": [73.79, 72.86, 76.6],
+      "orphan_engine_count": 0,
+      "visual_inspection": "All 6 3D props rendered crisply textured and upright with zero placeholders, zero puddles, and zero wall clipping."
+    }
+  ],
+  "negative_path_checks": [
+    "is_droid_merc(tpl='g_sithtroop01') returns False",
+    "placeables.2da + MDL mesh vertex height check rejects bad models (plc_noready, plc_glowpudl, plc_jnkswpb2, plc_rubble) across K1 and K2",
+    "flashpoint _spawn_term audit rejects forbidden IDs (9, 14, 44, 58, 91)"
+  ]
+}
