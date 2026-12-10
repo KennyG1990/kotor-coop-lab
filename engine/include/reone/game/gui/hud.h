@@ -453,7 +453,7 @@ private:
     void renderCoopNameTags();
     float mmoSidePanelTopY(float panelX, float panelW, float scale, float screenHeight) const;
     void renderMmoHudOverlays();
-    void renderQuickWheelAndFormPill();
+    void renderQuickWheel();
     void renderCoopReconnectOverlay();
     struct PortraitSource {
         std::shared_ptr<Creature> creature;

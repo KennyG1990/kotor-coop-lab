@@ -171,18 +171,11 @@ struct EnemyFormContext {
 /// Select tactical lightsaber/Force form for host-controlled Jedi/Sith combatants.
 int chooseEnemyForm(const EnemyFormContext &ctx);
 
-/**
- * Cycle to the previous (`direction < 0`) or next (`direction >= 0`) form
- * known by `attributes`. Lightsaber forms are skipped when `!hasLightsaber`,
- * while Force forms remain selectable. Returns `kNoForm` when none qualify.
- */
-int cycleKnownForm(
-    const CreatureAttributes &attributes,
-    int currentActiveForm,
-    bool hasLightsaber,
-    int direction);
+/// The forms `attributes` knows, saber forms first, in spells.2da order (`kShiiCho..kMastery`).
+/// Saber forms are listed even without a lightsaber; `saberFormInEffect` ignores them then.
+std::vector<int> knownForms(const CreatureAttributes &attributes);
 
-/// Human-readable display label for the HUD form pill & floating callout.
+/// Human-readable form label for floating text and harness output.
 std::string shortFormName(int form);
 
 /**

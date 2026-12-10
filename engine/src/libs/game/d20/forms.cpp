@@ -329,34 +329,14 @@ int chooseEnemyForm(const EnemyFormContext &ctx) {
                : pickFirst({ctx.isDarkSide ? kPotency : kAffinity, kChannel, kMastery});
 }
 
-int cycleKnownForm(
-    const CreatureAttributes &attributes,
-    int currentActiveForm,
-    bool hasLightsaber,
-    int direction) {
-    std::vector<int> candidates;
-    candidates.reserve(11);
+std::vector<int> knownForms(const CreatureAttributes &attributes) {
+    std::vector<int> result;
     for (int f = kShiiCho; f <= kMastery; ++f) {
-        if (!attributes.hasSpell(static_cast<SpellType>(f))) {
-            continue;
+        if (attributes.hasSpell(static_cast<SpellType>(f))) {
+            result.push_back(f);
         }
-        if (isSaberForm(f) && !hasLightsaber) {
-            continue;
-        }
-        candidates.push_back(f);
     }
-    if (candidates.empty()) {
-        return kNoForm;
-    }
-    auto it = std::find(candidates.begin(), candidates.end(), currentActiveForm);
-    if (it == candidates.end()) {
-        return direction >= 0 ? candidates.front() : candidates.back();
-    }
-    size_t idx = static_cast<size_t>(std::distance(candidates.begin(), it));
-    int step = direction >= 0 ? 1 : -1;
-    size_t nextIdx = static_cast<size_t>((static_cast<int>(idx) + step + static_cast<int>(candidates.size())) %
-                                         static_cast<int>(candidates.size()));
-    return candidates[nextIdx];
+    return result;
 }
 
 std::string shortFormName(int form) {

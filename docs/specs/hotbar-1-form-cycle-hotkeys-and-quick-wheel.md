@@ -12,7 +12,7 @@ validation: Full GTest suite (4204 passed, 13 pre-existing skips, 0 failed; Wave
 
 # [HOTBAR-1] Dedicated Form Cycling Hotkeys (F2/F3) & Quick-Pin Radial Wheel for Stims, Medpacs, Shields & Grenades
 
-> **Superseded in part (2026-12-10):** the F2/F3 form hotkeys are being retired in favour of the vanilla action-bar form selection (FORMS-2), and the quick wheel's look is being redesigned (HOTBAR-2). The quick wheel's behaviour stays.
+> **Superseded in part (2026-12-10):** the F2/F3 form hotkeys and their HUD label are retired; forms are chosen from action-bar slot 0 again (FORMS-2, done 2026-12-10). In addition, the quick wheel's look is being redesigned (HOTBAR-2). The quick wheel's behaviour stays.
 
 ## Problem
 

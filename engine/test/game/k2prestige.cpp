@@ -751,49 +751,42 @@ TEST(Wave2Abilities, tactical_roll_keymap_default_and_remap) {
     EXPECT_EQ(KeyAction::TacticalRoll, *keymap.translate(input::KeyCode::V).dispatch);
 }
 
-TEST(Wave3Hotbar, cycle_known_form_skips_saber_forms_without_lightsaber_and_wraps) {
+TEST(Forms2ActionBar, known_forms_lists_every_known_form_in_spells_order) {
+    // FORMS-2: action-bar slot 0 lists these after the personal Force powers.
     CreatureAttributes attrs;
-    attrs.addSpell(static_cast<SpellType>(forms::kShiiCho));
-    attrs.addSpell(static_cast<SpellType>(forms::kSoresu));
-    attrs.addSpell(static_cast<SpellType>(forms::kChannel));
+    EXPECT_TRUE(forms::knownForms(attrs).empty()); // no forms known: nothing extra in slot 0
+
     attrs.addSpell(static_cast<SpellType>(forms::kAffinity));
-
-    // With lightsaber: Shii-Cho -> Soresu -> Force Channel -> Force Affinity -> Shii-Cho
-    int f = forms::cycleKnownForm(attrs, forms::kNoForm, true, +1);
-    EXPECT_EQ(forms::kShiiCho, f);
-    f = forms::cycleKnownForm(attrs, f, true, +1);
-    EXPECT_EQ(forms::kSoresu, f);
-    f = forms::cycleKnownForm(attrs, f, true, +1);
-    EXPECT_EQ(forms::kChannel, f);
-    f = forms::cycleKnownForm(attrs, f, true, +1);
-    EXPECT_EQ(forms::kAffinity, f);
-    f = forms::cycleKnownForm(attrs, f, true, +1);
-    EXPECT_EQ(forms::kShiiCho, f);
-    EXPECT_EQ(forms::kAffinity, forms::cycleKnownForm(attrs, f, true, -1));
-
-    // Without lightsaber: only Force forms cycle cleanly; saber forms skipped.
-    f = forms::cycleKnownForm(attrs, forms::kShiiCho, false, +1);
-    EXPECT_EQ(forms::kChannel, f);
-    f = forms::cycleKnownForm(attrs, f, false, +1);
-    EXPECT_EQ(forms::kAffinity, f);
-    f = forms::cycleKnownForm(attrs, f, false, +1);
-    EXPECT_EQ(forms::kChannel, f);
-
-    // Negative check: only saber forms known without lightsaber returns kNoForm.
-    CreatureAttributes saberOnly;
-    saberOnly.addSpell(static_cast<SpellType>(forms::kMakashi));
-    EXPECT_EQ(forms::kNoForm, forms::cycleKnownForm(saberOnly, forms::kNoForm, false, +1));
+    attrs.addSpell(static_cast<SpellType>(forms::kShiiCho));
+    attrs.addSpell(static_cast<SpellType>(forms::kChannel));
+    attrs.addSpell(static_cast<SpellType>(forms::kSoresu));
+    attrs.addSpell(static_cast<SpellType>(23)); // a plain Force power is not a form
+    // Saber forms are listed whether or not a lightsaber is equipped.
+    EXPECT_EQ((std::vector<int> {forms::kShiiCho, forms::kSoresu, forms::kChannel, forms::kAffinity}),
+              forms::knownForms(attrs));
     EXPECT_FALSE(forms::shortFormName(forms::kMakashi).empty());
+}
+
+TEST(Forms2ActionBar, retired_form_hotkeys_saved_in_settings_are_ignored) {
+    // FORMS-2 retired FormPrev/FormNext (F2/F3). A settings file saved before
+    // then still loads, other bindings in it apply, and F2/F3 stay unbound.
+    UserSettings settings;
+    settings.set("key.FormPrev", "F2");
+    settings.set("key.FormNext", "F3");
+    settings.set("key.Quests", "F7");
+    Keymap loaded;
+    loaded.applySettings(settings);
+    EXPECT_EQ(input::KeyCode::F7, loaded.keyFor(KeyAction::Quests));
+    EXPECT_FALSE(loaded.actionFor(input::KeyCode::F2).has_value());
+    EXPECT_FALSE(loaded.actionFor(input::KeyCode::F3).has_value());
 }
 
 TEST(Wave3Hotbar, hotbar_keymap_defaults_and_settings_round_trip) {
     Keymap keymap;
-    EXPECT_EQ(input::KeyCode::F2, keymap.keyFor(KeyAction::FormPrev));
-    EXPECT_EQ(input::KeyCode::F3, keymap.keyFor(KeyAction::FormNext));
+    // FORMS-2: forms are chosen from the action bar; F2/F3 do nothing by default.
+    EXPECT_FALSE(keymap.actionFor(input::KeyCode::F2).has_value());
+    EXPECT_FALSE(keymap.actionFor(input::KeyCode::F3).has_value());
     EXPECT_EQ(input::KeyCode::Backquote, keymap.keyFor(KeyAction::QuickWheel));
-
-    EXPECT_EQ(KeyAction::FormPrev, *keymap.translate(input::KeyCode::F2).dispatch);
-    EXPECT_EQ(KeyAction::FormNext, *keymap.translate(input::KeyCode::F3).dispatch);
     EXPECT_EQ(KeyAction::QuickWheel, *keymap.translate(input::KeyCode::Backquote).dispatch);
 
     UserSettings settings;

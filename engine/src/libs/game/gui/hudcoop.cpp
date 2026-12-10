@@ -682,7 +682,7 @@ void HUD::renderMmoHudOverlays() {
     });
 }
 
-void HUD::renderQuickWheelAndFormPill() {
+void HUD::renderQuickWheel() {
     if (graphics::isNoGpuMode() || _game.currentScreen() != Game::Screen::InGame ||
         _game.isMoviePlaying() || _game.miniGame()) {
         return;
@@ -692,7 +692,7 @@ void HUD::renderQuickWheelAndFormPill() {
         return;
     }
     auto leader = _game.party().getLeader();
-    if (!leader) {
+    if (!leader || !_game.quickWheel().isOpen()) {
         return;
     }
 
@@ -707,19 +707,6 @@ void HUD::renderQuickWheelAndFormPill() {
     auto &font = *_guestListFont;
     float scale = std::clamp(std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale, 0.85f, 3.0f);
 
-    bool knowsAnyForm = false;
-    for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
-        if (leader->attributes().hasSpell(static_cast<SpellType>(f))) {
-            knowsAnyForm = true;
-            break;
-        }
-    }
-    int activeForm = leader->activeForm();
-    bool wheelOpen = _game.quickWheel().isOpen();
-    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen) {
-        return;
-    }
-
     _services.graphics.uniforms.setGlobals([&options](auto &globals) {
         globals.reset();
         globals.projection = glm::ortho(0.0f, static_cast<float>(options.width), static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
@@ -730,51 +717,8 @@ void HUD::renderQuickWheelAndFormPill() {
             _services.graphics.context.withDepthMask(false, [&]() {
                 _services.graphics.context.withFaceCullMode(FaceCullMode::None, [&]() {
                     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
-                        float baseCenterX = static_cast<float>(options.width) * 0.5f;
-                        float baseBottomY = static_cast<float>(options.height) - 122.0f * scale;
-                        if (_gui) {
-                            if (auto btn0 = findControl<gui::Button>("BTN_ACTION0")) {
-                                auto btn3 = findControl<gui::Button>("BTN_ACTION3");
-                                auto up0 = findControl<gui::Button>("BTN_ACTIONUP0");
-                                const auto &off = _gui->controlOffset();
-                                float left = static_cast<float>(off.x + btn0->extent().left);
-                                float right = btn3 ? static_cast<float>(off.x + btn3->extent().left + btn3->extent().width)
-                                                   : (left + static_cast<float>(btn0->extent().width) * 4.0f);
-                                baseCenterX = (left + right) * 0.5f;
-                                int topExt = up0 ? std::min(btn0->extent().top, up0->extent().top) : btn0->extent().top;
-                                if (auto descLbl = findControl<gui::Label>("LBL_ACTIONDESC"); descLbl && descLbl->isVisible()) {
-                                    topExt = std::min(topExt, descLbl->extent().top);
-                                }
-                                baseBottomY = static_cast<float>(off.y + topExt) - 8.0f * scale;
-                            }
-                        }
-
-                        // 1. Dedicated Form Pill above the personal action bar
-                        float nextPillBottom = baseBottomY;
-                        if (knowsAnyForm || activeForm != forms::kNoForm) {
-                            std::string fName = activeForm != forms::kNoForm ? forms::shortFormName(activeForm) : "No Form";
-                            std::string pillText = "[F2/F3] " + fName + (activeForm != forms::kNoForm ? " *" : "");
-                            float textScale = scale * 0.82f;
-                            float pillW = std::max(168.0f * scale, font.measure(pillText, textScale) + 20.0f * scale);
-                            float pillH = 24.0f * scale;
-                            float pillX = std::clamp(baseCenterX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
-                            float pillY = std::clamp(nextPillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
-                            nextPillBottom = pillY - 4.0f * scale;
-
-                            glm::vec3 specColor(0.62f, 0.72f, 0.84f);
-                            if (activeForm != forms::kNoForm) {
-                                specColor = forms::formVisualSpec(activeForm).color;
-                            }
-                            glm::vec4 borderCol(specColor, 0.94f);
-                            glm::vec4 textCol(glm::mix(specColor, glm::vec3(1.0f), 0.35f), 1.0f);
-                            fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
-                            fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.05f, 0.07f, 0.12f, 0.90f));
-                            font.render(pillText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
-                                        textCol, TextGravity::CenterCenter, textScale);
-                        }
-
-                        // 2. Quick-Pin Radial Wheel (~ hold overlay)
-                        if (wheelOpen) {
+                        // The Quick-Pin radial wheel (hold overlay).
+                        {
                             _game.ensureQuickWheelLoaded();
                             auto slots = _game.quickWheel().resolve(_game, *leader);
                             glm::vec2 center = _game.quickWheel().center();

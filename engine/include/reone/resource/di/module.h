@@ -110,7 +110,14 @@ public:
     IResources &resources() { return *_resources; }
     IResourceReplacements &replacements() { return *_replacements; }
     Strings &strings() { return *_strings; }
-    ITwoDAs &twoDas() { return _mergedTwoDas ? static_cast<ITwoDAs &>(*_mergedTwoDas) : *_twoDas; }
+    // The same set ResourceServices gets: the K2 merge, or plain KotOR's standalone forms
+    // (FORMS-2: without the latter the game's Spells service never saw the forms).
+    ITwoDAs &twoDas() {
+        if (_mergedTwoDas) {
+            return *_mergedTwoDas;
+        }
+        return _standaloneFormsTwoDas ? static_cast<ITwoDAs &>(*_standaloneFormsTwoDas) : *_twoDas;
+    }
     Scripts &scripts() { return *_scripts; }
     Movies &movies() { return *_movies; }
     AudioClips &audioClips() { return *_audioClips; }

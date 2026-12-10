@@ -94,7 +94,7 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
     // drops it (design note k2_merge, "Force forms").
     if (_spell->userType == forms::kFormUserType && forms::isForm(static_cast<int>(_spell->type))) {
         int form = static_cast<int>(_spell->type);
-        if (caster.attributes().hasSpell(_spell->type)) {
+        if (caster.attributes().hasSpell(_spell->type) && !caster.isDead() && !caster.isDebilitated()) {
             caster.setActiveForm(caster.activeForm() == form ? forms::kNoForm : form);
         }
         complete();

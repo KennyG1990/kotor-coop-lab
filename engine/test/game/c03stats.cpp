@@ -28,6 +28,7 @@
 
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/forcepoints.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/damage.h"
@@ -620,4 +621,40 @@ TEST_F(C03Test, last_killer_is_the_damager_that_killed) {
     student->damage(20, pc);
     ASSERT_TRUE(student->isDead());
     EXPECT_EQ(pc->id(), call("GetLastKiller", {}, student).objectId);
+}
+
+// FORMS-2: a form chosen from the action bar takes effect at once and choosing it
+// again drops it, but a disabled or dead caster cannot change form.
+TEST_F(C03Test, a_form_cast_sets_and_drops_the_active_form_but_not_while_disabled_or_dead) {
+    auto soresu = makePower(forms::kSoresu, 0, 0);
+    soresu->userType = forms::kFormUserType;
+    auto cast = [&](const std::shared_ptr<Creature> &caster) {
+        auto action = _game->newAction<CastSpellAtObjectAction>(soresu, caster, std::nullopt);
+        action->execute(action, *caster, 1.0f / 30.0f);
+        EXPECT_TRUE(action->isCompleted());
+    };
+
+    auto student = addCreature("student");
+    student->attributes().addSpell(soresu->type);
+    cast(student);
+    EXPECT_EQ(forms::kSoresu, student->activeForm());
+    cast(student);
+    EXPECT_EQ(forms::kNoForm, student->activeForm());
+
+    student->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 60.0f);
+    ASSERT_TRUE(student->isDebilitated());
+    cast(student);
+    EXPECT_EQ(forms::kNoForm, student->activeForm());
+
+    auto fallen = addCreature("fallen");
+    fallen->attributes().addSpell(soresu->type);
+    fallen->damage(1000, nullptr);
+    ASSERT_TRUE(fallen->isDead());
+    cast(fallen);
+    EXPECT_EQ(forms::kNoForm, fallen->activeForm());
+
+    // A form the caster does not know is never set.
+    auto novice = addCreature("novice");
+    cast(novice);
+    EXPECT_EQ(forms::kNoForm, novice->activeForm());
 }

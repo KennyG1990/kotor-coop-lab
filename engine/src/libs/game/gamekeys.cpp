@@ -337,30 +337,6 @@ void Game::ensureQuickWheelLoaded() {
     }
 }
 
-bool Game::cycleActiveForm(int direction) {
-    auto leader = _party.getLeader();
-    if (!leader || leader->isDead() || leader->isDebilitated()) {
-        return false;
-    }
-    int nextForm = forms::cycleKnownForm(leader->attributes(), leader->activeForm(), leader->wieldsLightsaber(), direction);
-    if (nextForm == forms::kNoForm || nextForm == leader->activeForm()) {
-        return false;
-    }
-    if (_coop && _coop->isClient()) {
-        _coop->submitRequest(net::CommandType::UsePower, _coop->controlledHostId(), static_cast<int32_t>(nextForm));
-        _floatingText.addMessage(*leader, forms::shortFormName(nextForm));
-        return true;
-    }
-    if (auto spell = _services.game.spells.get(static_cast<SpellType>(nextForm))) {
-        auto action = newAction<CastSpellAtObjectAction>(std::move(spell), leader, std::nullopt);
-        action->setUserAction(true);
-        leader->addAction(std::move(action));
-        _floatingText.addMessage(*leader, forms::shortFormName(nextForm));
-        return true;
-    }
-    return false;
-}
-
 bool Game::activateQuickWheelSlot(int slot) {
     auto leader = _party.getLeader();
     if (!leader || leader->isDead() || slot < 0 || slot >= static_cast<int>(kQuickWheelSlots)) {
@@ -643,10 +619,6 @@ bool Game::dispatchKeyAction(KeyAction action) {
             }
         }
         return false;
-    case KeyAction::FormPrev:
-        return cycleActiveForm(-1);
-    case KeyAction::FormNext:
-        return cycleActiveForm(+1);
     case KeyAction::QuickWheel:
         openQuickWheel();
         return true;

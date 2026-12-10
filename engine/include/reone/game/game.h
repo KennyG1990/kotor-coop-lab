@@ -621,7 +621,6 @@ public:
     QuickWheelState &quickWheel() { return _quickWheel; }
     const QuickWheelState &quickWheel() const { return _quickWheel; }
     void ensureQuickWheelLoaded();
-    bool cycleActiveForm(int direction);
     bool activateQuickWheelSlot(int slot);
     void openQuickWheel();
     void closeQuickWheel(bool activateSelected);

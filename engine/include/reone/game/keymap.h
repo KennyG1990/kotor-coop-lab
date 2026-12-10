@@ -76,8 +76,6 @@ enum class KeyAction {
     CoopChat,
     CoopPing,
     TacticalRoll,
-    FormPrev,
-    FormNext,
     QuickWheel,
     Count
 };

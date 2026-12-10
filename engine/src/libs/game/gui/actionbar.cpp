@@ -144,6 +144,11 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
     }
 
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    if (ctxAction.spell && ctxAction.spell->userType == forms::kFormUserType &&
+        (leader->isDead() || leader->isDebilitated())) {
+        // A dead or disabled leader cannot change form (FORMS-2).
+        return;
+    }
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         // A co-op client asks the host: an item from the shared inventory,
         // or a power of its own creature. The host checks and carries it out.
@@ -232,9 +237,17 @@ void ActionBar::update() {
         case 0: {
             // The leader's personal Force powers, cast on the leader
             // (design note k1hud_parity_2); hostile powers are on the target menu.
-            // Lightsaber & Force forms cycle cleanly via dedicated F2/F3 hotkeys (`HOTBAR-1`).
             for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, false)) {
                 slot.actions.push_back(ContextAction(nullptr, std::move(power)));
+            }
+            // Then the saber and Force forms the leader knows (the K2 systems merge, or the
+            // standalone injection in plain KotOR): using one makes it the active form (FORMS-2).
+            if (_services.game.spells.get(static_cast<SpellType>(forms::kShiiCho))) {
+                for (int form : forms::knownForms(leader->attributes())) {
+                    if (auto spell = _services.game.spells.get(static_cast<SpellType>(form))) {
+                        slot.actions.push_back(ContextAction(nullptr, spell));
+                    }
+                }
             }
             break;
         }
