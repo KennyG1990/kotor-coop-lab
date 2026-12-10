@@ -2016,7 +2016,7 @@ class ChatAndInteractionsMixin:
         self._save_players()
         crystal_tpl = 'u_l_crys_01' if getattr(self.zone, 'game_id', 'k1') == 'k2' else 'g_w_sbrcrstl01'
         crystal_name = 'Focusing Crystal' if crystal_tpl == 'u_l_crys_01' else 'Adegan Crystal'
-        self._give_item_to_guest(tref, 'g_i_medeqpmnt04')
+        self._give_item_to_guest(tref, 'g_i_medeqpmnt02')
         self._give_item_to_guest(tref, crystal_tpl)
         note_str = f' [{disc_note}]' if disc_note else ''
         self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-{crate_cost} cr{note_str}, {new_cr} cr left)!')

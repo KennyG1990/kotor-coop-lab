@@ -34,7 +34,7 @@ BANNED_STATIC_PREFIXES = ('g_a_mstrrobe', 'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g
 
 CHEST_LOOT_TABLE = (
     ('g_i_medeqpmnt01', 'Medpac'),
-    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_i_medeqpmnt02', 'Advanced Medpac'),
     ('g_i_adrnaline001', 'Adrenal Alacrity'),
     ('g_i_adrnaline002', 'Adrenal Strength'),
     ('g_i_adrnaline003', 'Adrenal Stamina'),
@@ -50,7 +50,7 @@ CHEST_LOOT_TABLE = (
 
 K2_CHEST_LOOT_TABLE = (
     ('g_i_medeqpmnt01', 'Medpac'),
-    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_i_medeqpmnt02', 'Advanced Medpac'),
     ('g_w_fraggren01', 'Frag Grenade'),
     ('g_w_iongren01', 'Ion Grenade'),
     ('g_w_stungren01', 'Stun Grenade'),
@@ -126,7 +126,7 @@ MOB_LOOT_TABLE = (
     ('g_w_vbroswrd01', 'Vibrosword'),
     ('g_a_class4001', 'Combat Suit'),
     ('g_a_class5001', 'Heavy Combat Suit'),
-    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_i_medeqpmnt02', 'Advanced Medpac'),
     ('g_i_frarmbnds01', 'Energy Shield'),
 )
 
