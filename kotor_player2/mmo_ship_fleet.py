@@ -1,6 +1,7 @@
 """Capital Flagship Orbital Staging, Ebon Hawk Shuttle Docking, Crew Roster & Homestead Upgrades (`SHIP-2`)."""
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -125,22 +126,93 @@ def _fleet_lock(daemon):
         return lock
 
 
+def _safe_int(raw, default: int = 0, *, low: int | None = None, high: int | None = None) -> int:
+    if isinstance(raw, bool) or raw is None:
+        val = int(default)
+    elif isinstance(raw, int):
+        val = raw
+    elif isinstance(raw, float):
+        val = int(raw) if math.isfinite(raw) else int(default)
+    elif isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            val = int(default)
+        else:
+            try:
+                f = float(s)
+                val = int(f) if math.isfinite(f) else int(default)
+            except (TypeError, ValueError, OverflowError):
+                val = int(default)
+    else:
+        try:
+            val = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            val = int(default)
+    if low is not None:
+        val = max(low, val)
+    if high is not None:
+        val = min(high, val)
+    return val
+
+
+def _safe_float(raw, default: float = 0.0) -> float:
+    if isinstance(raw, bool) or raw is None:
+        return float(default)
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return val if math.isfinite(val) else float(default)
+
+
 def ensure_fleet_fields(prec: dict) -> dict:
-    """Guarantee all SHIP-2 nested fields exist with normalized types on a player record."""
+    """Guarantee all SHIP-2 nested fields exist with normalized, JSON-finite types on a player record."""
     if not isinstance(prec.get('ship_staging'), dict):
         prec['ship_staging'] = {}
-    if not isinstance(prec.get('ship_last_jump_at'), dict):
+    raw_jumps = prec.get('ship_last_jump_at')
+    if not isinstance(raw_jumps, dict):
         prec['ship_last_jump_at'] = {}
-    try:
-        prec['ship_fuel_escrow'] = max(0, int(prec.get('ship_fuel_escrow') or 0))
-    except (TypeError, ValueError):
-        prec['ship_fuel_escrow'] = 0
-    if not isinstance(prec.get('ship_crew'), dict):
+    else:
+        for jk in list(raw_jumps.keys()):
+            raw_jumps[jk] = _safe_float(raw_jumps.get(jk), 0.0)
+    prec['ship_fuel_escrow'] = _safe_int(prec.get('ship_fuel_escrow'), 0, low=0)
+    raw_crew = prec.get('ship_crew')
+    if not isinstance(raw_crew, dict):
         prec['ship_crew'] = {}
-    if not isinstance(prec.get('ship_upgrades'), dict):
+    else:
+        for role, entry in list(raw_crew.items()):
+            if not isinstance(entry, dict):
+                raw_crew.pop(role, None)
+                continue
+            entry['rank'] = _safe_int(entry.get('rank'), 0, low=0, high=MAX_CREW_RANK)
+            entry['hired_at'] = _safe_float(entry.get('hired_at'), 0.0)
+            entry['last_payroll_at'] = _safe_float(entry.get('last_payroll_at'), 0.0)
+            entry['paused'] = bool(entry.get('paused'))
+    raw_upg = prec.get('ship_upgrades')
+    if not isinstance(raw_upg, dict):
         prec['ship_upgrades'] = {}
-    if not isinstance(prec.get('ship_missions'), list):
+    else:
+        for hk, hmap in list(raw_upg.items()):
+            if not isinstance(hmap, dict):
+                raw_upg.pop(hk, None)
+                continue
+            for bk in list(hmap.keys()):
+                hmap[bk] = _safe_int(hmap.get(bk), 0, low=0, high=MAX_UPGRADE_TIER)
+    raw_miss = prec.get('ship_missions')
+    if not isinstance(raw_miss, list):
         prec['ship_missions'] = []
+    else:
+        clean_miss = []
+        for m in raw_miss:
+            if not isinstance(m, dict):
+                continue
+            mc = dict(m)
+            mc['qty'] = _safe_int(mc.get('qty'), 2, low=1, high=10)
+            mc['cost'] = _safe_int(mc.get('cost'), 0, low=0)
+            mc['started_at'] = _safe_float(mc.get('started_at'), 0.0)
+            mc['ready_at'] = _safe_float(mc.get('ready_at'), 0.0)
+            clean_miss.append(mc)
+        prec['ship_missions'] = clean_miss
     return prec
 
 
@@ -192,7 +264,7 @@ def crew_rank(prec: dict, role: str, *, active_only: bool = True) -> int:
         return 0
     if active_only and bool(entry.get('paused')):
         return 0
-    return max(0, min(MAX_CREW_RANK, int(entry.get('rank') or 0)))
+    return _safe_int(entry.get('rank'), 0, low=0, high=MAX_CREW_RANK)
 
 
 def bay_tier(prec: dict, hull_key: str, bay_key: str) -> int:
@@ -200,7 +272,7 @@ def bay_tier(prec: dict, hull_key: str, bay_key: str) -> int:
     hull_map = prec['ship_upgrades'].get(str(hull_key or '').strip().lower())
     if not isinstance(hull_map, dict):
         return 0
-    return max(0, min(MAX_UPGRADE_TIER, int(hull_map.get(bay_key) or 0)))
+    return _safe_int(hull_map.get(bay_key), 0, low=0, high=MAX_UPGRADE_TIER)
 
 
 def ship_vault_slot_bonus(prec: dict) -> int:
@@ -208,7 +280,7 @@ def ship_vault_slot_bonus(prec: dict) -> int:
     best = 0
     for hull_map in prec['ship_upgrades'].values():
         if isinstance(hull_map, dict):
-            t = max(0, min(MAX_UPGRADE_TIER, int(hull_map.get('cargo_vault') or 0)))
+            t = _safe_int(hull_map.get('cargo_vault'), 0, low=0, high=MAX_UPGRADE_TIER)
             if t > best:
                 best = t
     return int(VAULT_SLOT_BONUS.get(best, 0))
@@ -243,7 +315,7 @@ def effective_jump_cost(daemon, pname: str, hull_key: str = '', *, prec: dict | 
 
     p = prec if isinstance(prec, dict) else daemon._ensure_player(pname, refresh_from_disk=True)
     ensure_fleet_fields(p)
-    v_mult = max(0.25, float(econ._daemon_price_multiplier(daemon) or 1.0))
+    v_mult = max(0.25, _safe_float(econ._daemon_price_multiplier(daemon), 1.0))
     cap_r = crew_rank(p, 'captain', active_only=True)
     disc = CAPTAIN_JUMP_DISCOUNT.get(cap_r, 0.0)
     raw = int(round(JUMP_BASE_COST * v_mult * (1.0 - disc)))
@@ -332,7 +404,8 @@ def stage_ship(
     if not (sandbox_mod.zone_installed(daemon.game_dir, dest_id) or sandbox_mod.zone_installed(daemon.root, dest_id)):
         return False, f"[STAGE] {pname}: '{dest_spec.label}' is not installed on this server."
 
-    now = float(time.time() if now_ts is None else now_ts)
+    now = _safe_float(time.time() if now_ts is None else now_ts, time.time())
+    cd = max(0.0, _safe_float(cooldown_sec, JUMP_COOLDOWN_SEC))
     with _fleet_lock(daemon):
         prec = daemon._ensure_player(pname, refresh_from_disk=True)
         ensure_fleet_fields(prec)
@@ -343,9 +416,9 @@ def stage_ship(
         cur_orbit = staged_orbit_for(prec, hull.key)
         if cur_orbit == dest_id:
             return False, f"[STAGE] {pname}: {hull.short_name} is already staged in orbit above {dest_spec.planet} ({dest_id})."
-        last_j = float(prec['ship_last_jump_at'].get(hull.key) or 0.0)
-        if cooldown_sec > 0 and last_j > 0 and (now - last_j) < float(cooldown_sec):
-            rem = int(max(1, round(float(cooldown_sec) - (now - last_j))))
+        last_j = _safe_float(prec['ship_last_jump_at'].get(hull.key), 0.0)
+        if cd > 0 and last_j > 0 and (now - last_j) < cd:
+            rem = int(max(1, round(cd - (now - last_j))))
             return False, f"[STAGE] {pname}: hyperdrive cooling down for {hull.short_name} ({rem}s remaining)."
 
         cost, note = effective_jump_cost(daemon, pname, hull.key, prec=prec)
@@ -430,12 +503,14 @@ def hire_or_promote_crew(
     role = resolve_crew_role(role_query)
     if role is None:
         return False, f"[CREW] {pname}: unknown crew role '{role_query}' (captain, engineer, armorer, medic, quartermaster)."
-    now = float(time.time() if now_ts is None else now_ts)
+    now = _safe_float(time.time() if now_ts is None else now_ts, time.time())
     with _fleet_lock(daemon):
         prec = daemon._ensure_player(pname, refresh_from_disk=True)
         ensure_fleet_fields(prec)
         cur_entry = prec['ship_crew'].get(role) or {}
-        cur_rank = max(0, int(cur_entry.get('rank') or 0))
+        if not isinstance(cur_entry, dict):
+            cur_entry = {}
+        cur_rank = _safe_int(cur_entry.get('rank'), 0, low=0)
         if cur_rank >= MAX_CREW_RANK:
             return False, f"[CREW] {pname}: {CREW_ROLES[role]['label']} is already Rank {MAX_CREW_RANK} (Max)."
         next_rank = cur_rank + 1
@@ -444,9 +519,10 @@ def hire_or_promote_crew(
         if not ok_pay:
             return False, perr
         prev_snap = dict(cur_entry) if cur_entry else None
+        hired_ts = _safe_float(cur_entry.get('hired_at'), 0.0) or now
         prec['ship_crew'][role] = {
             'rank': next_rank,
-            'hired_at': float(cur_entry.get('hired_at') or now),
+            'hired_at': hired_ts,
             'last_payroll_at': now,
             'paused': False,
         }
@@ -484,10 +560,21 @@ def fire_crew(daemon, pname: str, role_query: str) -> tuple[bool, str]:
 
 
 def deposit_fuel_escrow(daemon, guest_entry: dict | None, pname: str, amount_raw) -> tuple[bool, str]:
-    try:
-        amt = int(str(amount_raw or '').strip())
-    except ValueError:
+    if isinstance(amount_raw, bool) or amount_raw is None:
         return False, f"[ESCROW] {pname}: specify a valid credit amount (e.g. '!ship crew escrow 500')."
+    try:
+        if isinstance(amount_raw, str):
+            s = amount_raw.strip()
+            if not s:
+                raise ValueError('empty')
+            amt_f = float(s)
+        else:
+            amt_f = float(amount_raw)
+    except (TypeError, ValueError, OverflowError):
+        return False, f"[ESCROW] {pname}: specify a valid credit amount (e.g. '!ship crew escrow 500')."
+    if not math.isfinite(amt_f) or not amt_f.is_integer():
+        return False, f"[ESCROW] {pname}: escrow deposit must be 1..1,000,000 cr."
+    amt = int(amt_f)
     if amt <= 0 or amt > 1_000_000:
         return False, f"[ESCROW] {pname}: escrow deposit must be 1..1,000,000 cr."
 
@@ -497,8 +584,8 @@ def deposit_fuel_escrow(daemon, guest_entry: dict | None, pname: str, amount_raw
         ok_pay, perr = _debit_credits(daemon, guest_entry, pname, amt, 'Ship Fuel & Payroll Escrow')
         if not ok_pay:
             return False, perr
-        prev_escrow = int(prec['ship_fuel_escrow'])
-        prev_crew = {k: dict(v) for k, v in prec['ship_crew'].items()}
+        prev_escrow = _safe_int(prec.get('ship_fuel_escrow'), 0, low=0)
+        prev_crew = {k: dict(v) for k, v in prec['ship_crew'].items() if isinstance(v, dict)}
         prec['ship_fuel_escrow'] = prev_escrow + amt
 
         # Resume any paused crew members by settling 1 reactivation upkeep cycle cleanly
@@ -507,7 +594,7 @@ def deposit_fuel_escrow(daemon, guest_entry: dict | None, pname: str, amount_raw
         for role, entry in prec['ship_crew'].items():
             if not isinstance(entry, dict) or not entry.get('paused'):
                 continue
-            rk = max(1, min(MAX_CREW_RANK, int(entry.get('rank') or 1)))
+            rk = _safe_int(entry.get('rank'), 1, low=1, high=MAX_CREW_RANK)
             upkeep = int(CREW_UPKEEP_COSTS[rk])
             if prec['ship_fuel_escrow'] >= upkeep:
                 prec['ship_fuel_escrow'] -= upkeep
@@ -535,27 +622,27 @@ def process_crew_payroll(
     now_ts: float | None = None,
     payroll_interval_sec: float = PAYROLL_INTERVAL_SEC,
 ) -> list[str]:
-    now = float(time.time() if now_ts is None else now_ts)
+    now = _safe_float(time.time() if now_ts is None else now_ts, time.time())
     notes: list[str] = []
     changed = False
-    interval = max(1.0, float(payroll_interval_sec))
+    interval = max(1.0, _safe_float(payroll_interval_sec, PAYROLL_INTERVAL_SEC))
     with _fleet_lock(daemon):
         prec = daemon._ensure_player(pname, refresh_from_disk=True)
         ensure_fleet_fields(prec)
         for role, entry in prec['ship_crew'].items():
             if not isinstance(entry, dict):
                 continue
-            rk = max(0, min(MAX_CREW_RANK, int(entry.get('rank') or 0)))
+            rk = _safe_int(entry.get('rank'), 0, low=0, high=MAX_CREW_RANK)
             if rk <= 0 or entry.get('paused'):
                 continue
-            last_p = float(entry.get('last_payroll_at') or 0.0)
+            last_p = _safe_float(entry.get('last_payroll_at'), 0.0)
             if last_p <= 0.0:
                 entry['last_payroll_at'] = now
                 changed = True
                 continue
             if (now - last_p) < interval:
                 continue
-            cycles = min(24, int((now - last_p) // interval))
+            cycles = min(24, max(1, int((now - last_p) // interval)))
             due = int(CREW_UPKEEP_COSTS[rk]) * cycles
             if prec['ship_fuel_escrow'] >= due:
                 prec['ship_fuel_escrow'] -= due
@@ -599,7 +686,7 @@ def try_orbital_refuel_harvester(daemon, owner: str, planet: str) -> tuple[bool,
         )
         if not has_orbit:
             return False, 0
-        v_mult = max(0.25, float(econ._daemon_price_multiplier(daemon) or 1.0))
+        v_mult = max(0.25, _safe_float(econ._daemon_price_multiplier(daemon), 1.0))
         base_full = float(craft_mod.harvester_fuel_cost_for(v_mult, use_techparts=False))
         disc = ENGINEER_FUEL_DISCOUNT.get(eng_rk, 0.0)
         cost = max(120, int(round(base_full * (float(ENGINEER_REFUEL_CYCLES) / float(craft_mod.HARVESTER_FUEL_CYCLES)) * (1.0 - disc))))
@@ -637,7 +724,7 @@ def medpac_requisition_cost(daemon, pname: str, base_cost: int = 200) -> tuple[i
     disc = min(0.30, MEDIC_DISCOUNT_PCT.get(med_rk, 0.0) + MEDBAY_DISCOUNT_PCT.get(bay_t, 0.0))
     if disc <= 0.0:
         return int(base_cost), ''
-    v_mult = max(0.25, float(econ._daemon_price_multiplier(daemon) or 1.0))
+    v_mult = max(0.25, _safe_float(econ._daemon_price_multiplier(daemon), 1.0))
     crys_tpl = 'u_l_crys_01' if getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') == 'k2' else 'g_w_sbrcrstl01'
     med_sell = max(
         econ.sell_value_for('g_i_medeqpmnt02', price_multiplier=v_mult),
@@ -674,7 +761,7 @@ def upgrade_deck_bay(
         if hull.key not in unlocked:
             return False, f"[DECK UPGRADE] {pname}: unlock {hull.name} before upgrading its deck bays."
         hull_map = prec['ship_upgrades'].setdefault(hull.key, {})
-        cur_t = max(0, int(hull_map.get(bay) or 0))
+        cur_t = _safe_int(hull_map.get(bay), 0, low=0)
         if cur_t >= MAX_UPGRADE_TIER:
             return False, f"[DECK UPGRADE] {pname}: {hull.short_name} {DECK_BAYS[bay]['label']} is already Tier {MAX_UPGRADE_TIER}."
         nxt_t = cur_t + 1
@@ -700,13 +787,20 @@ def upgrade_deck_bay(
     )
 
 
-def _active_mission_discounts(prec: dict) -> tuple[float, float, str, int]:
+def _active_mission_discounts(prec: dict, unlocked=None) -> tuple[float, float, str, int]:
     ensure_fleet_fields(prec)
+    unlocked_set = {str(x).strip().lower() for x in unlocked} if unlocked is not None else None
     active_key = str(prec.get('active_ship_hull') or 'ship_ebon_hawk').lower()
     # Find best engineering bay among staged owned capital hulls (preferring active flagship)
-    eng_t = bay_tier(prec, active_key, 'engineering_bay')
-    stage_hull = active_key if staged_orbit_for(prec, active_key) else ''
+    if unlocked_set is None or active_key in unlocked_set:
+        eng_t = bay_tier(prec, active_key, 'engineering_bay')
+        stage_hull = active_key if staged_orbit_for(prec, active_key) else ''
+    else:
+        eng_t = 0
+        stage_hull = ''
     for hk in prec['ship_staging']:
+        if unlocked_set is not None and str(hk).strip().lower() not in unlocked_set:
+            continue
         if staged_orbit_for(prec, hk):
             if not stage_hull:
                 stage_hull = hk
@@ -728,7 +822,7 @@ def start_salvage_mission(
     fam = str(family_query or 'ore').strip().lower()
     if fam not in MISSION_FAMILIES:
         return False, f"[MISSION] {pname}: material family must be ore, crystal, fiber, or bio."
-    now = float(time.time() if now_ts is None else now_ts)
+    now = _safe_float(time.time() if now_ts is None else now_ts, time.time())
 
     with _fleet_lock(daemon):
         prec = daemon._ensure_player(pname, refresh_from_disk=True)
@@ -743,7 +837,7 @@ def start_salvage_mission(
         if len(prec['ship_missions']) >= MISSION_MAX_ACTIVE:
             return False, f"[MISSION] {pname}: {len(prec['ship_missions'])}/{MISSION_MAX_ACTIVE} missions queued ('!ship mission claim')."
 
-        cost_f, dur_f, stage_hull, _eng_t = _active_mission_discounts(prec)
+        cost_f, dur_f, stage_hull, _eng_t = _active_mission_discounts(prec, unlocked=unlocked)
         cost = int(cost_f)
         if stage_hull not in staged_owned:
             stage_hull = staged_owned[0]
@@ -780,7 +874,7 @@ def start_salvage_mission(
 def claim_salvage_missions(daemon, pname: str, *, now_ts: float | None = None) -> tuple[bool, str]:
     from . import mmo_crafting as craft_mod
 
-    now = float(time.time() if now_ts is None else now_ts)
+    now = _safe_float(time.time() if now_ts is None else now_ts, time.time())
     cmgr = getattr(daemon, 'craft_mgr', None)
     if cmgr is None:
         return False, f"[MISSION] {pname}: Crafting subsystem unavailable."
@@ -788,21 +882,26 @@ def claim_salvage_missions(daemon, pname: str, *, now_ts: float | None = None) -
     with _fleet_lock(daemon):
         prec = daemon._ensure_player(pname, refresh_from_disk=True)
         ensure_fleet_fields(prec)
-        missions = list(prec['ship_missions'])
+        missions = [m for m in prec['ship_missions'] if isinstance(m, dict)]
         if not missions:
             return False, f"[MISSION] {pname}: no active Quartermaster expeditions."
-        ready = [m for m in missions if now >= float(m.get('ready_at') or 0.0)]
-        pending = [m for m in missions if now < float(m.get('ready_at') or 0.0)]
+        ready = [m for m in missions if now >= _safe_float(m.get('ready_at'), 0.0)]
+        pending = [m for m in missions if now < _safe_float(m.get('ready_at'), 0.0)]
         if not ready:
-            rem = int(max(1, round(min(float(m['ready_at']) - now for m in pending))))
+            rem = int(max(1, round(min(_safe_float(m.get('ready_at'), now) - now for m in pending))))
             return False, f"[MISSION] {pname}: {len(pending)} expedition(s) in flight (~{rem}s remaining)."
 
         claimed_msgs = []
         kept_failed = []
         epoch = craft_mod.current_epoch_index(now_ts=now)
         for m in ready:
-            stats = craft_mod.roll_planet_survey(cmgr.server_seed, m['planet'], epoch)
-            ok_add, add_msg, _lot = cmgr.add_material_lot(pname, m['family'], m['planet'], stats, qty=int(m.get('qty') or 2))
+            planet = str(m.get('planet') or 'Dantooine')
+            fam = str(m.get('family') or 'ore').strip().lower()
+            if fam not in MISSION_FAMILIES:
+                fam = 'ore'
+            qty = _safe_int(m.get('qty'), 2, low=1, high=10)
+            stats = craft_mod.roll_planet_survey(cmgr.server_seed, planet, epoch)
+            ok_add, add_msg, _lot = cmgr.add_material_lot(pname, fam, planet, stats, qty=qty)
             if ok_add:
                 claimed_msgs.append(add_msg)
             else:
@@ -824,12 +923,16 @@ def format_fleet_summary(daemon, pname: str) -> str:
     orbit = staged_orbit_for(prec, active.key)
     orbit_str = f"{_planet_label_for_zone(orbit)} ({orbit})" if orbit else 'Current Docked Port'
     crew_parts = [
-        f"{CREW_ROLES[r]['short']} R{e['rank']}{'(PAUSED)' if e.get('paused') else ''}"
+        f"{CREW_ROLES[r]['short']} R{_safe_int(e.get('rank'), 0, low=0, high=MAX_CREW_RANK)}{'(PAUSED)' if e.get('paused') else ''}"
         for r, e in prec['ship_crew'].items()
-        if isinstance(e, dict) and int(e.get('rank') or 0) > 0
+        if r in CREW_ROLES and isinstance(e, dict) and _safe_int(e.get('rank'), 0, low=0, high=MAX_CREW_RANK) > 0
     ]
     bays = prec['ship_upgrades'].get(active.key) or {}
-    bay_parts = [f"{DECK_BAYS[b]['short']} T{t}" for b, t in bays.items() if b in DECK_BAYS and int(t or 0) > 0]
+    bay_parts = [
+        f"{DECK_BAYS[b]['short']} T{_safe_int(t, 0, low=0, high=MAX_UPGRADE_TIER)}"
+        for b, t in (bays.items() if isinstance(bays, dict) else ())
+        if b in DECK_BAYS and _safe_int(t, 0, low=0, high=MAX_UPGRADE_TIER) > 0
+    ]
     return (
         f"[FLEET OPS] {pname} | Flagship: {active.short_name} @ {orbit_str} | "
         f"Escrow: {prec['ship_fuel_escrow']} cr | "

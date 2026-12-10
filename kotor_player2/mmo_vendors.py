@@ -15,6 +15,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import threading
 import time
 
@@ -172,9 +173,58 @@ PLAYER_VENDOR_STYLES: dict[str, dict] = {
 }
 
 
+_ANSI_ESCAPE_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
+_CTRL_CHAR_RE = re.compile(r'[\x00-\x1f\x7f]')
+
+
+def _strip_control_chars(raw) -> str:
+    txt = str(raw or '')
+    txt = _ANSI_ESCAPE_RE.sub('', txt)
+    return _CTRL_CHAR_RE.sub(' ', txt)
+
+
+def _clean_int(raw, default: int = 0, *, low: int | None = None, high: int | None = None) -> int:
+    if isinstance(raw, bool) or raw is None:
+        val = int(default)
+    elif isinstance(raw, int):
+        val = raw
+    elif isinstance(raw, float):
+        val = int(raw) if math.isfinite(raw) else int(default)
+    elif isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            val = int(default)
+        else:
+            try:
+                f = float(s)
+                val = int(f) if math.isfinite(f) else int(default)
+            except (TypeError, ValueError, OverflowError):
+                val = int(default)
+    else:
+        try:
+            val = int(raw)
+        except (TypeError, ValueError, OverflowError):
+            val = int(default)
+    if low is not None:
+        val = max(low, val)
+    if high is not None:
+        val = min(high, val)
+    return val
+
+
+def _clean_float(raw, default: float = 0.0) -> float:
+    if isinstance(raw, bool) or raw is None:
+        return float(default)
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return float(default)
+    return val if math.isfinite(val) else float(default)
+
+
 def _now_epoch(now_ts: float | None = None) -> float:
     if now_ts is not None:
-        return float(now_ts)
+        return _clean_float(now_ts, time.time())
     return time.time()
 
 
@@ -201,11 +251,7 @@ def _parse_positive_price(raw) -> tuple[int | None, str]:
 
 def _cfg_int(daemon, attr: str, default: int, *, low: int = 0, high: int = 1_000_000) -> int:
     raw = getattr(getattr(daemon, 'config', None), attr, default)
-    try:
-        val = int(raw)
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(high, val))
+    return _clean_int(raw, default, low=low, high=high)
 
 
 def _zone_game_id(daemon, zone_id: str | None = None) -> str:
@@ -450,7 +496,7 @@ def _deliver_listing_item(daemon, recipient: str, tref: str, resref: str, metada
 
     if kind == 'forged' and isinstance(meta.get('forge_spec'), dict):
         spec = dict(meta['forge_spec'])
-        b64 = base64.b64encode(json.dumps(spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+        b64 = base64.b64encode(json.dumps(spec, separators=(',', ':'), allow_nan=False).encode('utf-8')).decode('ascii')
         try:
             fres = daemon._sandbox_op('forge_item', tref, b64)
             if isinstance(fres, dict) and fres.get('ok'):
@@ -542,7 +588,7 @@ class VendorManager:
             nonce = f'{os.getpid()}.{threading.get_ident()}'
             tmp = path.with_name(f'{path.name}.{nonce}.tmp')
             with tmp.open('w', encoding='utf-8') as f:
-                f.write(json.dumps(payload, indent=2))
+                f.write(json.dumps(payload, indent=2, allow_nan=False))
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, path)
@@ -624,13 +670,13 @@ class VendorManager:
 
     @staticmethod
     def _npc_quota_used(events: list, now_ts: float) -> tuple[int, int, list]:
-        cutoff = float(now_ts) - NPC_QUOTA_WINDOW_SEC
+        cutoff = _clean_float(now_ts, 0.0) - NPC_QUOTA_WINDOW_SEC
         recent = [
             ev for ev in (events or ())
-            if isinstance(ev, dict) and float(ev.get('ts') or 0.0) >= cutoff
+            if isinstance(ev, dict) and _clean_float(ev.get('ts'), -1e18) >= cutoff
         ]
         used_items = len(recent)
-        used_credits = sum(max(0, int(ev.get('credits') or 0)) for ev in recent)
+        used_credits = sum(_clean_int(ev.get('credits'), 0, low=0) for ev in recent)
         return used_items, used_credits, recent
 
     @staticmethod
@@ -639,7 +685,7 @@ class VendorManager:
         return prec
 
     def _store_item_in_player_vault_unlocked(self, daemon, owner: str, resref: str, name: str, metadata: dict | None = None) -> bool:
-        """Store an unsold item inside owner's persistent `players.json` Vault (`bank_items`) if space remains."""
+        """Store an unsold item inside owner's persistent Vault (`bank_items`) if space remains."""
         prec = self._ensure_player_record(daemon, owner)
         bitems = econ._bank_items_list(prec)
         rr = str(resref or '').strip().lower()
@@ -648,8 +694,8 @@ class VendorManager:
             None,
         )
         if existing is not None:
-            existing['count'] = int(existing.get('count') or 1) + 1
-        elif len(bitems) < econ.MAX_BANK_SLOTS:
+            existing['count'] = _clean_int(existing.get('count'), 1, low=1) + 1
+        elif len(bitems) < econ.max_bank_slots_for(prec):
             entry = {'resref': rr, 'name': name or rr, 'count': 1}
             if metadata:
                 entry['metadata'] = dict(metadata)
@@ -686,8 +732,8 @@ class VendorManager:
             self._load_unlocked()
             vshelves = self.data['shelves'].setdefault(spec.vendor_id, {})
             existing = vshelves.get(speaker.lower())
-            base_exp = max(ts, float((existing or {}).get('expires_at') or 0.0))
-            slots = min(MAX_SHELF_SLOTS, int((existing or {}).get('slots') or DEFAULT_SHELF_SLOTS))
+            base_exp = max(ts, _clean_float((existing or {}).get('expires_at'), 0.0))
+            slots = _clean_int((existing or {}).get('slots'), DEFAULT_SHELF_SLOTS, low=1, high=MAX_SHELF_SLOTS)
 
             try:
                 daemon._sandbox_op('grant', tref, 0, -SHELF_RENT_COST, '-')
@@ -697,14 +743,18 @@ class VendorManager:
             new_rec = {
                 'owner': speaker,
                 'slots': slots,
-                'rented_at': float((existing or {}).get('rented_at') or ts),
+                'rented_at': _clean_float((existing or {}).get('rented_at'), 0.0) or ts,
                 'expires_at': base_exp + SHELF_LEASE_SEC,
-                'accrued_credits': int((existing or {}).get('accrued_credits') or 0),
+                'accrued_credits': _clean_int((existing or {}).get('accrued_credits'), 0, low=0),
             }
             vshelves[speaker.lower()] = new_rec
             try:
                 self._save_unlocked()
             except Exception as err:
+                if isinstance(existing, dict):
+                    vshelves[speaker.lower()] = existing
+                else:
+                    vshelves.pop(speaker.lower(), None)
                 try:
                     daemon._sandbox_op('grant', tref, 0, SHELF_RENT_COST, '-')
                 except RuntimeError:
@@ -742,10 +792,10 @@ class VendorManager:
             shelf = self._get_or_create_shelf(spec.vendor_id, speaker)
             if shelf is None:
                 return False, f"{speaker}: rent shelf space at {spec.name} first ('!vendor rent')."
-            if float(shelf.get('expires_at') or 0.0) <= ts:
+            if _clean_float(shelf.get('expires_at'), 0.0) <= ts:
                 return False, f"{speaker}: your {spec.name} shelf lease expired — run '!vendor rent' to renew."
             active_n = self._active_count_for_vendor_owner(spec.vendor_id, speaker.lower())
-            max_slots = int(shelf.get('slots') or DEFAULT_SHELF_SLOTS)
+            max_slots = _clean_int(shelf.get('slots'), DEFAULT_SHELF_SLOTS, low=1, high=MAX_SHELF_SLOTS)
             if active_n >= max_slots:
                 return False, f'{speaker}: all {max_slots} shelf slots at {spec.name} are occupied.'
 
@@ -866,7 +916,13 @@ class VendorManager:
             if str(rec.get('owner_lower') or '') == buyer.lower():
                 return False, f'{buyer}: cannot buy your own listing (use Reclaim instead).'
 
-            price = int(rec.get('asking_price') or 0)
+            vid = str(rec.get('vendor_id') or '')
+            if rec.get('store_kind') == 'player_vendor':
+                pven_chk = self.data['player_vendors'].get(vid)
+                if not isinstance(pven_chk, dict) or pven_chk.get('deployment_type') == 'packed':
+                    return False, f"{buyer}: vendor '{vid}' is currently packed and not accepting purchases."
+
+            price = _clean_int(rec.get('asking_price'), 0)
             if price < 1:
                 return False, f'{buyer}: invalid listing price.'
             resref = str(rec.get('resref') or '').strip().lower()
@@ -894,21 +950,31 @@ class VendorManager:
 
             fee = commission_for(price, comm_pct)
             net = price - fee
+            prev_rec = dict(rec)
             rec['status'] = 'sold_player'
             rec['buyer_label'] = f'{buyer} (Player)'
             rec['commission_paid'] = fee
             rec['net_payout'] = net
             rec['sold_at'] = ts
 
-            vid = str(rec.get('vendor_id') or '')
+            holder_kind = ''
+            holder_obj: dict | None = None
+            prev_accrued = 0
+            created_shelf = False
+            vshelves_ref: dict | None = None
+            owner_l = str(rec.get('owner_lower') or '')
             if rec.get('store_kind') == 'player_vendor':
                 pven = self.data['player_vendors'].get(vid)
                 if isinstance(pven, dict):
-                    pven['accrued_credits'] = int(pven.get('accrued_credits') or 0) + net
+                    holder_kind = 'player_vendor'
+                    holder_obj = pven
+                    prev_accrued = _clean_int(pven.get('accrued_credits'), 0, low=0)
+                    pven['accrued_credits'] = prev_accrued + net
             else:
-                vshelves = self.data['shelves'].setdefault(vid, {})
-                shelf = vshelves.setdefault(
-                    rec['owner_lower'],
+                vshelves_ref = self.data['shelves'].setdefault(vid, {})
+                created_shelf = owner_l not in vshelves_ref
+                shelf = vshelves_ref.setdefault(
+                    owner_l,
                     {
                         'owner': rec['owner'],
                         'slots': DEFAULT_SHELF_SLOTS,
@@ -917,13 +983,28 @@ class VendorManager:
                         'accrued_credits': 0,
                     },
                 )
-                shelf['accrued_credits'] = int(shelf.get('accrued_credits') or 0) + net
+                holder_kind = 'shelf'
+                holder_obj = shelf
+                prev_accrued = _clean_int(shelf.get('accrued_credits'), 0, low=0)
+                shelf['accrued_credits'] = prev_accrued + net
 
-            self._save_unlocked()
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                rec.clear()
+                rec.update(prev_rec)
+                if holder_kind == 'player_vendor' and isinstance(holder_obj, dict):
+                    holder_obj['accrued_credits'] = prev_accrued
+                elif holder_kind == 'shelf':
+                    if created_shelf and vshelves_ref is not None:
+                        vshelves_ref.pop(owner_l, None)
+                    elif isinstance(holder_obj, dict):
+                        holder_obj['accrued_credits'] = prev_accrued
+                return False, f'{buyer}: failed saving vendor purchase ({err}).'
 
         return True, (
             f"[VENDOR] {buyer} bought {rec['name']} from {rec['owner']} for {price} cr "
-            f"(5% tax={fee} cr, owner payout queued: {net} cr)."
+            f"({comm_pct}% tax={fee} cr, owner payout queued: {net} cr)."
         )
 
     def reclaim_unsold(
@@ -1058,6 +1139,11 @@ class VendorManager:
                 holder['claim_items'] = kept_claims
                 self._save_unlocked()
 
+        if accrued == 0 and claim_list and delivered_items == 0:
+            return False, (
+                f"{speaker}: could not deliver {len(kept_claims)} returned item(s) "
+                f"from {display_vendor} — kept safely for later."
+            )
         item_note = f' + {delivered_items} returned item(s)' if delivered_items else ''
         return True, f'[VENDOR] {speaker} collected +{accrued} cr{item_note} from {display_vendor}.'
 
@@ -1082,10 +1168,12 @@ class VendorManager:
             valid = ', '.join(sorted(PLAYER_VENDOR_STYLES.keys()))
             return False, f"{speaker}: unknown vendor style '{style}'. Choose: {valid}."
 
-        clean_name = ' '.join(str(shop_name or f"{speaker}'s Shop").split()).strip()[:36]
+        raw_shop = _strip_control_chars(shop_name) if shop_name else f"{speaker}'s Shop"
+        clean_name = ' '.join(raw_shop.split()).strip()[:36]
         if len(clean_name) < 3:
             return False, f'{speaker}: shop name must be 3..36 characters.'
-        clean_greeting = ' '.join(str(greeting or f'Welcome to {clean_name}! Browse my wares.').split()).strip()[:96]
+        raw_greet = _strip_control_chars(greeting) if greeting else f'Welcome to {clean_name}! Browse my wares.'
+        clean_greeting = ' '.join(raw_greet.split()).strip()[:96]
 
         tref = econ._target_ref(guest_entry, speaker)
         try:
@@ -1202,8 +1290,8 @@ class VendorManager:
                 already_leased_here = (
                     pven.get('deployment_type') == 'bazaar_stall'
                     and pven.get('zone_id') == spec.zone_id
-                    and int(pven.get('pad_index') or 0) == pad_i
-                    and float(pven.get('lease_expires_at') or 0.0) > ts
+                    and _clean_int(pven.get('pad_index'), 0) == pad_i
+                    and _clean_float(pven.get('lease_expires_at'), 0.0) > ts
                 )
                 if not already_leased_here:
                     tref = econ._target_ref(guest_entry, speaker)
@@ -1221,6 +1309,7 @@ class VendorManager:
                     except RuntimeError as err:
                         return False, f'{speaker}: stall rental failed ({err}).'
 
+                prev_pven = dict(pven)
                 pven['deployment_type'] = 'bazaar_stall'
                 pven['zone_id'] = spec.zone_id
                 pven['pad_index'] = pad_i
@@ -1231,6 +1320,7 @@ class VendorManager:
                 try:
                     self._save_unlocked()
                 except Exception as err:
+                    self.data['player_vendors'][vid] = prev_pven
                     if not already_leased_here:
                         try:
                             daemon._sandbox_op('grant', econ._target_ref(guest_entry, speaker), 0, BAZAAR_STALL_RENT_COST, '-')
@@ -1293,7 +1383,7 @@ class VendorManager:
             if credits < BAZAAR_STALL_RENT_COST:
                 return False, f'{speaker}: renewing Bazaar Stall costs {BAZAAR_STALL_RENT_COST} cr (you have {credits} cr).'
 
-            prev_exp = float(pven.get('lease_expires_at') or 0.0)
+            prev_exp = _clean_float(pven.get('lease_expires_at'), 0.0)
             try:
                 daemon._sandbox_op('grant', tref, 0, -BAZAAR_STALL_RENT_COST, '-')
             except RuntimeError as err:
@@ -1418,10 +1508,10 @@ class VendorManager:
             changed = False
             listings = sorted(
                 (r for r in self.data['listings'].values() if isinstance(r, dict) and r.get('status') == 'listed'),
-                key=lambda r: (float(r.get('listed_at') or 0.0), str(r.get('listing_id') or '')),
+                key=lambda r: (_clean_float(r.get('listed_at'), 0.0), str(r.get('listing_id') or '')),
             )
             for rec in listings:
-                listed_at = float(rec.get('listed_at') or 0.0)
+                listed_at = _clean_float(rec.get('listed_at'), ts)
                 if (ts - listed_at) < window_sec:
                     continue
 
@@ -1433,7 +1523,7 @@ class VendorManager:
 
                 owner_l = str(rec.get('owner_lower') or '')
                 meta = rec.get('metadata') if isinstance(rec.get('metadata'), dict) else {}
-                mat_val = int(meta.get('material_value') or 0)
+                mat_val = _clean_int(meta.get('material_value'), 0, low=0)
                 gid = _zone_game_id(daemon, rec.get('zone_id'))
                 bid_cap = max_npc_bid(
                     rec.get('resref') or '',
@@ -1441,7 +1531,7 @@ class VendorManager:
                     price_multiplier=v_mult,
                     crafted_material_value=mat_val,
                 )
-                asking = int(rec.get('asking_price') or 0)
+                asking = _clean_int(rec.get('asking_price'), 0)
                 if bid_cap <= 0 or asking <= 0 or asking > bid_cap:
                     continue
 
@@ -1510,8 +1600,8 @@ class VendorManager:
         listings = self.data.get('listings') or {}
         if not isinstance(listings, dict) or not listings:
             return 0
-        cutoff = max(0.0, float(retention_sec))
-        cap = max(0, int(max_terminal))
+        cutoff = max(0.0, _clean_float(retention_sec, TERMINAL_LISTING_RETENTION_SEC))
+        cap = _clean_int(max_terminal, MAX_TERMINAL_LISTINGS, low=0)
         terminal_survivors: list[tuple[float, str]] = []
         removed = 0
         for lid, rec in list(listings.items()):
@@ -1521,12 +1611,12 @@ class VendorManager:
                 continue
             if rec.get('status') == 'listed':
                 continue
-            ts_val = float(
+            ts_val = _clean_float(
                 rec.get('sold_at')
                 or rec.get('reclaimed_at')
                 or rec.get('cancelled_at')
-                or rec.get('listed_at')
-                or 0.0
+                or rec.get('listed_at'),
+                0.0,
             )
             if ts_val > 0.0 and (now - ts_val) >= cutoff:
                 listings.pop(lid, None)
@@ -1552,7 +1642,7 @@ class VendorManager:
             for vid, pven in list(self.data['player_vendors'].items()):
                 if not isinstance(pven, dict) or pven.get('deployment_type') != 'bazaar_stall':
                     continue
-                exp = float(pven.get('lease_expires_at') or 0.0)
+                exp = _clean_float(pven.get('lease_expires_at'), 0.0)
                 if exp <= 0.0 or ts < (exp + STALL_GRACE_SEC):
                     continue
 
@@ -1931,22 +2021,23 @@ def open_consignment_vendor_menu(
         mgr._load_unlocked()
         raw_shelf = (mgr.data.get('shelves', {}).get(spec.vendor_id) or {}).get(pname.lower())
         shelf = dict(raw_shelf) if isinstance(raw_shelf, dict) else None
-    lease_ok = isinstance(shelf, dict) and float(shelf.get('expires_at') or 0.0) > time.time()
-    shelf_txt = f"Shelf: Active ({shelf['slots']} slots)" if lease_ok else f'Shelf: Unrented ({SHELF_RENT_COST}cr/7d)'
+    lease_ok = isinstance(shelf, dict) and _clean_float(shelf.get('expires_at'), 0.0) > time.time()
+    shelf_txt = f"Shelf: Active ({_clean_int(shelf.get('slots'), DEFAULT_SHELF_SLOTS, low=1, high=MAX_SHELF_SLOTS)} slots)" if lease_ok else f'Shelf: Unrented ({SHELF_RENT_COST}cr/7d)'
     menu_spec = {
-        'button': settings_page._clip_utf8(spec.name, 24),
-        'title': settings_page._clip_utf8(f'VENDOR: {spec.name.upper()}', 40),
-        'text': (
+        'button': settings_page._clip_utf8(spec.name, 24) or 'Vendor',
+        'title': settings_page._clip_utf8(f'VENDOR: {spec.name.upper()}'.replace('—', '-'), 40),
+        'text': settings_page._clip_utf8(
             f'Player Consignment Shelf ({len(stock)} listed)\n'
             f'{shelf_txt}\n'
-            f'Waiting Earnings: {accrued} cr'
+            f'Waiting Earnings: {accrued} cr',
+            2000,
         ),
         'rows': [
-            f'1. Browse Consigned Stock ({len(stock)})'[:64],
-            f'2. {"Renew" if lease_ok else "Rent"} Shelf Space ({SHELF_RENT_COST} cr)'[:64],
-            '3. Consign Backpack Item (Quick List)'[:64],
-            f'4. View Ledger & Collect ({accrued} cr)'[:64],
-            '5. Bazaar Stall Directory'[:64],
+            settings_page._clip_utf8(f'1. Browse Consigned Stock ({len(stock)})', 64),
+            settings_page._clip_utf8(f'2. {"Renew" if lease_ok else "Rent"} Shelf Space ({SHELF_RENT_COST} cr)', 64),
+            '3. Consign Backpack Item (Quick List)',
+            settings_page._clip_utf8(f'4. View Ledger & Collect ({accrued} cr)', 64),
+            '5. Bazaar Stall Directory',
         ],
         'back': 'Close',
     }
@@ -1990,7 +2081,7 @@ def open_vendor_browse_menu(
     if not stock:
         spec = {
             'button': 'Vendor Stock',
-            'title': settings_page._clip_utf8(f'STOCK: {str(vname).upper()}', 40),
+            'title': settings_page._clip_utf8(f'STOCK: {str(vname).replace("—", "-").upper()}', 40),
             'text': 'No items are currently stocked for sale here.',
             'rows': ['1. < Back to Vendor'],
             'back': 'Close',
@@ -2012,7 +2103,8 @@ def open_vendor_browse_menu(
     actions = []
     for idx, rec in enumerate(chunk, 1):
         lid = rec['listing_id']
-        rows.append(f"{idx}. {rec['name'][:30]} ({int(rec['asking_price'])}cr)"[:64])
+        rname = settings_page._clip_utf8(str(rec.get('name') or rec.get('resref') or lid).replace('—', '-'), 34)
+        rows.append(settings_page._clip_utf8(f"{idx}. {rname} ({int(rec['asking_price'])}cr)", 64))
         actions.append(
             lambda l=lid, pno=pg, c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor: (
                 daemon._say_to_player(p, g, mgr.buy_from_vendor(daemon, g, p, l, expected_vendor_id=v)[1]),
@@ -2020,14 +2112,14 @@ def open_vendor_browse_menu(
             )
         )
     if (pg + 1) * 4 < len(stock):
-        rows.append(f'5. Next Page ({pg + 2}/{max_page + 1}) >'[:64])
+        rows.append(settings_page._clip_utf8(f'5. Next Page ({pg + 2}/{max_page + 1}) >', 64))
         actions.append(
             lambda pno=pg + 1, c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor: (
                 open_vendor_browse_menu(daemon, c, p, g, vendor_id=v, page=pno, is_player_vendor=pv)
             )
         )
     else:
-        rows.append(f'{len(rows) + 1}. < Back to Vendor')
+        rows.append(settings_page._clip_utf8(f'{len(rows) + 1}. < Back to Vendor', 64))
         actions.append(
             lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor: (
                 open_player_vendor_menu(daemon, c, p, g, vendor_id=v) if pv else open_consignment_vendor_menu(daemon, c, p, g, vendor_id=v)
@@ -2036,8 +2128,8 @@ def open_vendor_browse_menu(
 
     spec = {
         'button': 'Vendor Stock',
-        'title': settings_page._clip_utf8(f'BUY: {str(vname).upper()} ({pg + 1}/{max_page + 1})', 40),
-        'text': f'{len(stock)} item(s) stocked. Select an entry to purchase:',
+        'title': settings_page._clip_utf8(f'BUY: {str(vname).replace("—", "-").upper()} ({pg + 1}/{max_page + 1})', 40),
+        'text': settings_page._clip_utf8(f'{len(stock)} item(s) stocked. Select an entry to purchase:', 2000),
         'rows': rows,
         'back': 'Close',
     }
@@ -2062,14 +2154,33 @@ def open_vendor_consign_picker_menu(
     except RuntimeError as err:
         daemon._say_to_player(pname, guest_entry, f'{pname}: cannot read backpack ({err}).')
         return False
-    backpack = [it for it in items if not it.get('equipped') and not econ.is_raid_restricted(str(it.get('resref') or ''))]
+    cmgr = _craft_mgr_for(daemon)
+    crafted_ledger: dict = {}
+    if cmgr is not None:
+        with cmgr.lock:
+            cmgr._load_unlocked()
+            raw_led = (cmgr.data or {}).get('crafted_ledger')
+            if isinstance(raw_led, dict):
+                crafted_ledger = dict(raw_led)
+    backpack = []
+    for it in items:
+        if not isinstance(it, dict) or it.get('equipped'):
+            continue
+        if econ.is_raid_restricted(str(it.get('resref') or '')):
+            continue
+        cid_f = str(it.get('craftId') or '').strip()
+        if cid_f:
+            led = crafted_ledger.get(cid_f)
+            if isinstance(led, dict) and str(led.get('bound_to') or '').strip():
+                continue
+        backpack.append(it)
     gid = _zone_game_id(daemon)
     v_mult = econ._daemon_price_multiplier(daemon)
     if not backpack:
         spec = {
             'button': 'List Item',
             'title': 'LIST BACKPACK ITEM',
-            'text': f'Wallet: {credits} cr\nNo unequipped tradeable items in backpack.',
+            'text': settings_page._clip_utf8(f'Wallet: {credits} cr\nNo unequipped tradeable items in backpack.', 2000),
             'rows': ['1. < Back to Vendor'],
             'back': 'Close',
         }
@@ -2090,29 +2201,47 @@ def open_vendor_consign_picker_menu(
     actions = []
     for idx, it in enumerate(chunk, 1):
         rr = str(it.get('resref') or '').lower()
+        cid_f = str(it.get('craftId') or '').strip()
+        it_meta = it.get('metadata') if isinstance(it.get('metadata'), dict) else {}
+        led = crafted_ledger.get(cid_f) if cid_f else None
+        mat_val = _clean_int(
+            (led.get('material_value') if isinstance(led, dict) else None)
+            or it_meta.get('material_value')
+            or (300 if cid_f else 0),
+            0,
+            low=0,
+        )
         lbl = econ.display_name_for(it)
-        suggested = max(1, min(MAX_ASKING_PRICE, max_npc_bid(rr, game_id=gid, price_multiplier=v_mult) or 50))
-        rows.append(f'{idx}. List {lbl[:26]} ({suggested}cr)'[:64])
+        suggested = max(
+            1,
+            min(
+                MAX_ASKING_PRICE,
+                max_npc_bid(rr, game_id=gid, price_multiplier=v_mult, crafted_material_value=mat_val) or 50,
+            ),
+        )
+        short_lbl = settings_page._clip_utf8(lbl.replace('—', '-'), 30)
+        rows.append(settings_page._clip_utf8(f'{idx}. List {short_lbl} ({suggested}cr)', 64))
+        q_arg = cid_f or rr
 
-        def _do_list(r=rr, pr=suggested, pno=pg, c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor):
+        def _do_list(q=q_arg, pr=suggested, pno=pg, c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor):
             if pv:
-                ok, msg = mgr.stock_vendor_item(daemon, g, p, v, r, pr)
+                _ok, msg = mgr.stock_vendor_item(daemon, g, p, v, q, pr)
             else:
-                ok, msg = mgr.consign_item(daemon, g, p, r, pr, vendor_id=v)
+                _ok, msg = mgr.consign_item(daemon, g, p, q, pr, vendor_id=v)
             daemon._say_to_player(p, g, msg)
             open_vendor_consign_picker_menu(daemon, c, p, g, vendor_id=v, page=pno, is_player_vendor=pv)
 
         actions.append(_do_list)
 
     if (pg + 1) * 4 < len(backpack):
-        rows.append(f'5. Next Bag Page ({pg + 2}/{max_page + 1}) >'[:64])
+        rows.append(settings_page._clip_utf8(f'5. Next Bag Page ({pg + 2}/{max_page + 1}) >', 64))
         actions.append(
             lambda pno=pg + 1, c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor: (
                 open_vendor_consign_picker_menu(daemon, c, p, g, vendor_id=v, page=pno, is_player_vendor=pv)
             )
         )
     else:
-        rows.append(f'{len(rows) + 1}. < Back to Vendor')
+        rows.append(settings_page._clip_utf8(f'{len(rows) + 1}. < Back to Vendor', 64))
         actions.append(
             lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id, pv=is_player_vendor: (
                 open_player_vendor_menu(daemon, c, p, g, vendor_id=v) if pv else open_consignment_vendor_menu(daemon, c, p, g, vendor_id=v)
@@ -2123,7 +2252,7 @@ def open_vendor_consign_picker_menu(
     spec = {
         'button': 'List Item',
         'title': settings_page._clip_utf8(f'LIST ITEM ({pg + 1}/{max_page + 1})', 40),
-        'text': f'Quick-list at suggested FMV price, or use:\n{cmd_hint}',
+        'text': settings_page._clip_utf8(f'Quick-list at suggested FMV price, or use:\n{cmd_hint}', 2000),
         'rows': rows,
         'back': 'Close',
     }
@@ -2148,19 +2277,26 @@ def open_vendor_ledger_menu(
     lines = [f'Waiting Payout: {accrued} cr']
     for rec in entries[:4]:
         st = rec.get('status')
+        nm = str(rec.get('name') or rec.get('resref') or '').replace('—', '-')
         if st in ('sold_player', 'sold_npc'):
-            lines.append(f"SOLD {rec['name'][:16]} +{rec['net_payout']}cr -> {rec.get('buyer_label', '')[:16]}")
+            lines.append(f"SOLD {nm[:16]} +{rec['net_payout']}cr -> {str(rec.get('buyer_label', '')).replace('—', '-')[:16]}")
         elif st == 'listed':
-            lines.append(f"OPEN {rec['listing_id']} {rec['name'][:18]} ({rec['asking_price']}cr)")
+            lines.append(f"OPEN {rec['listing_id']} {nm[:18]} ({rec['asking_price']}cr)")
         else:
-            lines.append(f"{str(st).upper()} {rec['listing_id']} {rec['name'][:18]}")
+            lines.append(f"{str(st).upper()} {rec['listing_id']} {nm[:18]}")
     if not entries:
         lines.append('No ledger activity recorded yet.')
 
     first_open = next((r for r in entries if r.get('status') == 'listed'), None)
     rows = [
-        f'1. Collect Earnings (+{accrued} cr)'[:64],
-        (f"2. Reclaim {first_open['listing_id']} ({first_open['name'][:18]})"[:64] if first_open else '2. Reclaim Unsold Item (None)'),
+        settings_page._clip_utf8(f'1. Collect Earnings (+{accrued} cr)', 64),
+        (
+            settings_page._clip_utf8(
+                f"2. Reclaim {first_open['listing_id']} ({str(first_open.get('name') or '').replace('—', '-')[:18]})",
+                64,
+            )
+            if first_open else '2. Reclaim Unsold Item (None)'
+        ),
         '3. < Back to Vendor',
     ]
     return daemon.send_remote_menu(
@@ -2168,7 +2304,7 @@ def open_vendor_ledger_menu(
         {
             'button': 'Vendor Ledger',
             'title': 'OWNER VENDOR LEDGER',
-            'text': '\n'.join(lines),
+            'text': settings_page._clip_utf8('\n'.join(lines), 2000),
             'rows': rows,
             'back': 'Close',
         },
@@ -2208,23 +2344,28 @@ def open_player_vendor_menu(daemon, cid: int, pname: str, guest_entry: dict, *, 
         return open_vendor_browse_menu(daemon, cid, pname, guest_entry, vendor_id=vendor_id, page=0, is_player_vendor=True)
 
     stock = mgr.browse_vendor_stock(vendor_id)
-    accrued = int(pven.get('accrued_credits') or 0)
+    accrued = _clean_int(pven.get('accrued_credits'), 0, low=0)
     dep = str(pven.get('deployment_type') or 'packed')
     pad_txt = f"Pad #{pven.get('pad_index')} ({pven.get('zone_id')})" if dep == 'bazaar_stall' else f'{dep} Hook #{pven.get("hook_index")}'
+    vname = str(pven.get('name') or vendor_id).replace('—', '-')
     spec = {
-        'button': settings_page._clip_utf8(pven['name'], 24),
-        'title': settings_page._clip_utf8(f"MY VENDOR: {pven['name'].upper()}", 40),
-        'text': (
-            f"{pven.get('greeting') or ''}\n"
+        'button': settings_page._clip_utf8(vname, 24) or 'Vendor',
+        'title': settings_page._clip_utf8(f'MY VENDOR: {vname.upper()}', 40),
+        'text': settings_page._clip_utf8(
+            f"{str(pven.get('greeting') or '').replace('—', '-')}\n"
             f'Location: {pad_txt} | Stock: {len(stock)}/{pven.get("max_slots", MAX_PLAYER_VENDOR_SLOTS)}\n'
-            f'Waiting Earnings: {accrued} cr'
+            f'Waiting Earnings: {accrued} cr',
+            2000,
         ),
         'rows': [
-            f'1. Browse Storefront ({len(stock)} items)'[:64],
-            '2. Stock Backpack Item (Quick List)'[:64],
-            f'3. View Ledger & Collect ({accrued} cr)'[:64],
-            (f'4. Renew Bazaar Stall ({BAZAAR_STALL_RENT_COST} cr)'[:64] if dep == 'bazaar_stall' else '4. Refresh Vendor Status'),
-            '5. Pack Vendor Deed into Storage'[:64],
+            settings_page._clip_utf8(f'1. Browse Storefront ({len(stock)} items)', 64),
+            '2. Stock Backpack Item (Quick List)',
+            settings_page._clip_utf8(f'3. View Ledger & Collect ({accrued} cr)', 64),
+            (
+                settings_page._clip_utf8(f'4. Renew Bazaar Stall ({BAZAAR_STALL_RENT_COST} cr)', 64)
+                if dep == 'bazaar_stall' else '4. Refresh Vendor Status'
+            ),
+            '5. Pack Vendor Deed into Storage',
         ],
         'back': 'Close',
     }
@@ -2235,12 +2376,12 @@ def open_player_vendor_menu(daemon, cid: int, pname: str, guest_entry: dict, *, 
             lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id: open_vendor_browse_menu(daemon, c, p, g, vendor_id=v, page=0, is_player_vendor=True),
             lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id: open_vendor_consign_picker_menu(daemon, c, p, g, vendor_id=v, page=0, is_player_vendor=True),
             lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id: open_vendor_ledger_menu(daemon, c, p, g, vendor_id=v, is_player_vendor=True),
-            lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id, d=dep: (
+            lambda c=int(cid), p=pname, g=guest_entry, v=vendor_id, d=dep, vn=vname, hk=pven.get('hook_index'): (
                 daemon._say_to_player(
                     p, g,
                     mgr.renew_bazaar_stall(daemon, g, p, v)[1]
                     if d == 'bazaar_stall'
-                    else f"[BAZAAR] '{pven['name']}' active at {d} Hook #{pven.get('hook_index')}.",
+                    else f"[BAZAAR] '{vn}' active at {d} Hook #{hk}.",
                 ),
                 open_player_vendor_menu(daemon, c, p, g, vendor_id=v),
             ),
@@ -2264,17 +2405,19 @@ def open_bazaar_directory_menu(daemon, cid: int, pname: str, guest_entry: dict) 
     if not stalls:
         lines.append('No player stalls rented in this hub yet.')
     for st in stalls[:3]:
-        lines.append(f"Pad #{st['pad_index']}: {st['name']} by {st['owner']} ({st['stock_count']} items)")
+        lines.append(f"Pad #{st['pad_index']}: {str(st['name']).replace('—', '-')} by {str(st['owner']).replace('—', '-')} ({st['stock_count']} items)")
 
     rows = []
     actions = []
     if info['consignment_vendor']:
         cv_id = info['consignment_vendor']['vendor_id']
-        rows.append(f"1. Visit {info['consignment_vendor']['name'][:28]}"[:64])
+        cv_name = settings_page._clip_utf8(str(info['consignment_vendor']['name']).replace('—', '-'), 32)
+        rows.append(settings_page._clip_utf8(f'1. Visit {cv_name}', 64))
         actions.append(lambda c=int(cid), p=pname, g=guest_entry, v=cv_id: open_consignment_vendor_menu(daemon, c, p, g, vendor_id=v))
     for st in stalls[:3]:
         idx = len(rows) + 1
-        rows.append(f"{idx}. Visit Pad #{st['pad_index']} {st['name'][:24]}"[:64])
+        sname = settings_page._clip_utf8(str(st['name']).replace('—', '-'), 28)
+        rows.append(settings_page._clip_utf8(f"{idx}. Visit Pad #{st['pad_index']} {sname}", 64))
         actions.append(lambda c=int(cid), p=pname, g=guest_entry, v=st['vendor_id']: open_player_vendor_menu(daemon, c, p, g, vendor_id=v))
     if not rows:
         rows.append('1. < Close Directory')
@@ -2285,7 +2428,7 @@ def open_bazaar_directory_menu(daemon, cid: int, pname: str, guest_entry: dict) 
         {
             'button': 'Bazaar Kiosk',
             'title': settings_page._clip_utf8(f'BAZAAR DIRECTORY // {zid.upper()}', 40),
-            'text': '\n'.join(lines),
+            'text': settings_page._clip_utf8('\n'.join(lines), 2000),
             'rows': rows[:5],
             'back': 'Close',
         },

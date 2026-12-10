@@ -459,6 +459,44 @@ class DroidProtocolTests(unittest.TestCase):
             self.assertEqual(len(k1_daemon.merc_mgr.mercs_for_owner('Carth')), 1)
             self.assertEqual(k1_daemon.merc_mgr.mercs_for_owner('Carth')[0]['key'], 'tank')
 
+    def test_slicer_droid_tpl_bio_sanitization_and_upkeep_retry_backoff(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon, _ = self._make_daemon(Path(td), galaxy_mode='combined', zone_id='danm13')
+            daemon.merc_mgr.upkeep_interval_sec = 3600.0
+            g_carth = host.clients[0]
+
+            # 1. Slicer preset (T3-V9) summons binary-verified droid template g_assaultdroid01 (NOT g_darkjedi01)
+            ok_lt, msg_lt, rec_lt = daemon.merc_mgr.summon_lieutenant(
+                daemon, g_carth, 'Carth', 'slicer', protocols=('medic_interface',), now=100.0,
+            )
+            self.assertTrue(ok_lt, msg_lt)
+            self.assertEqual(rec_lt['tpl'], 'g_assaultdroid01')
+            self.assertTrue(merc_mod.is_droid_merc(tpl=rec_lt['tpl']))
+
+            # 2. customize_lieutenant strips NUL and ANSI control sequences cleanly
+            ok_c, _ = daemon.merc_mgr.customize_lieutenant(
+                daemon, 'Carth', personality='\x1b[31mSharp\x00 recon droid\nready.\x07',
+            )
+            self.assertTrue(ok_c)
+            cleaned_bio = daemon.merc_mgr.lieutenant_for_owner('Carth')['personality']
+            self.assertNotIn('\x1b', cleaned_bio)
+            self.assertNotIn('\x00', cleaned_bio)
+            self.assertNotIn('\x07', cleaned_bio)
+
+            # 3. RuntimeError during upkeep grant schedules 60s retry instead of skipping 1 full hour
+            orig_op = daemon._sandbox_op
+            def _fail_grant(op_name, *args):
+                if op_name == 'grant':
+                    raise RuntimeError('transient grant failure')
+                return orig_op(op_name, *args)
+            daemon._sandbox_op = _fail_grant
+            by_id = {o['id']: o for o in host.nearby}
+            by_id[501] = {'id': 501, 'type': 'creature', 'dead': False, 'hp': 120, 'maxhp': 120, 'pos': [10.0, 10.0, 0.0]}
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=3750.0)
+            daemon._sandbox_op = orig_op
+            lt_after = daemon.merc_mgr.lieutenant_for_owner('Carth')
+            self.assertLessEqual(lt_after['next_upkeep_at'], 3810.0)
+
 
 if __name__ == '__main__':
     unittest.main()

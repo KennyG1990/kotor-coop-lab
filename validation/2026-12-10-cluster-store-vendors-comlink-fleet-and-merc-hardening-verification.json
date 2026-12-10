@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-10",
+  "base_commit": "a5ee97d",
+  "slice": "cluster-store-vendors-comlink-fleet-and-merc-hardening",
+  "status": "VERIFIED",
+  "scope": {
+    "modified_files": [
+      "kotor_player2/cluster_store.py",
+      "kotor_player2/mmo_vendors.py",
+      "kotor_player2/mmo_comlink.py",
+      "kotor_player2/mmo_ship_fleet.py",
+      "kotor_player2/mmo_mercenaries.py",
+      "tests/test_cluster_store.py",
+      "tests/test_mmo_vendors.py",
+      "tests/test_mmo_economy_and_comlink.py",
+      "tests/test_ship_fleet_and_crew.py",
+      "tests/test_mercenary_squads.py"
+    ],
+    "fixes": [
+      "cluster_store.py: enforce `allow_nan=False` in `_json_dumps_compact`, add `_safe_int`/`_parse_ops_int` rejecting bool/None/NaN/Inf, and harden `ops_groups.json` legacy migration and ops load/save paths against malformed invites or IDs.",
+      "mmo_vendors.py: add `_strip_control_chars`, `_clean_int`, and `_clean_float`; enforce `allow_nan=False` in forged-item and JSON serialization; respect `econ.max_bank_slots_for(prec)` during stall expiry vaulting; block purchases from packed player vendors; report configured `comm_pct` instead of hardcoded `5% tax=`; roll back in-memory listing/shelf/vendor state on `_save_unlocked` errors; return False when item-only `collect_earnings` fails delivery; support `craftId` forged quick-listing and bound-item filtering in `open_vendor_consign_picker_menu`; clip all `ModMenuScreen` specs by UTF-8 byte limits.",
+      "mmo_comlink.py: vault exact `craftId` forged items in `open_bank_menu`; split `Next Titles` pagination from `Clear Active Title` in `open_titles_menu` so paging never wipes equipped titles; enforce UTF-8 byte-limit clipping across Comlink `ModMenuScreen` builders.",
+      "mmo_ship_fleet.py: add `_safe_int`/`_safe_float` across fleet stats, escrow validation (rejecting bool/NaN/Inf/fractional), payroll, staging, and salvage missions; self-heal nested NaN/Inf/corrupt fields in `ensure_fleet_fields`; restrict `_active_mission_discounts` to owned hulls.",
+      "mmo_mercenaries.py: bind binary-verified droid template `g_assaultdroid01` onto `slicer` Lieutenant preset (`T3-V9`), strip ANSI/control chars in `customize_lieutenant`, retry failed upkeep debits on a 60s backoff instead of skipping an hour, and UTF-8 clip interact menus."
+    ]
+  },
+  "checks": [
+    {
+      "name": "cluster_vendors_comlink_fleet_merc_and_regression_pytest",
+      "command": "pytest -q tests/test_cluster_store.py tests/test_mmo_vendors.py tests/test_mmo_economy_and_comlink.py tests/test_ship_fleet_and_crew.py tests/test_mercenary_squads.py tests/test_signature_lieutenant.py tests/test_weekly_bounties_and_titles.py tests/test_mmo_crafting.py tests/test_mmo_adversarial_stress.py tests/test_retail_item_resrefs_and_labels.py tests/test_krayt_hunt.py",
+      "passed": 98,
+      "failed": 0,
+      "duration_sec": 31.94
+    }
+  ]
+}

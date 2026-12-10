@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -121,8 +122,52 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
 _COMPACT_SEPARATORS = (',', ':')
 
 
+def _safe_int(val, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return int(default)
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return int(val) if math.isfinite(val) else int(default)
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return int(default)
+        try:
+            f = float(s)
+            return int(f) if math.isfinite(f) else int(default)
+        except (TypeError, ValueError, OverflowError):
+            return int(default)
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return int(default)
+
+
+def _parse_ops_int(val) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return int(val) if math.isfinite(val) and val.is_integer() else None
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return None
+        try:
+            f = float(s)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return int(f) if math.isfinite(f) and f.is_integer() else None
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _json_dumps_compact(obj) -> str:
-    return json.dumps(obj, separators=_COMPACT_SEPARATORS, ensure_ascii=True)
+    return json.dumps(obj, separators=_COMPACT_SEPARATORS, ensure_ascii=True, allow_nan=False)
 
 
 def _vault_digest(owner_token: str, vault_b64: str) -> str:
@@ -428,20 +473,23 @@ class ClusterStore:
                 o_path = self.state_dir / 'ops_groups.json'
                 o_data = _read_json_file(o_path)
                 if count_o == 0 and isinstance(o_data, dict):
+                    raw_groups = o_data.get('groups')
                     groups: dict[int, dict] = {}
-                    for k, v in (o_data.get('groups') or {}).items():
-                        try:
-                            gid = int(k)
-                        except (TypeError, ValueError):
-                            continue
-                        if isinstance(v, dict):
-                            groups[gid] = v
-                    invites = {
-                        str(k).strip().lower(): int(v)
-                        for k, v in (o_data.get('invites') or {}).items()
-                        if str(k).strip()
-                    }
-                    next_oid = max(1, int(o_data.get('next_ops_id') or (max(groups.keys(), default=0) + 1)))
+                    if isinstance(raw_groups, dict):
+                        for k, v in raw_groups.items():
+                            gid = _parse_ops_int(k)
+                            if gid is not None and isinstance(v, dict):
+                                groups[gid] = v
+                    raw_invites = o_data.get('invites')
+                    invites: dict[str, int] = {}
+                    if isinstance(raw_invites, dict):
+                        for k, v in raw_invites.items():
+                            clean_k = str(k).strip().lower()
+                            oid_v = _parse_ops_int(v)
+                            if clean_k and oid_v is not None and oid_v > 0:
+                                invites[clean_k] = oid_v
+                    next_raw = _safe_int(o_data.get('next_ops_id'), default=0)
+                    next_oid = max(1, next_raw or (max(groups.keys(), default=0) + 1))
                     self._write_ops_groups_conn(conn, groups, invites, next_oid, now_ts)
                     self._set_meta_flag_unlocked(conn, 'legacy_ops_groups_migrated', '1')
                     migrated_now.append('ops_groups')
@@ -663,7 +711,7 @@ class ClusterStore:
             if not row:
                 return 0
             try:
-                return int(json.loads(row[0]))
+                return max(0, _safe_int(json.loads(row[0]), default=0))
             except (ValueError, TypeError):
                 return 0
 
@@ -910,9 +958,8 @@ class ClusterStore:
         for oid, orec in (groups or {}).items():
             if not isinstance(orec, dict):
                 continue
-            try:
-                oid_int = int(oid)
-            except (TypeError, ValueError):
+            oid_int = _parse_ops_int(oid)
+            if oid_int is None:
                 continue
             conn.execute(
                 'INSERT INTO ops_groups (ops_id, state_json, updated_at) VALUES (?, ?, ?)',
@@ -923,17 +970,17 @@ class ClusterStore:
             clean_p = str(pname or '').strip().lower()
             if not clean_p:
                 continue
-            try:
-                oid_int = int(oid)
-            except (TypeError, ValueError):
+            oid_int = _parse_ops_int(oid)
+            if oid_int is None:
                 continue
             conn.execute(
                 'INSERT OR REPLACE INTO ops_invites (player_lower, ops_id) VALUES (?, ?)',
                 (clean_p, oid_int),
             )
+        safe_next = max(1, _safe_int(next_ops_id, default=1))
         conn.execute(
             'INSERT OR REPLACE INTO ops_meta (key, value_json) VALUES (?, ?)',
-            ('next_ops_id', _json_dumps_compact(max(1, int(next_ops_id or 1)))),
+            ('next_ops_id', _json_dumps_compact(safe_next)),
         )
 
     def load_ops_groups_unlocked(self) -> tuple[dict[int, dict], dict[str, int], int]:
@@ -947,14 +994,17 @@ class ClusterStore:
                     orec = json.loads(sjson)
                 except ValueError:
                     orec = None
-                if isinstance(orec, dict):
-                    groups[int(oid)] = orec
+                oid_int = _parse_ops_int(oid)
+                if isinstance(orec, dict) and oid_int is not None:
+                    groups[oid_int] = orec
             for plower, oid in conn.execute('SELECT player_lower, ops_id FROM ops_invites'):
-                invites[str(plower).lower()] = int(oid)
+                oid_int = _parse_ops_int(oid)
+                if oid_int is not None:
+                    invites[str(plower).lower()] = oid_int
             row = conn.execute("SELECT value_json FROM ops_meta WHERE key = 'next_ops_id'").fetchone()
             if row:
                 try:
-                    next_ops_id = max(1, int(json.loads(row[0])))
+                    next_ops_id = max(1, _safe_int(json.loads(row[0]), default=1))
                 except (ValueError, TypeError):
                     next_ops_id = 1
         next_ops_id = max(next_ops_id, max(groups.keys(), default=0) + 1)

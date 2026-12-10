@@ -1,6 +1,7 @@
 import base64
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -408,6 +409,50 @@ class ShipFleetAndCrewTests(unittest.TestCase):
             self.assertEqual(daemon._ensure_player('Capt')['ship_fuel_escrow'], 400)
             self.assertEqual(fleet_mod.bay_tier(daemon._ensure_player('Capt'), 'ship_leviathan_cmd', 'trophy_hall'), 1)
             self.assertTrue(any('[FLEET OPS]' in ln for ln in host.say_log))
+
+    def test_escrow_input_rejection_and_corrupt_nan_fleet_resilience(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa', credits=10000)
+            g_capt = host.clients[0]
+
+            # deposit_fuel_escrow rejects bool, NaN, Inf, fractional, zero, and negative values without charging credits
+            cr_before = host.wallets['Capt']
+            for bad in (True, False, float('nan'), float('inf'), -50, 0, '500.5', 'NaN', 'inf', ''):
+                ok_e, _ = fleet_mod.deposit_fuel_escrow(daemon, g_capt, 'Capt', bad)
+                self.assertFalse(ok_e, f'accepted invalid escrow {bad!r}')
+            self.assertEqual(host.wallets['Capt'], cr_before)
+
+            # Inject corrupt NaN/Inf/bool values in persisted legacy SQLite row -> auto-heals & never crashes fleet ops
+            prec = daemon._ensure_player('Capt', mark_dirty=True)
+            daemon._unlock_ship_hull('Capt', g_capt, 'leviathan_cmd')
+            daemon._save_players(names=['Capt'])
+            corrupt_prec = dict(prec)
+            corrupt_prec['ship_fuel_escrow'] = float('nan')
+            corrupt_prec['ship_last_jump_at'] = {'ship_leviathan_cmd': float('nan')}
+            corrupt_prec['ship_crew'] = {'quartermaster': {'rank': float('nan'), 'hired_at': float('inf'), 'last_payroll_at': float('nan'), 'paused': False}}
+            corrupt_prec['ship_upgrades'] = {'ship_leviathan_cmd': {'cargo_vault': True, 'engineering_bay': float('inf')}}
+            corrupt_prec['ship_missions'] = [{'mission_id': 'bad', 'family': 'ore', 'planet': 'Dantooine', 'qty': float('nan'), 'ready_at': float('nan')}]
+            with self.assertRaises(ValueError):
+                daemon.cluster_store.save_players({'Capt': corrupt_prec})
+            sconn = sqlite3.connect(daemon.cluster_store.db_path)
+            try:
+                sconn.execute(
+                    "UPDATE players SET profile_json = ? WHERE name = 'Capt'",
+                    (json.dumps({k: v for k, v in corrupt_prec.items() if k != 'vault_b64'}, allow_nan=True),),
+                )
+                sconn.commit()
+            finally:
+                sconn.close()
+
+            clean_p = fleet_mod.ensure_fleet_fields(daemon._ensure_player('Capt', refresh_from_disk=True))
+            self.assertEqual(clean_p['ship_fuel_escrow'], 0)
+            self.assertEqual(fleet_mod.crew_rank(clean_p, 'quartermaster'), 0)
+            self.assertEqual(fleet_mod.ship_vault_slot_bonus(clean_p), 0)
+            self.assertIsInstance(fleet_mod.format_fleet_summary(daemon, 'Capt'), str)
+            self.assertEqual(fleet_mod.process_crew_payroll(daemon, 'Capt', now_ts=1000.0), [])
+            self.assertTrue(fleet_mod.stage_ship(daemon, g_capt, 'Capt', 'leviathan_cmd', 'danm13', now_ts=1000.0)[0])
+            ok_cl, _ = fleet_mod.claim_salvage_missions(daemon, 'Capt', now_ts=1000.0)
+            self.assertTrue(ok_cl)
 
 
 if __name__ == '__main__':

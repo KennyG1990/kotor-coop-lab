@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import time
@@ -124,6 +125,26 @@ class _VendorFakeHost:
                 spec = json.loads(base64.b64decode(parts[3]).decode('utf-8'))
                 self.menus.append((parts[2], spec))
                 return {'ok': True, 'output': [json.dumps({'ok': True})]}
+            if op == 'chat_poll':
+                lines = list(self.chat_inbox)
+                self.chat_inbox.clear()
+                return {'ok': True, 'output': [json.dumps({'ok': True, 'messages': lines})]}
+            if op == 'forge_item':
+                c = self._find_client(parts[2])
+                if not c:
+                    raise RuntimeError('no such player')
+                pn = c['name']
+                spec = json.loads(base64.b64decode(parts[3]).decode('utf-8'))
+                self.bags[pn].append({
+                    'resref': str(spec.get('resref') or '').lower(),
+                    'name': str(spec.get('name') or spec.get('resref') or ''),
+                    'craftId': str(spec.get('craft_id') or ''),
+                    'makerMark': str(spec.get('maker_mark') or ''),
+                    'stack': 1,
+                    'equipped': False,
+                    'slot': 255,
+                })
+                return {'ok': True, 'output': [json.dumps({'ok': True})]}
             if op == 'inventory':
                 c = self._find_client(parts[2])
                 if not c:
@@ -162,13 +183,30 @@ class _VendorFakeHost:
                 pn = c['name']
                 rr = parts[3].strip().lower()
                 qty = int(parts[4]) if len(parts) > 4 else 1
-                have = sum(int(it.get('stack') or 1) for it in self.bags[pn] if not it.get('equipped') and it['resref'] == rr)
+                cid_req = parts[5].strip() if len(parts) > 5 else ''
+                if cid_req:
+                    removed = 0
+                    new_bag = []
+                    for it in self.bags[pn]:
+                        if removed < qty and not it.get('equipped') and str(it.get('craftId') or '').strip() == cid_req:
+                            removed += 1
+                        else:
+                            new_bag.append(it)
+                    if removed < qty:
+                        raise RuntimeError(f'insufficient craftId {cid_req}')
+                    self.bags[pn] = new_bag
+                    return {'ok': True, 'output': [json.dumps({'ok': True, 'removed': removed})]}
+                have = sum(
+                    int(it.get('stack') or 1)
+                    for it in self.bags[pn]
+                    if not it.get('equipped') and not str(it.get('craftId') or '').strip() and it['resref'] == rr
+                )
                 if have < qty:
                     raise RuntimeError(f'insufficient {rr}')
                 rem = qty
                 new_bag = []
                 for it in self.bags[pn]:
-                    if rem > 0 and not it.get('equipped') and it['resref'] == rr:
+                    if rem > 0 and not it.get('equipped') and not str(it.get('craftId') or '').strip() and it['resref'] == rr:
                         st = int(it.get('stack') or 1)
                         take = min(st, rem)
                         rem -= take
@@ -587,6 +625,143 @@ class MmoVendorsTests(unittest.TestCase):
             self.assertEqual(len(terminal_left), vendors_mod.MAX_TERMINAL_LISTINGS)
             self.assertIn('L_NEW_509', listings)
             self.assertNotIn('L_NEW_0', listings)
+
+    def test_forged_picker_packed_vendor_rollback_utf8_and_hardening(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa')
+            vm = daemon.vendor_mgr
+            revan, bastila = host.clients[0], host.clients[1]
+            t0 = 1_700_600_000.0
+
+            # Control chars stripped from shop_name & greeting; utf-8 em-dash/accented menus obey ModMenuModel limits
+            ok_d, _ = vm.buy_vendor_deed(
+                daemon, revan, 'Revan', style='merchant',
+                shop_name='Élan—Forge\x1b[31m\x00Emporium',
+                greeting='Top\x07 wares—welcome!',
+                now_ts=t0,
+            )
+            self.assertTrue(ok_d)
+            pv = vm.data['player_vendors']['v0001']
+            self.assertNotIn('\x1b', pv['name'])
+            self.assertNotIn('\x00', pv['name'])
+            self.assertNotIn('\x07', pv['greeting'])
+
+            self.assertTrue(vm.deploy_vendor(daemon, revan, 'Revan', 'v0001', 'stronghold', hook_index=1, now_ts=t0)[0])
+            self.assertTrue(vm.rent_shelf(daemon, revan, 'Revan', now_ts=t0)[0])
+
+            # Forged item vs plain item sharing resref g_w_lghtsbr01, plus bound forged item filtered out
+            with daemon.craft_mgr.lock:
+                daemon.craft_mgr._load_unlocked()
+                daemon.craft_mgr.data['crafted_ledger']['cr0007'] = {
+                    'craft_id': 'cr0007',
+                    'resref': 'g_w_lghtsbr01',
+                    'bound_to': '',
+                    'material_value': 900,
+                    'forge_spec': {'resref': 'g_w_lghtsbr01', 'craft_id': 'cr0007', 'name': 'Élan Saber—Prime', 'props': []},
+                }
+                daemon.craft_mgr.data['crafted_ledger']['cr_bound'] = {
+                    'craft_id': 'cr_bound',
+                    'resref': 'g_w_lghtsbr01',
+                    'bound_to': 'Revan',
+                    'material_value': 900,
+                    'forge_spec': {'resref': 'g_w_lghtsbr01', 'craft_id': 'cr_bound', 'name': 'Soulbound Saber', 'props': []},
+                }
+                daemon.craft_mgr._save_unlocked()
+
+            host.bags['Revan'].append({'resref': 'g_w_lghtsbr01', 'name': 'Plain Saber', 'stack': 1, 'equipped': False})
+            host.bags['Revan'].append({
+                'resref': 'g_w_lghtsbr01', 'name': 'Élan Saber—Prime', 'craftId': 'cr0007', 'stack': 1, 'equipped': False,
+            })
+            host.bags['Revan'].append({
+                'resref': 'g_w_lghtsbr01', 'name': 'Soulbound Saber', 'craftId': 'cr_bound', 'stack': 1, 'equipped': False,
+            })
+
+            self.assertTrue(vendors_mod.open_vendor_consign_picker_menu(daemon, 1, 'Revan', revan, vendor_id='v0001', is_player_vendor=True))
+            pick_spec = host.menus[-1][1]
+            settings_page._validate_spec(pick_spec)
+            self.assertFalse(any('Soulbound' in r for r in pick_spec['rows']))
+
+            # Clicking row 1 (`!_menu 1`) lists forged item `cr0007` and leaves Plain Saber in bag!
+            host.chat_inbox.append('Revan: !_menu 1')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            stock = vm.browse_vendor_stock('v0001')
+            self.assertEqual(len(stock), 1)
+            self.assertEqual((stock[0].get('metadata') or {}).get('craft_id'), 'cr0007')
+            self.assertEqual((stock[0].get('metadata') or {}).get('craft_kind'), 'forged')
+            self.assertTrue(any(it.get('resref') == 'g_w_lghtsbr01' and not it.get('craftId') for it in host.bags['Revan']))
+
+            # Packed player vendor refuses purchases cleanly!
+            self.assertTrue(vm.pack_vendor(daemon, 'Revan', 'v0001')[0])
+            ok_pk, msg_pk = vm.buy_from_vendor(daemon, bastila, 'Bastila', stock[0]['listing_id'], now_ts=t0 + 5)
+            self.assertFalse(ok_pk)
+            self.assertIn('packed', msg_pk.lower())
+
+            # Re-deploy with save failure restores in-memory pven cleanly and refunds rent
+            cr_pre_fail = host.wallets['Revan']
+            orig_save = vm._save_unlocked
+            vm._save_unlocked = lambda: (_ for _ in ()).throw(RuntimeError('disk full'))
+            ok_dep_fail, _ = vm.deploy_vendor(daemon, revan, 'Revan', 'v0001', 'stall', pad_index=1, now_ts=t0 + 6)
+            vm._save_unlocked = orig_save
+            self.assertFalse(ok_dep_fail)
+            self.assertEqual(vm.data['player_vendors']['v0001']['deployment_type'], 'packed')
+            self.assertEqual(host.wallets['Revan'], cr_pre_fail)
+
+            # Deploy cleanly & test configured commission message + _save_unlocked rollback in buy_from_vendor
+            daemon.config.vendor_commission_pct = 10
+            self.assertTrue(vm.deploy_vendor(daemon, revan, 'Revan', 'v0001', 'stronghold', hook_index=1, now_ts=t0 + 7)[0])
+            vm._save_unlocked = lambda: (_ for _ in ()).throw(RuntimeError('disk full'))
+            ok_bfail, _ = vm.buy_from_vendor(daemon, bastila, 'Bastila', stock[0]['listing_id'], now_ts=t0 + 8)
+            vm._save_unlocked = orig_save
+            self.assertFalse(ok_bfail)
+            self.assertEqual(vm.data['listings'][stock[0]['listing_id']]['status'], 'listed')
+            self.assertEqual(vm.data['player_vendors']['v0001']['accrued_credits'], 0)
+
+            ok_bok, msg_bok = vm.buy_from_vendor(daemon, bastila, 'Bastila', stock[0]['listing_id'], now_ts=t0 + 9)
+            self.assertTrue(ok_bok, msg_bok)
+            self.assertIn('10% tax=', msg_bok)
+
+            # collect_earnings returns False when accrued == 0 and all claim_items fail delivery
+            vm.data['player_vendors']['v0001']['accrued_credits'] = 0
+            vm.data['player_vendors']['v0001']['claim_items'] = [{'resref': 'g_i_medeqpmnt01', 'name': 'Medpac', 'metadata': {}}]
+            vm._save_unlocked()
+            host.fail_next_grant_items = True
+            ok_c0, _ = vm.collect_earnings(daemon, revan, 'Revan', vendor_id='v0001', now_ts=t0 + 10)
+            self.assertFalse(ok_c0)
+
+            # _store_item_in_player_vault_unlocked honors Cargo Vault expansion (> 20 slots up to +30)
+            prec_r = daemon._ensure_player('Revan', mark_dirty=True)
+            prec_r['ship_upgrades'] = {'ship_leviathan_cmd': {'cargo_vault': 1}}
+            prec_r['bank_items'] = [{'resref': f'g_dummy_{i:02d}', 'name': f'Dummy {i}', 'count': 1} for i in range(42)]
+            daemon._save_players(names=['Revan'])
+            self.assertTrue(vm._store_item_in_player_vault_unlocked(daemon, 'Revan', 'g_i_medeqpmnt01', 'Medpac'))
+
+            # NaN expires_at & NaN commission_pct fail closed safely, and all vendor menus validate UTF-8
+            vm.data['shelves']['hub_tar_m02aa']['revan']['expires_at'] = float('nan')
+            with self.assertRaises(ValueError):
+                vm._save_unlocked()
+            # Simulate legacy/corrupt SQLite shelves JSON containing NaN -> consign_item fails closed!
+            sconn = sqlite3.connect(vm.cluster_store.db_path)
+            try:
+                sconn.execute(
+                    "INSERT OR REPLACE INTO vendor_meta (key, value_json) VALUES ('shelves', ?)",
+                    (json.dumps(vm.data['shelves'], allow_nan=True),),
+                )
+                sconn.commit()
+            finally:
+                sconn.close()
+            self.assertFalse(vm.consign_item(daemon, revan, 'Revan', 'g_w_lghtsbr01', 100, now_ts=t0 + 11)[0])
+            daemon.config.vendor_commission_pct = float('nan')
+            self.assertEqual(vendors_mod._cfg_int(daemon, 'vendor_commission_pct', 5, low=0, high=25), 5)
+
+            for fn in (
+                lambda: vendors_mod.open_consignment_vendor_menu(daemon, 1, 'Revan', revan),
+                lambda: vendors_mod.open_vendor_browse_menu(daemon, 1, 'Revan', revan, vendor_id='v0001', is_player_vendor=True),
+                lambda: vendors_mod.open_vendor_ledger_menu(daemon, 1, 'Revan', revan, vendor_id='v0001', is_player_vendor=True),
+                lambda: vendors_mod.open_player_vendor_menu(daemon, 1, 'Revan', revan, vendor_id='v0001'),
+                lambda: vendors_mod.open_bazaar_directory_menu(daemon, 1, 'Revan', revan),
+            ):
+                self.assertTrue(fn())
+                settings_page._validate_spec(host.menus[-1][1])
 
 
 if __name__ == '__main__':

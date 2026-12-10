@@ -138,6 +138,22 @@ class _EconomyFakeHost:
                     self.bags[pn].append({'resref': rr, 'name': rr, 'stack': 1, 'equipped': False, 'slot': 255})
                     added.append(rr)
             return {'ok': True, 'guest': pn, 'credits': self.wallets[pn], 'items': added, 'skipped': skipped}
+        if op == 'forge_item':
+            c = self._find_client(parts[2])
+            if not c:
+                raise RuntimeError('no such player')
+            pn = c['name']
+            spec = json.loads(base64.b64decode(parts[3]).decode('utf-8'))
+            self.bags[pn].append({
+                'resref': str(spec.get('resref') or '').lower(),
+                'name': str(spec.get('name') or spec.get('resref') or ''),
+                'craftId': str(spec.get('craft_id') or ''),
+                'makerMark': str(spec.get('maker_mark') or ''),
+                'stack': 1,
+                'equipped': False,
+                'slot': 255,
+            })
+            return {'ok': True}
         if op == 'take_item':
             c = self._find_client(parts[2])
             if not c:
@@ -145,7 +161,24 @@ class _EconomyFakeHost:
             pn = c['name']
             rr = parts[3].strip().lower()
             qty = int(parts[4]) if len(parts) > 4 else 1
-            bag_total = sum(int(it.get('stack') or 1) for it in self.bags[pn] if not it.get('equipped') and it['resref'] == rr)
+            cid_req = parts[5].strip() if len(parts) > 5 else ''
+            if cid_req:
+                removed = 0
+                new_bag = []
+                for it in self.bags[pn]:
+                    if removed < qty and not it.get('equipped') and str(it.get('craftId') or '').strip() == cid_req:
+                        removed += 1
+                    else:
+                        new_bag.append(it)
+                if removed < qty:
+                    raise RuntimeError(f"insufficient craftId '{cid_req}'")
+                self.bags[pn] = new_bag
+                return {'ok': True, 'guest': pn, 'resref': rr, 'removed': removed}
+            bag_total = sum(
+                int(it.get('stack') or 1)
+                for it in self.bags[pn]
+                if not it.get('equipped') and not str(it.get('craftId') or '').strip() and it['resref'] == rr
+            )
             if bag_total < qty:
                 if any(it.get('equipped') and it['resref'] == rr for it in self.bags[pn]):
                     raise RuntimeError(f"cannot remove equipped item '{rr}'")
@@ -153,7 +186,7 @@ class _EconomyFakeHost:
             rem = qty
             new_bag = []
             for it in self.bags[pn]:
-                if rem > 0 and not it.get('equipped') and it['resref'] == rr:
+                if rem > 0 and not it.get('equipped') and not str(it.get('craftId') or '').strip() and it['resref'] == rr:
                     st = int(it.get('stack') or 1)
                     take = min(st, rem)
                     rem -= take
@@ -395,6 +428,72 @@ class EconomyAndComlinkTests(unittest.TestCase):
             self.assertEqual(host.taunt_calls, [('Revan', 777)])
             self.assertEqual(daemon._ensure_player('Revan')['bank_credits'], 100)
             self.assertEqual(host.wallets['Revan'], 4840)
+
+    def test_bank_menu_forged_craftid_titles_pagination_and_utf8_comlink_limits(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td))
+            g1 = host.clients[0]
+
+            # 1. Forged item first in bag alongside plain item sharing base resref: open_bank_menu row 3 MUST vault craftId!
+            with daemon.craft_mgr.lock:
+                daemon.craft_mgr._load_unlocked()
+                daemon.craft_mgr.data['crafted_ledger']['cr0099'] = {
+                    'craft_id': 'cr0099',
+                    'resref': 'g_w_vbroswrd01',
+                    'bound_to': '',
+                    'material_value': 450,
+                    'forge_spec': {'resref': 'g_w_vbroswrd01', 'craft_id': 'cr0099', 'name': 'Élan—Blade', 'props': []},
+                }
+                daemon.craft_mgr._save_unlocked()
+            host.bags['Revan'].append({
+                'resref': 'g_w_vbroswrd01', 'name': 'Élan—Blade', 'craftId': 'cr0099', 'stack': 1, 'equipped': False,
+            })
+            host.bags['Revan'].append({
+                'resref': 'g_w_vbroswrd01', 'name': 'Plain Vibroblade', 'stack': 1, 'equipped': False,
+            })
+            self.assertTrue(comlink_mod.open_bank_menu(daemon, 1, 'Revan', g1))
+            settings_page._validate_spec(host.menus[-1][1])
+            host.chat_inbox = ['Revan: !_menu 2']
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            bank_items = daemon._ensure_player('Revan').get('bank_items') or []
+            self.assertEqual(len(bank_items), 1)
+            self.assertEqual((bank_items[0].get('metadata') or {}).get('craft_id'), 'cr0099')
+            self.assertTrue(any(it['resref'] == 'g_w_vbroswrd01' and not it.get('craftId') for it in host.bags['Revan']))
+
+            # 2. 5+ unlocked titles: Next Page MUST preserve equipped active_title and validate every page
+            prec = daemon._ensure_player('Revan', mark_dirty=True)
+            prec['unlocked_titles'] = ['bounty_hunter', 'guild_master', 'apex_tracker', 'galaxy_hero', 'merc_captain']
+            prec['active_title'] = 'bounty_hunter'
+            daemon._save_players(names=['Revan'])
+            self.assertTrue(comlink_mod.open_titles_menu(daemon, 1, 'Revan', g1, page=0))
+            p0 = host.menus[-1][1]
+            settings_page._validate_spec(p0)
+            nxt_idx = next(i for i, r in enumerate(p0['rows']) if 'Next Titles' in r)
+            host.chat_inbox = [f'Revan: !_menu {nxt_idx}']
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            p1 = host.menus[-1][1]
+            settings_page._validate_spec(p1)
+            self.assertIn('(2/', p1['title'])
+            self.assertEqual(daemon._ensure_player('Revan')['active_title'], 'bounty_hunter')
+
+            # 3. Long multi-byte UTF-8 player & guild names stay within ModMenuModel byte bounds
+            utf8_name = 'Élan—Vex' * 4
+            host.register_player(utf8_name, 9, credits=2000, level=12)
+            g9 = host.clients[-1]
+            daemon.guild_mgr.guilds['ELAN'] = {
+                'tag': 'ELAN',
+                'name': 'Order of Élan—Starlight Vanguard Guild',
+                'leader': utf8_name,
+                'members': [utf8_name],
+            }
+            for fn in (
+                lambda: comlink_mod.open_main_comlink(daemon, 9, utf8_name, g9),
+                lambda: comlink_mod.open_social_menu(daemon, 9, utf8_name, g9),
+                lambda: comlink_mod.open_character_menu(daemon, 9, utf8_name, g9),
+                lambda: comlink_mod.open_world_combat_menu(daemon, 9, utf8_name, g9),
+            ):
+                self.assertTrue(fn())
+                settings_page._validate_spec(host.menus[-1][1])
 
 
 if __name__ == '__main__':

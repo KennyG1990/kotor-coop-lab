@@ -14,7 +14,17 @@ from pathlib import Path
 import re
 import time
 
-from . import budget as budget_mod, factions as factions_mod, mmo_economy as econ
+from . import budget as budget_mod, factions as factions_mod, mmo_economy as econ, settings_page
+
+
+_ANSI_ESCAPE_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]')
+_CTRL_CHAR_RE = re.compile(r'[\x00-\x1f\x7f]')
+
+
+def _strip_control_chars(raw) -> str:
+    txt = str(raw or '')
+    txt = _ANSI_ESCAPE_RE.sub('', txt)
+    return _CTRL_CHAR_RE.sub(' ', txt)
 
 
 MAX_GROUP_SLOTS = 4
@@ -76,6 +86,7 @@ SIGNATURE_LIEUTENANT_PRESETS: dict[str, dict] = {
         'name': 'T3-V9',
         'title': 'Shadow Slicer',
         'archetype': 'melee',
+        'tpl': 'g_assaultdroid01',
         'personality': 'Sharp reconnaissance specialist with understated wit and crisp battlefield readouts.',
         'fallback_talk': 'Comlink encryption is clean and motion sensors are green across this sector.',
         'fallback_boss': 'Hostile signature flatlined. Logging combat telemetry to your datapad.',
@@ -583,7 +594,8 @@ class MercenaryManager:
         ty = float(owner_pos[1]) + math.sin(ang) * 2.2
         tz = float(owner_pos[2]) if len(owner_pos) >= 3 else 0.0
 
-        tpl = self._template_for_epoch(daemon, spec)
+        preset_tpl = str(SIGNATURE_LIEUTENANT_PRESETS.get(prof['preset'], {}).get('tpl') or '').strip().lower()
+        tpl = preset_tpl or self._template_for_epoch(daemon, spec)
         lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else 4
         hp_val = max(100, int(round((85 + lvl * 28) * spec.hp_mult)))
 
@@ -683,7 +695,7 @@ class MercenaryManager:
             prof['name'] = clean_name
             changed.append(f"name='{clean_name}'")
         if personality is not None:
-            clean_p = ' '.join(str(personality).split()).strip()
+            clean_p = ' '.join(_strip_control_chars(personality).split()).strip()
             if len(clean_p) < 4 or len(clean_p) > 160:
                 return False, f"[LIEUTENANT] {owner}: personality bio must be 4-160 characters."
             prof['personality'] = clean_p
@@ -1284,13 +1296,14 @@ class MercenaryManager:
                     self._remove_merc_object(daemon, mid)
                     daemon._say_to_player(owner, oc, f"[MERC CONTRACT EXPIRED] {m['name']} departed (needed {cost} cr upkeep).")
                     continue
+                upkeep_ok = True
                 if cost > 0:
                     tref = str(int(oc['id'])) if oc.get('id') is not None else owner
                     try:
                         daemon._sandbox_op('grant', tref, 0, -cost, '-')
                     except RuntimeError:
-                        pass
-                m['next_upkeep_at'] = now + self.upkeep_interval_sec
+                        upkeep_ok = False
+                m['next_upkeep_at'] = now + (self.upkeep_interval_sec if upkeep_ok else min(60.0, self.upkeep_interval_sec))
 
             og = oc.get('guest') or {}
             opos = og.get('position') or (daemon.districts.get('hub_plaza') if hasattr(daemon, 'districts') else None) or [0.0, 0.0, 0.0]
@@ -1378,15 +1391,16 @@ class MercenaryManager:
         if m.get('is_lieutenant'):
             spec = {
                 'button': 'Lieutenant',
-                'title': f"LT: {m['name'][:30]}",
-                'text': (
+                'title': settings_page._clip_utf8(f"LT: {str(m['name']).replace('—', '-')}", 40),
+                'text': settings_page._clip_utf8(
                     f"{m.get('title') or 'Signature Lieutenant'} ({m['role'].title()})\n"
                     f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: {m.get('upkeep', 0)} cr/hr{proto_line}\n"
-                    f"Use '!talk {m['name']} <msg>' for Player2 dialogue."
+                    f"Use '!talk {m['name']} <msg>' for Player2 dialogue.",
+                    2000,
                 ),
                 'rows': [
                     '1. Quick Tactical Check-In (!talk)',
-                    f"2. Dismiss {m['name'][:34]} to Quarters",
+                    settings_page._clip_utf8(f"2. Dismiss {str(m['name']).replace('—', '-')} to Quarters", 64),
                 ],
                 'back': 'Close',
             }
@@ -1402,13 +1416,14 @@ class MercenaryManager:
             return True
         spec = {
             'button': 'Mercenary',
-            'title': f"MERC: {m['name'][:28]}",
-            'text': (
+            'title': settings_page._clip_utf8(f"MERC: {str(m['name']).replace('—', '-')}", 40),
+            'text': settings_page._clip_utf8(
                 f"Role: {m['role'].title()} | HP: {m.get('hp', 0)}/{m.get('maxhp', 0)}\n"
-                f"Upkeep: {m['upkeep']} cr/hr (0-Joule tactical AI){proto_line}"
+                f"Upkeep: {m['upkeep']} cr/hr (0-Joule tactical AI){proto_line}",
+                2000,
             ),
             'rows': [
-                f"1. Dismiss {m['name'][:36]}",
+                settings_page._clip_utf8(f"1. Dismiss {str(m['name']).replace('—', '-')}", 64),
                 '2. Dismiss All My Mercenaries',
             ],
             'back': 'Close',

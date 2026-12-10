@@ -21,6 +21,10 @@ from . import (
 )
 
 
+def _clip(text, limit: int) -> str:
+    return settings_page._clip_utf8(str(text or '').replace('—', '-'), limit)
+
+
 def _clip_words(text: str, limit: int = 64) -> str:
     clean = ' '.join(str(text or '').split()).strip()
     cap = max(8, int(limit or 64))
@@ -46,10 +50,11 @@ def open_main_comlink(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     bank_cr = int(prec.get('bank_credits') or 0)
     spec = {
         'button': 'Galactic Comlink',
-        'title': settings_page._clip_utf8(f"COMLINK // {str(daemon.zone.label).replace('—', '-')}", 40),
-        'text': (
+        'title': _clip(f'COMLINK // {daemon.zone.label}', 40),
+        'text': _clip(
             f'{pname} Lv{lvl} | {p_txt} | Bank: {bank_cr} cr\n'
-            f'Select a system module below:'
+            f'Select a system module below:',
+            2000,
         ),
         'rows': [
             '1. Vendor & Armory (>Buy/Sell)',
@@ -81,8 +86,8 @@ def open_shop_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         credits = int((guest_entry.get('guest') or {}).get('credits') or 0)
     spec = {
         'button': 'Galactic Comlink',
-        'title': f'VENDOR TIERS ({gid.upper()})'[:40],
-        'text': f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.\nHub Vendors & !vendor: player stalls',
+        'title': _clip(f'VENDOR TIERS ({gid.upper()})', 40),
+        'text': _clip(f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.\nHub Vendors & !vendor: player stalls', 2000),
         'rows': [
             '1. Tier 1-2 Supply & Field Armory',
             '2. Tier 3 Heavy Arsenal (Lv8+)',
@@ -119,7 +124,7 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
         credits = int((guest_entry.get('guest') or {}).get('credits') or 0)
 
     v_mult = econ._daemon_price_multiplier(daemon)
-    rows = [f'{i + 1}. {it.name} ({econ.buy_price_for(it, price_multiplier=v_mult)}cr Lv{it.min_level})'[:64] for i, it in enumerate(items)]
+    rows = [_clip(f'{i + 1}. {it.name} ({econ.buy_price_for(it, price_multiplier=v_mult)}cr Lv{it.min_level})', 64) for i, it in enumerate(items)]
     actions = [
         (lambda code=it.code, t=tier, pno=pg, c=int(cid), p=pname, g=guest_entry: (
             daemon._say_to_player(p, g, econ.buy_item(daemon, g, p, code, 1)[1]),
@@ -128,7 +133,7 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
         for it in items
     ]
     if (pg + 1) * 4 < len(all_items):
-        rows.append(f'5. More Items ({pg + 2}/{max_page + 1}) >'[:64])
+        rows.append(_clip(f'5. More Items ({pg + 2}/{max_page + 1}) >', 64))
         actions.append(lambda pno=pg + 1, t=tier, c=int(cid), p=pname, g=guest_entry: open_shop_tier_menu(daemon, c, p, g, t, page=pno))
     elif tier == 1:
         rows.append('5. Open Tier 2 Field Armory >')
@@ -139,8 +144,8 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
     page_tag = f' ({pg + 1}/{max_page + 1})' if max_page > 0 else ''
     spec = {
         'button': 'Galactic Comlink',
-        'title': f'T{tier}: {econ.TIER_NAMES.get(tier, "Vendor")}{page_tag}'[:40],
-        'text': f'Wallet: {credits} cr\nClick an item to buy 1 unit immediately.',
+        'title': _clip(f'T{tier}: {econ.TIER_NAMES.get(tier, "Vendor")}{page_tag}', 40),
+        'text': _clip(f'Wallet: {credits} cr\nClick an item to buy 1 unit immediately.', 2000),
         'rows': rows,
         'back': 'Close',
     }
@@ -163,7 +168,7 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
         spec = {
             'button': 'Galactic Comlink',
             'title': 'SELL BACKPACK ITEMS',
-            'text': f'Wallet: {credits} cr\nNo unequipped items in backpack to sell.',
+            'text': _clip(f'Wallet: {credits} cr\nNo unequipped items in backpack to sell.', 2000),
             'rows': ['1. < Back to Vendor Menu'],
             'back': 'Close',
         }
@@ -179,7 +184,7 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
         rr = str(it.get('resref') or '').lower()
         val = econ.sell_value_for(rr, game_id=gid, price_multiplier=v_mult)
         label = econ.display_name_for(it)
-        rows.append(f'{idx + 1}. Sell {label} (+{val}cr)'[:64])
+        rows.append(_clip(f'{idx + 1}. Sell {label} (+{val}cr)', 64))
         actions.append(
             lambda r=rr, pg=page, c=int(cid), p=pname, g=guest_entry: (
                 daemon._say_to_player(p, g, econ.sell_item(daemon, g, p, r, 1)[1]),
@@ -195,7 +200,7 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
     spec = {
         'button': 'Galactic Comlink',
         'title': 'SELL BACKPACK ITEMS',
-        'text': f'Wallet: {credits} cr | {len(backpack)} unequipped stacks\nEquipped gear is hidden & protected.',
+        'text': _clip(f'Wallet: {credits} cr | {len(backpack)} unequipped stacks\nEquipped gear is hidden & protected.', 2000),
         'rows': rows,
         'back': 'Close',
     }
@@ -212,23 +217,28 @@ def open_bank_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     except RuntimeError:
         wallet_cr, items = 0, []
     first_bag = next((it for it in items if not it.get('equipped')), None)
-    bag_lbl = f"Vault {econ.display_name_for(first_bag)}"[:38] if first_bag else 'Vault First Bag Item'
+    first_bag_query = (
+        (str(first_bag.get('craftId') or '').strip() or str(first_bag.get('resref') or '').strip())
+        if first_bag else ''
+    )
+    bag_lbl = _clip(f"Vault {econ.display_name_for(first_bag)}", 38) if first_bag else 'Vault First Bag Item'
     first_bank = bitems[0] if bitems else None
-    w_lbl = f"Withdraw {first_bank.get('name') or first_bank.get('resref')}"[:40] if first_bank else 'Withdraw Vault Item #1'
+    w_lbl = _clip(f"Withdraw {first_bank.get('name') or first_bank.get('resref')}", 40) if first_bank else 'Withdraw Vault Item #1'
     max_slots = econ.max_bank_slots_for(prec)
     spec = {
         'button': 'Galactic Comlink',
         'title': 'GALACTIC VAULT BANK',
-        'text': (
+        'text': _clip(
             f'Wallet: {wallet_cr} cr | Vault: {bank_cr} cr\n'
             f'Vaulted Stacks: {len(bitems)}/{max_slots}\n'
-            f'Shares safely across K1 & K2 epochs.'
+            f'Shares safely across K1 & K2 epochs.',
+            2000,
         ),
         'rows': [
             '1. Deposit 500 Credits',
             '2. Withdraw 500 Credits',
-            f'3. {bag_lbl}'[:64],
-            f'4. {w_lbl}'[:64],
+            _clip(f'3. {bag_lbl}', 64),
+            _clip(f'4. {w_lbl}', 64),
             '5. < Back to Comlink Hub',
         ],
         'back': 'Close',
@@ -245,8 +255,8 @@ def open_bank_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
                 daemon._say_to_player(p, g, econ.bank_withdraw(daemon, g, p, '500')[1]),
                 open_bank_menu(daemon, c, p, g),
             ),
-            lambda rr=(first_bag.get('resref') if first_bag else ''), c=int(cid), p=pname, g=guest_entry: (
-                daemon._say_to_player(p, g, econ.bank_deposit(daemon, g, p, rr or '#1', 1)[1]),
+            lambda q=first_bag_query, c=int(cid), p=pname, g=guest_entry: (
+                daemon._say_to_player(p, g, econ.bank_deposit(daemon, g, p, q or '#1', 1)[1]),
                 open_bank_menu(daemon, c, p, g),
             ),
             lambda c=int(cid), p=pname, g=guest_entry: (
@@ -264,9 +274,9 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
     spec = {
         'button': 'Galactic Comlink',
         'title': 'CHARACTER SERVICES',
-        'text': f'{pname} (Level {lvl})\nPromote class, respec build, heal, or attune Alignment.',
+        'text': _clip(f'{pname} (Level {lvl})\nPromote class, respec build, heal, or attune Alignment.', 2000),
         'rows': [
-            f'1. Respec Character ({cost} cr)'[:64],
+            _clip(f'1. Respec Character ({cost} cr)', 64),
             '2. Level 8+ Class / Prestige Promotion',
             '3. Kolto Supply Crate (200 cr)',
             '4. Workbench, Repair & Craft (>Synth)',
@@ -349,9 +359,9 @@ def open_ship_hangar_menu(daemon, cid: int, pname: str, guest_entry: dict, page:
 
     spec = settings_page._validate_spec({
         'button': 'Starship Hangar',
-        'title': f'STARSHIP HANGAR ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'STARSHIP HANGAR ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -466,9 +476,9 @@ def open_ship_staging_menu(daemon, cid: int, pname: str, guest_entry: dict, page
 
     spec = settings_page._validate_spec({
         'button': 'Orbital Staging',
-        'title': f'ORBITAL STAGING ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'ORBITAL STAGING ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -520,9 +530,9 @@ def open_ship_crew_menu(daemon, cid: int, pname: str, guest_entry: dict, page: i
 
     spec = settings_page._validate_spec({
         'button': 'Ship Crew',
-        'title': f'FLAGSHIP CREW ROSTER ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'FLAGSHIP CREW ROSTER ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -565,9 +575,9 @@ def open_ship_upgrades_menu(daemon, cid: int, pname: str, guest_entry: dict, pag
 
     spec = settings_page._validate_spec({
         'button': 'Deck Bays',
-        'title': f'HOMESTEAD DECK BAYS ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'HOMESTEAD DECK BAYS ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -578,7 +588,7 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
     spec = {
         'button': 'Galactic Comlink',
         'title': 'WORLD, TRAVEL & COMBAT',
-        'text': f'Sector: {daemon.zone.label}\nWorld Boss: {boss_lbl}',
+        'text': _clip(f'Sector: {daemon.zone.label}\nWorld Boss: {boss_lbl}', 2000),
         'rows': [
             '1. Board Active Ship (Galaxy Map)',
             '2. Starship Hangar & Hulls (>Ship)',
@@ -628,7 +638,7 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         'title': 'RAID ATTUNEMENT TRACKER',
         'text': wrapped[:1990],
         'rows': [
-            f'1. Bind Key ({bind_target})'[:64],
+            _clip(f'1. Bind Key ({bind_target})', 64),
             '2. Check Revan Echoes (!echoes)',
             '3. Track World Boss / Holocron Rift',
             '4. < Back to World & Combat',
@@ -677,9 +687,9 @@ def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, pag
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = {
         'button': 'Faction Leads',
-        'title': f'FACTION HQ LEADS ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'FACTION HQ LEADS ({cur_page + 1}/{total_pages})', 40),
         'text': wrapped[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Back',
     }
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -702,7 +712,7 @@ def open_story_and_destiny_menu(daemon, cid: int, pname: str, guest_entry: dict)
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
         'rows': [
             '1. Print Story Chronicle',
-            f"2. Destiny: {dest_tag}"[:64],
+            _clip(f"2. Destiny: {dest_tag}", 64),
             '3. < Back to Factions',
         ],
         'back': 'Close',
@@ -821,9 +831,9 @@ def open_influence_book_menu(daemon, cid: int, pname: str, guest_entry: dict, pa
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = settings_page._validate_spec({
         'button': 'Influence Book',
-        'title': f'INFLUENCE BOOK ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'INFLUENCE BOOK ({cur_page + 1}/{total_pages})', 40),
         'text': wrapped[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -838,7 +848,7 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     spec = {
         'button': 'Galactic Comlink',
         'title': 'PARTY, GUILD & FACTIONS',
-        'text': f'{p_txt}\n{g_txt}\nUse /w <p> <msg> or !g <msg> for private chat.',
+        'text': _clip(f'{p_txt}\n{g_txt}\nUse /w <p> <msg> or !g <msg> for private chat.', 2000),
         'rows': [
             '1. Form / View Strike Party',
             '2. Open Bounty & Job Board',
@@ -988,7 +998,7 @@ def open_droid_protocol_menu(
         platings = [p for p in merc_mod.DROID_PROTOCOLS if p.category == 'plating']
         for idx, pspec in enumerate(platings, 1):
             mark = '[ON] ' if pspec.key in sel_keys else ''
-            rows.append(f"{idx}. {mark}{pspec.name} (+{pspec.ac_bonus} Def, {pspec.hire_cost}cr)"[:64])
+            rows.append(_clip(f"{idx}. {mark}{pspec.name} (+{pspec.ac_bonus} Def, {pspec.hire_cost}cr)", 64))
             actions.append(
                 lambda pk=pspec.key, c=int(cid), p=pname, g=guest_entry, sk=spec.key, rp=return_page:
                 open_droid_protocol_menu(daemon, c, p, g, sk, selected=_next_selection(pk), page=0, return_page=rp)
@@ -998,7 +1008,7 @@ def open_droid_protocol_menu(
             lambda c=int(cid), p=pname, g=guest_entry, sk=spec.key, sl=sel_keys, rp=return_page:
             open_droid_protocol_menu(daemon, c, p, g, sk, selected=sl, page=1, return_page=rp)
         )
-        rows.append(f"5. Hire {short_nm} ({hire_row}, {len(sel_keys)}/2)"[:64])
+        rows.append(_clip(f"5. Hire {short_nm} ({hire_row}, {len(sel_keys)}/2)", 64))
         actions.append(
             lambda c=int(cid), p=pname, g=guest_entry, sk=spec.key, sl=sel_keys, rp=return_page: (
                 daemon._say_to_player(p, g, mgr.hire_merc(daemon, g, p, sk, protocols=sl)[1]),
@@ -1009,29 +1019,29 @@ def open_droid_protocol_menu(
         systems = [p for p in merc_mod.available_droid_protocols(daemon) if p.category != 'plating']
         for idx, pspec in enumerate(systems, 1):
             mark = '[ON] ' if pspec.key in sel_keys else ''
-            rows.append(f"{idx}. {mark}{pspec.name} ({pspec.summary}, {pspec.hire_cost}cr)"[:64])
+            rows.append(_clip(f"{idx}. {mark}{pspec.name} ({pspec.summary}, {pspec.hire_cost}cr)", 64))
             actions.append(
                 lambda pk=pspec.key, c=int(cid), p=pname, g=guest_entry, sk=spec.key, rp=return_page:
                 open_droid_protocol_menu(daemon, c, p, g, sk, selected=_next_selection(pk), page=1, return_page=rp)
             )
-        rows.append(f"{len(rows) + 1}. < Back: Dura Plating (1/2)"[:64])
+        rows.append(_clip(f"{len(rows) + 1}. < Back: Dura Plating (1/2)", 64))
         actions.append(
             lambda c=int(cid), p=pname, g=guest_entry, sk=spec.key, sl=sel_keys, rp=return_page:
             open_droid_protocol_menu(daemon, c, p, g, sk, selected=sl, page=0, return_page=rp)
         )
-        rows.append(f"{len(rows) + 1}. Hire {short_nm} ({hire_row}, {len(sel_keys)}/2)"[:64])
+        rows.append(_clip(f"{len(rows) + 1}. Hire {short_nm} ({hire_row}, {len(sel_keys)}/2)", 64))
         actions.append(
             lambda c=int(cid), p=pname, g=guest_entry, sk=spec.key, sl=sel_keys, rp=return_page: (
                 daemon._say_to_player(p, g, mgr.hire_merc(daemon, g, p, sk, protocols=sl)[1]),
                 open_mercenary_menu(daemon, c, p, g, page=rp),
             )
         )
-        rows.append(f"{len(rows) + 1}. < Cancel to Mercenary Squads"[:64])
+        rows.append(_clip(f"{len(rows) + 1}. < Cancel to Mercenary Squads", 64))
         actions.append(lambda c=int(cid), p=pname, g=guest_entry, rp=return_page: open_mercenary_menu(daemon, c, p, g, page=rp))
 
     menu_spec = settings_page._validate_spec({
         'button': 'Fit Protocols',
-        'title': f'FIT DROID PROTOCOLS ({pg + 1}/2)'[:40],
+        'title': _clip(f'FIT DROID PROTOCOLS ({pg + 1}/2)', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
         'rows': rows,
         'back': 'Back',
@@ -1090,9 +1100,9 @@ def open_mercenary_menu(daemon, cid: int, pname: str, guest_entry: dict, page: i
     )
     menu_spec = settings_page._validate_spec({
         'button': 'Mercenary Squad',
-        'title': f'MERCENARY SQUADS ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'MERCENARY SQUADS ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Back',
     })
     return daemon.send_remote_menu(int(cid), menu_spec, actions)
@@ -1156,7 +1166,8 @@ def open_titles_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int 
     bmgr.evaluate_title_unlocks(prec)
     unlocked = list(prec.get('unlocked_titles') or ())
     specs = [bounties_mod.TITLE_BY_ID[tid] for tid in unlocked if tid in bounties_mod.TITLE_BY_ID]
-    chunk_size = 3
+    paginated = len(specs) > 3
+    chunk_size = 2 if paginated else 3
     total_pages = max(1, (len(specs) + chunk_size - 1) // chunk_size)
     cur_page = int(page) % total_pages
     chunk = specs[cur_page * chunk_size:(cur_page + 1) * chunk_size]
@@ -1174,26 +1185,31 @@ def open_titles_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int 
     else:
         for idx, tspec in enumerate(chunk, 1):
             lines.append(f"{idx}. [{tspec.label}] - {tspec.unlock_rule}")
-            rows.append(f"{idx}. Equip [{tspec.label}]"[:62])
+            rows.append(_clip(f"{idx}. Equip [{tspec.label}]", 62))
             actions.append(
                 lambda tid=tspec.title_id, c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
                     daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, tid, guest_entry=g)[1]),
                     open_titles_menu(daemon, c, p, g, page=pg),
                 )
             )
-    nxt = (cur_page + 1) % total_pages
-    rows.append(f"{len(rows) + 1}. Clear Title / Refresh ({nxt + 1}/{total_pages})"[:62])
-    actions.append(
-        lambda c=int(cid), p=pname, g=guest_entry, np=nxt: (
-            daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, 'clear', guest_entry=g)[1]),
-            open_titles_menu(daemon, c, p, g, page=np),
+        rows.append(f"{len(rows) + 1}. Clear Active Title")
+        actions.append(
+            lambda c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
+                daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, 'clear', guest_entry=g)[1]),
+                open_titles_menu(daemon, c, p, g, page=pg),
+            )
         )
-    )
-    rows.append(f"{len(rows) + 1}. < Back to Weekly Bounties"[:62])
+    if paginated:
+        nxt = (cur_page + 1) % total_pages
+        rows.append(_clip(f"{len(rows) + 1}. Next Titles ({nxt + 1}/{total_pages}) >", 62))
+        actions.append(
+            lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_titles_menu(daemon, c, p, g, page=np)
+        )
+    rows.append(f"{len(rows) + 1}. < Back to Weekly Bounties")
     actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_bounties_and_titles_menu(daemon, c, p, g))
     spec = settings_page._validate_spec({
         'button': 'Earned Titles',
-        'title': f'PLAYER TITLES ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'PLAYER TITLES ({cur_page + 1}/{total_pages})', 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
         'rows': rows,
         'back': 'Close',
@@ -1312,13 +1328,13 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
 
     spec = {
         'button': 'Control Beacon',
-        'title': settings_page._clip_utf8(f"CONQUEST // {str(daemon.zone.planet).upper()}".replace('—', '-'), 40),
+        'title': _clip(f"CONQUEST // {daemon.zone.planet.upper()}", 40),
         'text': wrapped[:1990],
         'rows': [
-            act_row,
+            _clip(act_row, 62),
             '2. Open Galaxy War Map (>Map)',
             '3. Faction HQ Leads & Trials (>HQ)',
-            war_row[:62],
+            _clip(war_row, 62),
             '5. Refresh Beacon Telemetry',
         ],
         'back': 'Close',
@@ -1416,9 +1432,9 @@ def open_field_quartermaster_menu(daemon, cid: int, pname: str, guest_entry: dic
 
     spec = settings_page._validate_spec({
         'button': 'Field Quartermaster',
-        'title': settings_page._clip_utf8(f"{owner_short.upper()} QUARTERMASTER", 40),
+        'title': _clip(f"{owner_short.upper()} QUARTERMASTER", 40),
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -1465,9 +1481,9 @@ def open_conquest_map_menu(daemon, cid: int, pname: str, guest_entry: dict, page
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = {
         'button': 'Galaxy War Map',
-        'title': f'GALAXY WAR MAP ({cur_page + 1}/{total_pages})'.replace('—', '-')[:40],
+        'title': _clip(f'GALAXY WAR MAP ({cur_page + 1}/{total_pages})', 40),
         'text': wrapped[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     }
     return daemon.send_remote_menu(int(cid), spec, actions)
@@ -1594,9 +1610,9 @@ def open_holodeck_menu(daemon, cid: int, pname: str, guest_entry: dict, page: in
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = settings_page._validate_spec({
         'button': 'Combat Holodeck',
-        'title': f'COMBAT HOLODECK ({cur_page + 1}/{total_pages})'[:40],
+        'title': _clip(f'COMBAT HOLODECK ({cur_page + 1}/{total_pages})', 40),
         'text': wrapped[:1990],
-        'rows': rows,
+        'rows': [_clip(r, 62) for r in rows],
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)

@@ -242,6 +242,33 @@ class ClusterStoreTests(unittest.TestCase):
                 self.assertNotIn('L0001', reloaded['listings'])
                 self.assertEqual(reloaded['listings']['L0005']['asking_price'], 999)
 
+    def test_nan_inf_rejected_in_save_and_resilient_ops_migration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Legacy ops_groups.json with malformed invite values + bad next_ops_id must NOT abort cluster boot
+            (root / 'ops_groups.json').write_text(
+                json.dumps({
+                    'next_ops_id': 'bad-id',
+                    'groups': {'5': {'id': 5, 'leader': 'Hero1', 'zone_id': 'raid_star_forge', 'squads': [['Hero1', 'Hero2']]}},
+                    'invites': {'BadStr': 'bad', 'NoneInvite': None, 'BoolInvite': True, 'ValidInvite': 5},
+                }),
+                encoding='utf-8',
+            )
+            with store_mod.ClusterStore(root, keep_open=True) as store:
+                self.assertIn('ops_groups', store.migrated_domains)
+                groups, invites, next_oid = store.load_ops_groups()
+                self.assertIn(5, groups)
+                self.assertEqual(invites, {'validinvite': 5})
+                self.assertEqual(next_oid, 6)
+
+                # save_players rejects NaN / Infinity and rolls back cleanly without corrupting SQLite
+                store.save_players({'Hero1': {'name': 'Hero1', 'credits': 750}})
+                with self.assertRaises(ValueError):
+                    store.save_players({'Hero1': {'name': 'Hero1', 'credits': float('nan')}})
+                with self.assertRaises(ValueError):
+                    store.save_players({'Hero1': {'name': 'Hero1', 'credits': float('inf')}})
+                self.assertEqual(store.load_player('Hero1')['credits'], 750)
+
 
 if __name__ == '__main__':
     unittest.main()
