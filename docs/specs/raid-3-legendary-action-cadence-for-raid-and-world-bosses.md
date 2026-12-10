@@ -1,0 +1,95 @@
+---
+id: RAID-3
+title: Legendary-Action Cadence for Raid and World Bosses (Shared Point-Pool Scheduler, Legendary Resistance, Telegraphs for World Bosses)
+repo: kotor-unscripted
+milestone: v0.9.0-mmo-pillars
+status: Todo
+labels: enhancement, raid, combat, networking, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/{flashpoint.py,mmo_director.py,mmo_raids.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/d20/tacticalabilities.cpp,src/libs/game/object/creature.cpp}; kotor-coop/docs/wiki/Raids-and-Telegraph-Mechanics.md; SW5e (sw5e.com), Monster Manual: legendary creatures (Krayt Dragon, Dark Lord Spirit), as inspiration
+commits: -
+validation: Pending
+---
+
+# [RAID-3] Legendary-Action Cadence for Raid and World Bosses
+
+## Problem
+
+Each raid encounter manager in `flashpoint.py` schedules its own telegraphs with a hand-tuned `next_mech_at`:
+
+- StarForge `_run_malak_telegraphs`: 8.5 s.
+- Ravager: 8.0 s.
+- TrayusCore: 7.5 s.
+- RevanApex: 7.5 / 6.5 s.
+- Holodeck `_tick_telegraphs` (`mmo_raids.py`): a flat 4.5 s.
+
+Party size does not change how often a boss acts, so 4 players face the same pressure as 1 player. World bosses (`BOSS_BY_ZONE`, ticked in `_update_combat_and_spawns`, `mmo_director.py`) have phases, Force Ward and adds, but no telegraphs at all. SW5e's legendary actions (a 3-point pool spent between other creatures' turns) scale boss pressure with group size in a readable way.
+
+## Reconciliation
+
+Verdict PARTIAL (SW5E-23). Uses COND-1 (Shocked, diminishing returns). Already built and reused:
+
+- `RaidTelegraphEngine.spawn / clear / tick` (`flashpoint.py`) with `aoe_resolve` (circle, cone, ring and soak shapes; damage, heal and stun effects).
+- The `telegraph` op with its danger, void, soak and warn colours.
+- World-boss phases at 75/50/25%, Force Ward at 80% damage reduction, HP scaling by player count (`_spawn_world_boss`).
+- COMBAT-1's boss taunt diminishing (`isBossLike`).
+- Force Repulse/Pull movement (`stepWalkmeshPath`, `closedDoorBlocksSegment` in `tacticalabilities.cpp`).
+
+New: one shared scheduler replacing the per-manager timers, Legendary Resistance, `push` and `shocked` effects, and telegraphs for world bosses.
+
+## Scope & Target Functions
+
+- `flashpoint.py`: a new `LegendaryCadence` beside `RaidTelegraphEngine`, plus a `LegendaryAction` record (name, cost 1-3, shape, radius, arc, inner radius, effect kind, amount scale, minimum soak, push metres).
+  - `LegendaryCadence.tick(now, engaged_players)` returns the action to start, or nothing.
+  - Each manager's `_run_*_telegraphs` keeps its own action list and amounts but asks the cadence when to fire, instead of setting `next_mech_at` itself.
+- `mmo_raids.py` `_tick_telegraphs`: holodeck projections use the same cadence.
+- `mmo_director.py` `_update_combat_and_spawns`: world bosses get a `RaidTelegraphEngine` and `LegendaryCadence`, with a per-zone `WORLD_BOSS_LEGENDARY` action table and a default table for the rest.
+- `coopfree.cpp`:
+  - `aoe_resolve` gains two effect kinds:
+    - `push <metres>`, which moves each hit guest away from the centre along the walkmesh using `stepWalkmeshPath` and the door check.
+    - `shocked`, which applies COND-1's Shocked for 6 s.
+  - `tune_npc` gains an optional trailing `[legendary_resist|-]` after DROID-1's `[ac_bonus|-]`.
+- `creature.cpp`: a Legendary Resistance counter consulted when the creature fails a saving throw.
+
+## Design & Contracts
+
+- **Pool and costs** use SW5e's values: 3 points, and actions cost 1, 2 or 3.
+- **Round conversion.** SW5e refills the pool at the start of the boss's turn and spends it only after another creature's turn.
+  - One SW5e round becomes a 9 s legendary cycle (3 KotOR rounds), matching the existing 6.5-8.5 s mechanic spacing.
+  - Opportunities per cycle = min(3, engaged players), spaced evenly (9 s, 4.5 s or 3 s apart).
+  - Points refill to 3 at each cycle start.
+  - A solo player sees at most one action per cycle; a full group sees up to three cheap ones or one big one. Total pressure per cycle stays capped by the pool.
+- **Overlap rule.** A cost-2 or cost-3 action never starts while another cost-2 or cost-3 telegraph is still live (3.2 s windup, `dur_ms` default).
+- **Saving throws.** Against telegraphed actions, SW5e saves become "leave the marked area before it resolves". SW5e's DCs are not used, and SW5e damage dice are replaced by each manager's existing level-scaled amounts (for example the lv50 420/520). Both are conversions: KotOR's HP and save scale differ.
+- **Legendary Resistance.** SW5e grants 3 per day; here it is 3 per encounter attempt, reset on a wipe.
+  - When the boss fails a save against a player's power or gadget, it succeeds instead and the counter drops.
+  - The combat log says "<boss> resists (legendary, 2 left)".
+  - It applies before COND-1's crowd-control diminishing returns (which generalise COMBAT-1's boss taunt curve). Those still shorten later durations.
+- **Example tables.** SW5e names; costs as noted:
+  - **Elder Krayt Matriarch** (`tat_m18aa`), from SW5e's adult and greater krayt dragons:
+    - Tail Attack (1): 3 m circle on the boss's target.
+    - Swat Away (2): 90° 6 m cone, damage plus a 4.5 m push (SW5e's 15 ft).
+    - Sand Swimmer (3): 4.5 m circle around the boss, then the boss resurfaces at a telegraphed point via `move`.
+  - **RevanApex**, from SW5e's Dark Lord Spirit:
+    - Attack (1): 2 m circle on the target.
+    - Dark Lightning (2): 30° cone, damage plus COND-1's Shocked for 6 s (SW5e: shocked until the end of the target's next turn).
+    - Teleport (2): telegraphed landing circle, then `move`.
+  - The existing circle, cone and ring-plus-soak rotations become actions costing 1, 2 and 3.
+
+## Acceptance Criteria
+
+- In a holodeck Malak projection, 1 player sees exactly one legendary action per 9 s cycle and 4 players see up to three. The pool is never overspent; the log shows cost and remaining points.
+- A world boss in `tat_m18aa` telegraphs Swat Away. A player inside the cone is pushed 4.5 m along the walkmesh and never through a closed door.
+- Three Force Stuns that the boss fails are resisted, with three log lines. The fourth lands.
+- Existing raid soak checks (`min_soak`, `strict_multiplayer`) behave exactly as before.
+
+## Negative & Edge-Case Checks
+
+- With 0 engaged players, the cadence does nothing.
+- A boss in Force Ward phase still acts, while its damage reduction stays 80%.
+- `aoe_resolve push` with a value of 0 or less, or above 10 m, is refused. A push never moves a guest off the walkmesh.
+- Legendary Resistance never applies to friendly effects, and never to creatures without the `tune_npc` argument.
+- The host runs the cadence. Clients only receive the existing telegraph and resolve messages, so the protocol does not change.
+
+## Validation
+
+- Pending: unit tests of `LegendaryCadence` (pool, opportunities by group size, overlap rule) in `tests/test_custom_character_and_flashpoint.py` and `tests/test_arena_holodeck.py`; C++ tests of `aoe_resolve push` and Legendary Resistance; a live probe of a 2-client hidden-game world boss.

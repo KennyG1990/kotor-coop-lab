@@ -1,0 +1,103 @@
+---
+id: CRAFT-8
+title: SW5e Forge Affixes and Lightsaber Crystal Grades (Composite Essences, Biting/Bright/Corruption Crystals, Novice-to-Ancient Grades)
+repo: kotor-unscripted
+milestone: v0.9.0-mmo-pillars
+status: Todo
+labels: enhancement, crafting, combat, d20, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/onhit.cpp,include/reone/game/onhit.h,src/libs/game/object/creature.cpp,src/libs/game/upgradebench.cpp}; kotor-coop/kotor_player2/{mmo_crafting.py,mmo_economy.py,mmo_raids.py}; SW5e (sw5e.com), Weapon Properties, Armor Properties and Lightsaber Crystals (enhanced items), as inspiration
+commits: -
+validation: Pending
+---
+
+# [CRAFT-8] SW5e Forge Affixes and Lightsaber Crystal Grades
+
+## Problem
+
+SW5e's weapon and armour properties (SW5E-16) and its graded lightsaber crystals (SW5E-18) would give forged gear more identity. Most of those properties already exist as CRAFT-0 forge kinds. The gaps are: essences that grant more than one property, four on-hit riders the engine cannot express (three crystal riders and Shocked), and a visible grade ladder for forged sabers.
+
+## Reconciliation
+
+Verdict MERGE (SW5E-16 + SW5E-18), PARTIAL against CRAFT-0/2/4. Uses COMBAT-2 (edge, units), COMBAT-6 (timed target edge) and COND-1 (Shocked). Already built, so not re-specified here:
+
+| SW5e property | Existing forge kind (`buildAllowlistedCraftProperty`, `coopfree.cpp`) |
+|---|---|
+| Keen | `keen` (`attack.cpp` doubles the threat range) |
+| Brutal, Vicious | `massive_criticals` 1d6 to 2d6 |
+| Defensive | `ac_bonus` 1-4 |
+| Absorptive | `damage_resistance` / `damage_reduction` |
+| Powered | `ability_bonus str` |
+| Shocking (damage part) | `damage_bonus electrical` |
+| Neuralizing | `on_hit fear` (hard crowd control, DC capped at 14, chance capped at 25) |
+
+Dropped:
+
+- Piercing, Dire, Burst and Rapid overlap KotOR's attack-mode feats (Power Attack, Critical Strike, Rapid Shot, Power Blast). Penetrating belongs to COMBAT-3 (Penetrating Shot).
+- Disintegrate, Responsive and Reinforced have no KotOR use.
+- Silent is dropped: KotOR has no noise model, and letting attacks keep stealth (`combat.cpp`) would chain Sneak Attack in PvP.
+- Named crystals (Damind, Adegan) are already vanilla upgrade-bench crystals.
+
+The vanilla bench (`UpgradeBench::assemble`) destroys upgrade items and keeps only a row bitmask, so a per-instance crafted crystal cannot survive it. Grades therefore live on the forged saber itself. Blade colour stays CRAFT-6's job.
+
+## Scope & Target Functions
+
+- `mmo_crafting.py`:
+  - `AUGMENT_ESSENCES` accepts an optional `props` list beside `prop`. `derive_forged_properties` adds every entry when `len(props) + len(ess_props) <= 5`, keeping the existing no-double-stack rule.
+  - New crystal essences for the lightsaber and shortsaber families carry an `element` override, which replaces the axis-picked element.
+  - New `derive_crystal_grade(quality, tier, catalyst)`.
+- `onhit.h` / `onhit.cpp` `applyOnHitProperties`: four mod-owned on-hit kinds, all going through the existing `saveDC` path:
+  - `attack_disadvantage` reuses COMBAT-6's timed target edge (the Blade critical rider: "the target's next attack within 6 s has disadvantage"), so there is one store, not two.
+  - `burn`.
+  - `heal_block`.
+  - `shocked`, which applies COND-1's Shocked.
+- `coopfree.cpp`: the `on_hit` branch of `buildAllowlistedCraftProperty` accepts the four kinds as soft riders (DC 10-18, chance up to 50).
+- `creature.cpp`: a heal-block check where a creature regains HP. FOE-1 reuses it for swarms.
+
+## Design & Contracts
+
+- **Crystal grades** use SW5e's grade names and DCs, mapped onto the existing quality tiers from `derive_quality_tier` and the top band in `derive_forged_properties`:
+
+| Grade | DC | Forged tier |
+|---|---|---|
+| Novice | 13 | Standard |
+| Apprentice | 14 | Fine |
+| Journeyman | 15 | Superior |
+| Adept | 16 | Masterwork |
+| Master | 17 | Top band (quality 910 or higher) |
+| Ancient | 18 | Top band reached with a RAID-2 bind-on-pickup catalyst |
+
+  Degraded and Corrupted sabers have no grade. Ancient needs a catalyst, so there is no new drop table (RAID-2 stays the only source). SW5e caps stacked crystal DCs at 18, and so does the forge's soft-rider DC cap.
+- **Crystal essences.** The element follows SW5e; the rider DC is the grade.
+  - **Biting** (acid): on a failed Fortitude save, the target's first attack roll within 6 s has disadvantage.
+  - **Bright** (fire): on a failed Reflex save, the target takes fire damage 3 s later. The damage equals the wielder's Strength modifier (Dexterity with Weapon Finesse), minimum 1.
+  - **Corruption** (dark side): on a failed Will save, the target regains no HP for 3 s, until the start of the wielder's next turn.
+- **Conversions** use the COMBAT-2 units and edge:
+  - Disadvantage is COMBAT-2's two-dice edge. If Ken chooses the flat ±4 there, this rider follows that choice.
+  - "Until the end of its next turn" is 6 s; "until the start of your next turn" is 3 s.
+  - Con saves map to Fortitude, Dex saves to Reflex, Wis saves to Will.
+  - Necrotic damage becomes dark-side damage.
+  - SW5e applies the rider on every hit; here it has a 50% chance. KotOR makes more attacks per round at high level, and 50% is the forge's existing cap for soft riders.
+  - Grade DCs stay fixed, as SW5e's item DCs are, and they sit within CRAFT-0's soft-rider cap of 18. Like every existing forge rider, they bite hardest at low and mid levels. COMBAT-2's level-scaled DC is for powers, not items.
+- **Composite essence: Shocking.** `damage_bonus electrical 1d4` plus `on_hit shocked` (COND-1's Shocked for 6 s), with DC equal to the grade.
+- **Phase 2: Reactive armour.** After the wearer is hit, they get +1 to +3 Defense against that attacker until their next turn. This spends the wearer's COMBAT-2 reaction.
+- **Names and tooltips.** The forged name carries the grade ("Adept Bright Lightsaber"). The grade is stored in craft metadata so CRAFT-6 reforging and GEAR-3 attunement can read it.
+- **GEAR-3 link.** Master and Ancient sabers require attunement when GEAR-3 is enabled.
+
+## Acceptance Criteria
+
+- A Masterwork Bright saber forges as "Adept", with `damage_bonus fire` and an `on_hit burn` rider at DC 16. A target that fails a Reflex save takes fire damage equal to the wielder's modifier one round later.
+- A Corruption hit that lands blocks a medpac or Force heal for 3 s; after 3 s healing works again.
+- A Shocking essence adds both of its properties in one essence slot. A composite essence that would take the item above 5 properties is refused with a crafter-facing reason.
+- Ancient grade appears only when a catalyst was used, and never from a plain forge.
+
+## Negative & Edge-Case Checks
+
+- An `on_hit` rider above DC 18 or above 50% chance, or an unknown rider kind, is refused by `buildAllowlistedCraftProperty`.
+- Riders do not stack from two hits: a second Biting or Bright refreshes the duration instead of adding.
+- Attenuated items (durability under 20) lose their rider like any other positive custom property (`rebuildActiveProperties`).
+- The vault round trip keeps the grade, element and rider. Unknown rider kinds from an older build load as inert.
+- Boss-like targets take Bright and Corruption normally. Shocked counts toward COND-1's diminishing returns wherever COND-1 places it.
+
+## Validation
+
+- Pending: `tests/test_mmo_crafting.py` (grade mapping, composite essences, the 5-property cap); a C++ test of `buildAllowlistedCraftProperty` (new kinds and caps); a C++ test of the four riders in `onhit.cpp` (save, duration, refresh); a live hidden-game probe of a Bright saber against a training droid.

@@ -27,7 +27,11 @@ validation: pending (Todo spec sheet; implementation not started)
 
 - Cosmetic chassis options MUST be chosen strictly from pre-verified retail UTIs and `model_var` indices (`chitin.key` verified) with zero stat variance so visual identity never destabilizes `CRAFT-2` combat envelopes.
 - Socket Reforging allows swapping 1 slotted Augment Essence or purifying `kCraftFlagCorrupted` (which simultaneously removes both the drawback and the extra Corrupted Tier-S stat so Corrupted trade-offs stay fair).
+- Reforging a CRAFT-8 crystal essence swaps the crystal type (Biting, Bright, Corruption, Shocking) and nothing else. The grade comes from the item's quality tier, so a reforge never raises or lowers it.
+- GEAR-2's implant side effects (`save_edge dis vs_ion`, `damage_vulnerability ion 50`) are not essence sockets. Reforging and purifying Corruption both leave them in place. Only removing modules lowers them, and that is a new forge.
+- Any reforge of an attuned item (GEAR-3) clears `kCraftFlagAttuned`. The owner attunes it again at the next short rest.
 - Crafted set synergies grant capped passive utility (e.g. `2pc`: `+1 All Saves`, `4pc`: `+1 Regeneration` or `+2 Defense`) tracked cleanly against active durability `>= 20`.
+- When GEAR-3 is enabled, a set piece counts toward a 2-piece or 4-piece bonus only if it is attuned or needs no attunement. An unattuned piece does not count, the same as a piece below durability 20, and works at base power only (GEAR-3).
 
 ## Acceptance Criteria
 
@@ -39,6 +43,8 @@ validation: pending (Todo spec sheet; implementation not started)
 
 - Purifying Corruption strips the extra Corrupted bonus stat alongside the negative vulnerability/AC drawback (no free Corrupted stats without drawbacks).
 - Unrecognized or unverified `model_var` / `resref` pairs are rejected by `coopsandbox forge_item`.
+- A reforge never removes GEAR-2 ion side effects and never changes a CRAFT-8 grade.
+- An unattuned set piece never counts toward a set bonus.
 
 ## Validation
 
