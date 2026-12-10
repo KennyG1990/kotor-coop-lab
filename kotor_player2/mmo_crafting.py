@@ -17,6 +17,8 @@ Architecture:
   keying), and 2-piece/4-piece planetary crafted set synergies.
 - `GEAR-2`: Cybernetic Augmentations on the Implant Slot (`implant` Mk I..III chassis bases, SW5e augmentation
   module caps & ordered ion side effects, Treat Injury workbench installation check & 10m retry cooldown).
+- `GEAR-1`: Tech Gadget Framework for Non-Force Classes (`gadget` forearm-band chassis verified in K1+K2
+  `chitin.key`, SW5e tech point pools & overcharge ladder, 5 Phase 1 gadgets with `GADGET_` labels & primers).
 """
 from __future__ import annotations
 
@@ -96,8 +98,8 @@ CRAFT_SPECIALIZATIONS: dict[str, dict] = {
     'armstech': {
         'name': 'Armstech',
         'short': 'Armstech',
-        'desc': 'Blasters, Pistols, Vibroblades & BoP Ordnance Catalysts',
-        'frames': ('blaster', 'pistol', 'vibroblade'),
+        'desc': 'Blasters, Pistols, Vibroblades, Wrist Gadgets & BoP Ordnance Catalysts',
+        'frames': ('blaster', 'pistol', 'vibroblade', 'gadget'),
         'parts': ('rifled_barrel', 'targeting_scope', 'gas_power_pack'),
         'tier2_consumables': False,
     },
@@ -474,6 +476,104 @@ CHASSIS_FRAMES: dict[str, dict] = {
         'base_cost': 300,
         'model_var': -1,
     },
+    'gadget': {
+        'name': 'Tech Wrist Gadget',
+        'k1_resref': 'g_i_frarmbnds10',
+        'k2_resref': 'a_band_c01',
+        'parts': ('rifled_barrel', 'targeting_scope', 'gas_power_pack'),
+        'base_cost': 260,
+        'model_var': -1,
+    },
+}
+
+# Verified non-activating forearm-band gadget registry & overcharge constants (`GEAR-1`)
+GADGET_ROW_BASE = 320
+GADGET_ROW_MAX = 329
+GADGET_CATALOG: dict[str, dict] = {
+    'jump_jet': {
+        'name': 'Jump Jet',
+        'label': 'GADGET_JUMP_JET',
+        'row': 320,
+        'base_level': 1,
+        'action_slot': 2,
+        'hostile': False,
+        'concentration': False,
+        'cooldown_sec': 8,
+        'phase': 1,
+        'tech_primer': '',
+    },
+    'wire_tow': {
+        'name': 'Wire Tow',
+        'label': 'GADGET_WIRE_TOW',
+        'row': 321,
+        'base_level': 2,
+        'action_slot': 0,
+        'hostile': True,
+        'concentration': True,
+        'cooldown_sec': 10,
+        'phase': 1,
+        'tech_primer': 'stagger',
+    },
+    'overload': {
+        'name': 'Overload',
+        'label': 'GADGET_OVERLOAD',
+        'row': 322,
+        'base_level': 1,
+        'action_slot': 0,
+        'hostile': True,
+        'concentration': False,
+        'cooldown_sec': 8,
+        'phase': 1,
+        'tech_primer': 'stagger',
+    },
+    'kolto_dispenser': {
+        'name': 'Kolto Dispenser',
+        'label': 'GADGET_KOLTO_DISPENSER',
+        'row': 323,
+        'base_level': 2,
+        'action_slot': 1,
+        'hostile': False,
+        'concentration': True,
+        'cooldown_sec': 12,
+        'phase': 1,
+        'tech_primer': '',
+    },
+    'target_lock': {
+        'name': 'Target Lock',
+        'label': 'GADGET_TARGET_LOCK',
+        'row': 324,
+        'base_level': 1,
+        'action_slot': 0,
+        'hostile': True,
+        'concentration': True,
+        'cooldown_sec': 6,
+        'phase': 1,
+        'tech_primer': '',
+    },
+    'carbonite': {
+        'name': 'Carbonite Projector',
+        'label': 'GADGET_CARBONITE',
+        'row': 325,
+        'base_level': 6,
+        'action_slot': 0,
+        'hostile': True,
+        'concentration': True,
+        'cooldown_sec': 12,
+        'phase': 2,
+        'tech_primer': 'freeze',
+    },
+    'squad_shield': {
+        'name': 'Squad Shield Emitter',
+        'label': 'GADGET_SQUAD_SHIELD',
+        'row': 326,
+        'base_level': 7,
+        'action_slot': 2,
+        'hostile': False,
+        'concentration': True,
+        'cooldown_sec': 12,
+        'phase': 2,
+        'tech_primer': '',
+    },
 }
 
 # Verified retail implant bases per Implant Level 1-3 (`GEAR-2`)
@@ -606,6 +706,11 @@ COSMETIC_VARIANTS: dict[str, dict[str, dict]] = {
         'mk2': {'label': 'Implant Lv 2 Base', 'k1_resref': 'g_i_implant201', 'k2_resref': 'e_imp2_01', 'model_var': -1},
         'mk3': {'label': 'Implant Lv 3 Base', 'k1_resref': 'g_i_implant301', 'k2_resref': 'e_imp3_01', 'model_var': -1},
     },
+    'gadget': {
+        'republic_gauntlet': {'label': 'Republic Vambrace', 'k1_resref': 'g_i_frarmbnds10', 'k2_resref': 'a_band_c01', 'model_var': 1},
+        'czerka_emitter': {'label': 'Czerka Wrist Unit', 'k1_resref': 'g_i_frarmbnds10', 'k2_resref': 'a_band_c01', 'model_var': 2},
+        'mandalorian_vambrace': {'label': 'Mandalorian Gauntlet', 'k1_resref': 'g_i_frarmbnds10', 'k2_resref': 'a_band_c01', 'model_var': 3},
+    },
 }
 
 REFORGE_BASE_COST = 250
@@ -705,7 +810,7 @@ AUGMENT_ESSENCES: dict[str, dict] = {
     },
     'precision_optics': {
         'name': 'Precision Repair Essence',
-        'families': ('armor', 'robe', 'blaster', 'pistol', 'lightsaber', 'shortsaber', 'vibroblade'),
+        'families': ('armor', 'robe', 'blaster', 'pistol', 'lightsaber', 'shortsaber', 'vibroblade', 'gadget'),
         'prop': {'kind': 'skill_bonus', 'subtype': 'repair', 'value': 4},
         'npc_value_cap': 75,
     },
@@ -769,7 +874,7 @@ IMPRINTABLE_FEATS: dict[str, dict] = {
 RAID_CATALYSTS: dict[str, dict] = {
     'star_forge_alloy': {'name': 'Star Forge Alloy', 'quality_bonus': 75, 'families': ('lightsaber', 'shortsaber', 'armor', 'implant')},
     'nihilus_void_essence': {'name': 'Nihilus Void Essence', 'quality_bonus': 85, 'families': ('lightsaber', 'shortsaber', 'robe')},
-    'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe', 'implant')},
+    'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe', 'implant', 'gadget')},
 }
 
 VARIANT_SCHEMATICS: dict[str, dict] = {
@@ -1486,6 +1591,134 @@ def build_implant_properties(
     return True, '', props, extra_flags
 
 
+def list_phase1_gadgets() -> list[dict]:
+    """Return Phase 1 `GEAR-1` wrist gadgets available for forging."""
+    return [{'gadget_id': gid, **dict(meta)} for gid, meta in GADGET_CATALOG.items() if int(meta.get('phase') or 1) == 1]
+
+
+def gadget_tech_point_pool(level: int, int_mod: int, *, is_tech_specialist: bool = False) -> int:
+    """SW5e-aligned Tech Point pool (`level + Int` Scout/Soldier/Scoundrel, `2*level + Int` Tech Specialist)."""
+    lvl = max(1, int(level or 1))
+    imod = int(int_mod or 0)
+    rate = (2 * lvl) if is_tech_specialist else lvl
+    return max(1, rate + imod)
+
+
+def gadget_save_dc(level: int, int_mod: int) -> int:
+    """COMBAT-2 gadget save DC conversion (`10 + level // 2 + Int modifier`)."""
+    return 10 + (max(1, int(level or 1)) // 2) + int(int_mod or 0)
+
+
+def gadget_tier_from_quality(quality: int, tier: str, catalyst_id: str | None = None) -> int:
+    """Map synthesis quality tier + catalyst onto gadget overcharge tier `1..6`."""
+    t = str(tier or '').strip()
+    q = int(quality or 0)
+    has_cat = bool(str(catalyst_id or '').strip())
+    if has_cat and q >= 830:
+        return 6
+    if q >= 910:
+        return 5
+    if t == 'Masterwork' or q >= 850:
+        return 4
+    if t == 'Superior' or q >= 720:
+        return 3
+    if t == 'Fine' or q >= 550:
+        return 2
+    return 1
+
+
+def gadget_power_level(base_level: int, quality: int, tier: str, catalyst_id: str | None = None) -> int:
+    """Overcharge mapping: `min(9, base_level + quality_tier - 1)`."""
+    gtier = gadget_tier_from_quality(quality, tier, catalyst_id=catalyst_id)
+    return min(9, max(1, int(base_level or 1) + gtier - 1))
+
+
+def gadget_point_cost(power_level: int) -> int:
+    """SW5e tech power point cost: `power_level + 1`."""
+    return max(1, int(power_level or 1)) + 1
+
+
+def gadget_scale_summary(gadget_id: str, *, power_level: int, int_mod: int = 2) -> dict:
+    """Return converted COMBAT-2 mechanical scaling parameters for a Phase 1 wrist gadget."""
+    gkey = str(gadget_id or '').strip().lower()
+    meta = GADGET_CATALOG.get(gkey)
+    if meta is None:
+        return {}
+    plvl = max(1, min(9, int(power_level or meta['base_level'])))
+    imod = max(0, int(int_mod or 0))
+    base_lvl = int(meta['base_level'])
+    extra = max(0, plvl - base_lvl)
+    cost = gadget_point_cost(plvl)
+    out = {
+        'gadget_id': gkey,
+        'label': meta['label'],
+        'row': int(meta['row']),
+        'power_level': plvl,
+        'point_cost': cost,
+        'action_slot': int(meta['action_slot']),
+        'concentration': bool(meta['concentration']),
+        'cooldown_sec': int(meta['cooldown_sec']),
+        'tech_primer': str(meta['tech_primer']),
+    }
+    if gkey == 'jump_jet':
+        out['dash_m'] = round(1.5 * max(1, imod) + 1.5 * extra, 2)
+    elif gkey == 'wire_tow':
+        out['damage_dice'] = f'{2 + extra}d10'
+        out['damage_type'] = 'kinetic'
+        out['pull_max_m'] = 7.5
+    elif gkey == 'overload':
+        out['damage_dice'] = f'{2 + extra}d6'
+        out['damage_type'] = 'ion'
+        out['radius_m'] = 4.5
+        out['push_m'] = 3.0
+        out['save_type'] = 'reflex'
+    elif gkey == 'kolto_dispenser':
+        out['zone_radius_m'] = 1.5
+        out['duration_sec'] = 30
+        out['heal_dice'] = f'{1 + extra}d6'
+        out['max_heals'] = max(2, 1 + imod)
+        out['non_droid_only'] = True
+    elif gkey == 'target_lock':
+        out['bonus_damage_dice'] = '1d6'
+        out['duration_sec'] = 1800
+    return out
+
+
+def validate_activate_gadget_prop(prop: dict, *, allow_phase2: bool = False) -> tuple[bool, str]:
+    """Validate an `activate_gadget` property row stays strictly inside `GADGET_CATALOG` bounds."""
+    if not isinstance(prop, dict) or str(prop.get('kind') or '').strip().lower() != 'activate_gadget':
+        return False, 'property kind is not activate_gadget'
+    raw_row = prop.get('value')
+    try:
+        row = int(raw_row)
+    except (TypeError, ValueError):
+        return False, f"invalid activate_gadget row '{raw_row}'"
+    if row < GADGET_ROW_BASE or row > GADGET_ROW_MAX:
+        return False, f"activate_gadget row {row} is outside gadget registry range ({GADGET_ROW_BASE}..{GADGET_ROW_MAX})"
+    match = next((g for g in GADGET_CATALOG.values() if int(g['row']) == row), None)
+    if match is None:
+        return False, f"unregistered activate_gadget row {row}"
+    if int(match.get('phase') or 1) != 1 and not allow_phase2:
+        return False, f"gadget row {row} ({match['name']}) is Phase 2 and inactive"
+    return True, ''
+
+
+def validate_gadget_props(props: list[dict], *, allow_phase2: bool = False) -> tuple[bool, str]:
+    """Enforce single `activate_gadget` property and max-6 property limit."""
+    if len(props or ()) > 6:
+        return False, 'gadget properties exceed 6-property engine cap'
+    act_count = 0
+    for p in (props or ()):
+        if isinstance(p, dict) and str(p.get('kind') or '').strip().lower() == 'activate_gadget':
+            act_count += 1
+            if act_count > 1:
+                return False, 'second activate_gadget property refused on single wrist gadget'
+            ok_r, err_r = validate_activate_gadget_prop(p, allow_phase2=allow_phase2)
+            if not ok_r:
+                return False, err_r
+    return True, ''
+
+
 def derive_forged_properties(
     *,
     frame_key: str,
@@ -1502,6 +1735,7 @@ def derive_forged_properties(
     augment_modules: list | None = None,
     wearer_level: int = 12,
     k2_available: bool = True,
+    gadget_id: str | None = None,
 ) -> tuple[list[dict], int, str]:
     """Translate synthesis Quality, Stability, 3 Sub-Components, Essence, Catalyst & Feat into bounded reone properties."""
     frame = CHASSIS_FRAMES[frame_key]
@@ -1625,6 +1859,24 @@ def derive_forged_properties(
                 props.append({'kind': 'regen_fp', 'value': 2 if quality >= 900 else 1})
         if quality >= 720 and avg_axes['stability'] >= 650:
             props.append({'kind': 'save_bonus', 'subtype': 'all', 'value': 2 if quality >= 860 else 1})
+    elif frame_key == 'gadget':
+        gkey = str(gadget_id or 'overload').strip().lower()
+        gmeta = GADGET_CATALOG.get(gkey)
+        if gmeta is None or int(gmeta.get('phase') or 1) != 1:
+            return [], 0, 'Invalid'
+        gp_lvl = gadget_power_level(int(gmeta['base_level']), quality, tier, catalyst_id=catalyst_id)
+        props.append({
+            'kind': 'activate_gadget',
+            'subtype': gkey,
+            'value': int(gmeta['row']),
+            'power_level': gp_lvl,
+            'cost': gadget_point_cost(gp_lvl),
+        })
+        props.append({'kind': 'save_bonus', 'subtype': 'reflex', 'value': 2 if quality >= 850 else 1})
+        if quality >= 650:
+            props.append({'kind': 'skill_bonus', 'subtype': 'computer_use', 'value': 3 if quality >= 850 else 2})
+        if quality >= 760 and not corrupted:
+            props.append({'kind': 'ac_bonus', 'value': 2 if quality >= 900 else 1})
     else:  # blaster / pistol
         props.append({'kind': 'attack_bonus', 'value': atk_bonus})
         props.append({'kind': 'damage_bonus', 'subtype': 'ion' if avg_axes['conductivity'] >= 750 else 'energy', 'value': dmg_val})
@@ -1652,8 +1904,9 @@ def derive_forged_properties(
     if corrupted:
         # Leave room for 2 mandatory real drawbacks so every build pays true survivability cost
         props = props[:3]
-        if frame_key in ('armor', 'robe'):
-            props.append({'kind': 'ability_bonus', 'subtype': 'str' if frame_key == 'armor' else 'wis', 'value': 3})
+        if frame_key in ('armor', 'robe', 'gadget'):
+            sub_ab = 'int' if frame_key == 'gadget' else ('str' if frame_key == 'armor' else 'wis')
+            props.append({'kind': 'ability_bonus', 'subtype': sub_ab, 'value': 3})
             props.append({'kind': 'damage_vulnerability', 'subtype': 'energy', 'value': 50})
             props.append({'kind': 'decreased_save', 'subtype': 'all', 'value': 2})
         else:
@@ -2625,11 +2878,19 @@ class CraftingManager:
         augment_modules: list | None = None,
         wearer_level: int = 12,
         k2_available: bool = True,
+        gadget_id: str | None = None,
     ) -> tuple[bool, str, dict | None]:
         fkey = str(frame_key or '').strip().lower()
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown frame '{frame_key}'.", None
+        gkey = ''
+        if fkey == 'gadget':
+            gkey = str(gadget_id or 'overload').strip().lower()
+            gmeta = GADGET_CATALOG.get(gkey)
+            if gmeta is None or int(gmeta.get('phase') or 1) != 1:
+                opts = ', '.join(g['gadget_id'] for g in list_phase1_gadgets())
+                return False, f"{pname}: invalid or inactive gadget '{gadget_id}' (Phase 1 options: {opts}).", None
         imp_lvl = int(implant_level or 1)
         imp_mods: list = []
         if fkey == 'implant':
@@ -2735,6 +2996,7 @@ class CraftingManager:
                 'augment_modules': imp_mods if fkey == 'implant' else [],
                 'wearer_level': int(wearer_level or 12),
                 'k2_available': bool(k2_available),
+                'gadget_id': gkey if fkey == 'gadget' else '',
                 'custom_name': str(custom_name or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -2896,6 +3158,7 @@ class CraftingManager:
                 essence_id=None,
                 feat_key=None,
                 gear_attunement_enabled=attune_on,
+                gadget_id=sess.get('gadget_id') or None,
             )
             pre_step4 = base_only_props[:-3] if (tier_pre == 'Corrupted' and len(base_only_props) >= 3) else base_only_props
             ok_ess_fit, ess_fit_err, _ = check_essence_fit_cap(
@@ -2916,6 +3179,9 @@ class CraftingManager:
         if fkey == 'implant' and not imp_mods:
             imp_mods = [{'id': 'skill_chip', 'skill': 'treat_injury'}]
 
+        g_id = str(sess.get('gadget_id') or '').strip().lower() if fkey == 'gadget' else ''
+        if fkey == 'gadget' and not g_id:
+            g_id = 'overload'
         props, flags, tier = derive_forged_properties(
             frame_key=fkey,
             quality=quality,
@@ -2930,6 +3196,7 @@ class CraftingManager:
             augment_modules=imp_mods or None,
             wearer_level=w_lvl,
             k2_available=k2_avail,
+            gadget_id=g_id or None,
         )
         wo_id = str(sess.get('work_order_id') or '').strip()
         gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
@@ -3015,9 +3282,12 @@ class CraftingManager:
             craft_id = self._alloc_craft_id_unlocked()
             custom_name = str(sess.get('custom_name') or '').strip()
             if not custom_name:
-                custom_name = format_graded_saber_name(
-                    fkey, tier, quality, catalyst_id=cat, essence_id=ess,
-                )
+                if fkey == 'gadget' and g_id in GADGET_CATALOG:
+                    custom_name = f"{tier} {GADGET_CATALOG[g_id]['name']} Wrist Gadget"[:56]
+                else:
+                    custom_name = format_graded_saber_name(
+                        fkey, tier, quality, catalyst_id=cat, essence_id=ess,
+                    )
             maker_mark = (
                 f'Forged by {pname} for {recipient} - Q{quality}'[:64]
                 if wo_id
@@ -3071,6 +3341,8 @@ class CraftingManager:
                 if ess:
                     rec['essences'][ess] = int(rec['essences'].get(ess) or 0) - 1
 
+            gmeta_led = GADGET_CATALOG.get(g_id) if (fkey == 'gadget' and g_id) else None
+            gp_lvl_led = gadget_power_level(int(gmeta_led['base_level']), quality, tier, catalyst_id=cat) if gmeta_led else 0
             ledger_entry = {
                 'craft_id': craft_id,
                 'owner': recipient,
@@ -3101,6 +3373,12 @@ class CraftingManager:
                 'installed': False,
                 'installed_by': '',
                 'install_retry_until': 0.0,
+                'gadget_id': g_id,
+                'gadget_row': int(gmeta_led['row']) if gmeta_led else 0,
+                'gadget_power_level': gp_lvl_led,
+                'gadget_point_cost': gadget_point_cost(gp_lvl_led) if gmeta_led else 0,
+                'gadget_concentration': bool(gmeta_led['concentration']) if gmeta_led else False,
+                'gadget_primer': str(gmeta_led['tech_primer']) if gmeta_led else '',
                 'requires_attunement': bool(flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT),
                 'attune_cost': gear_attune_cost(tier=tier, quality=quality, catalyst_id=cat),
                 'attuned': False,
@@ -3200,11 +3478,18 @@ class CraftingManager:
         augment_modules: list | None = None,
         wearer_level: int = 12,
         k2_available: bool = True,
+        gadget_id: str | None = None,
     ) -> tuple[bool, str, dict | None]:
         fkey = str(frame_key or '').strip().lower()
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown chassis frame '{frame_key}'.", None
+        gkey = ''
+        if fkey == 'gadget':
+            gkey = str(gadget_id or 'overload').strip().lower()
+            gmeta = GADGET_CATALOG.get(gkey)
+            if gmeta is None or int(gmeta.get('phase') or 1) != 1:
+                return False, f"{pname}: invalid or inactive gadget '{gadget_id}'.", None
         imp_lvl = int(implant_level or 1)
         imp_mods: list = []
         if fkey == 'implant':
@@ -3294,6 +3579,7 @@ class CraftingManager:
                 'augment_modules': imp_mods if fkey == 'implant' else [],
                 'wearer_level': int(wearer_level or 12),
                 'k2_available': bool(k2_available),
+                'gadget_id': gkey if fkey == 'gadget' else '',
                 'custom_name': str(custom_name or '').strip()[:56],
                 'fee': fee_amt,
                 'status': 'open',
@@ -3481,6 +3767,7 @@ class CraftingManager:
                 'augment_modules': list(order.get('augment_modules') or ()) if fkey == 'implant' else [],
                 'wearer_level': int(order.get('wearer_level') or 12),
                 'k2_available': bool(order.get('k2_available', True)),
+                'gadget_id': str(order.get('gadget_id') or ''),
                 'custom_name': str(order.get('custom_name') or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -4781,6 +5068,7 @@ class CraftingManager:
                         implant_modules=int(led.get('implant_modules') or 0),
                         implant_level=int(led.get('implant_level') or 1),
                         augment_modules=led.get('augment_modules') or None,
+                        gadget_id=led.get('gadget_id') or None,
                     )
                     new_flags = (old_flags | clean_flags) & ~CRAFT_FLAG_CORRUPTED
                 else:
@@ -5645,9 +5933,61 @@ def open_implant_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict,
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+def open_gadget_select_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Workbench ModMenu selector for Phase 1 Tech Wrist Gadgets (`GEAR-1`, DIEGETIC-1)."""
+    mgr = _craft_mgr(daemon)
+    gadgets = list_phase1_gadgets()
+    chunk_size = 3
+    total_pages = max(1, (len(gadgets) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = gadgets[pg * chunk_size:(pg + 1) * chunk_size]
+
+    def _begin_gadget(gid: str):
+        ok, msg, _ = mgr.start_synthesis_session(
+            pname,
+            'gadget',
+            gadget_id=gid,
+            skills=_player_crafting_skills(daemon, pname),
+        )
+        if not ok:
+            daemon._say(msg)
+            open_gadget_select_menu(daemon, cid, pname, guest_entry, page=pg)
+            return
+        open_synthesis_screen(daemon, cid, pname, guest_entry)
+
+    rows: list[str] = []
+    actions = []
+    lines = [
+        f'{pname}: Select Tech Wrist Gadget ({pg + 1}/{total_pages}):',
+        'Overcharges scale power = base + tier - 1 (max 9).',
+    ]
+    for idx, g in enumerate(chunk, 1):
+        gid = str(g['gadget_id'])
+        cost = gadget_point_cost(int(g['base_level']))
+        rows.append(settings_page._clip_utf8(f"{idx}. {g['name']} (Lv{g['base_level']}, {cost} TP)", 64))
+        actions.append(lambda k=gid: _begin_gadget(k))
+        lines.append(f"{idx}. {g['name']} [Row {g['row']}]")
+
+    if total_pages > 1:
+        nxt = (pg + 1) % total_pages
+        rows.append(f'{len(rows) + 1}. More Gadgets ({nxt + 1}/{total_pages}) >'[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_gadget_select_menu(daemon, c, p, g, page=np))
+    rows.append(f'{len(rows) + 1}. < Back to Forge Menu'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_forge_submenu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Gadgets',
+        'title': settings_page._clip_utf8('FORGE TECH WRIST GADGET', 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_frame_picker_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
-    """Workbench ModMenu chassis selector covering all 8 CHASSIS_FRAMES with cosmetic/implant submenus (`CRAFT-6`/`GEAR-2`)."""
-    all_frames = ('armor', 'robe', 'blaster', 'pistol', 'vibroblade', 'shortsaber', 'lightsaber', 'implant')
+    """Workbench ModMenu chassis selector covering all 9 CHASSIS_FRAMES with cosmetic/implant/gadget submenus."""
+    all_frames = ('armor', 'robe', 'blaster', 'pistol', 'vibroblade', 'shortsaber', 'lightsaber', 'implant', 'gadget')
     chunk_size = 3
     total_pages = max(1, (len(all_frames) + chunk_size - 1) // chunk_size)
     pg = int(page) % total_pages
@@ -5661,6 +6001,8 @@ def open_frame_picker_menu(daemon, cid: int, pname: str, guest_entry: dict, page
         rows.append(settings_page._clip_utf8(f'{idx}. Forge {fname}', 64))
         if fkey == 'implant':
             actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_implant_workbench_menu(daemon, c, p, g, page=0))
+        elif fkey == 'gadget':
+            actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_gadget_select_menu(daemon, c, p, g, page=0))
         else:
             actions.append(lambda fk=fkey: open_cosmetic_select_menu(daemon, cid, pname, guest_entry, fk, page=0))
         lines.append(f'{idx}. {fname}')

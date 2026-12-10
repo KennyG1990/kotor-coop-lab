@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "GEAR-1"
+  ],
+  "phase": "Phase 1 (pure-Python wrist gadget chassis verified in K1+K2 chitin.key g_i_frarmbnds10/a_band_c01, GADGET_CATALOG 5 Phase 1 gadgets with GADGET_ labels & primers, tech point pools & Save DC formulas, overcharge ladder 1..9, activate_gadget validation guards, CRAFT-6 purify preservation & ModMenuScreen)",
+  "deferred": "Phase 2 C++ gadget registry in tacticalabilities.cpp, activate_gadget in coopfree.cpp/item.cpp, tech_points ChargePool + Target Lock check in creature.cpp, mmo_director.py TECH_PRIMER_SPELLS wiring, and live hidden-game 2-client probes await COMBAT-2 / COND-1 / #155.",
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "findings": [],
+      "metrics": {
+        "std_vs_t3_dps": 0.933,
+        "fine_vs_t5_dps": 0.866,
+        "sup_vs_t5_dps": 1.0,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "corrupted_ehp_ratio": 0.683,
+        "tank_boss_hit_pct": 0.701,
+        "tank_mitigation_vs_t5": 0.346,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_gear1_tech_gadgets.py",
+        "tests/test_gear2_cybernetic_implants.py",
+        "tests/test_craft6_cosmetics_reforge_sets.py",
+        "tests/test_craft8_crystal_grades.py",
+        "tests/test_gear_attunement.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 59,
+      "total_failed": 0,
+      "duration_seconds": 33.74
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "Verified non-activating forearm-band resrefs g_i_frarmbnds10 (K1) and a_band_c01 (K2) exist in retail chitin.key as BaseItem=46 with zero ActivateItem property",
+        "Tech point pool returns level+Int for Scout/Soldier/Scoundrel (Lv10 Int+2 -> 12 TP) and 2*level+Int for Tech Specialist (22 TP); gadget Save DC = 10 + level//2 + Int mod",
+        "Overcharge quality ladder 1..6 scales gadget power_level = min(9, base_level + tier - 1) and point cost = power_level + 1",
+        "All 5 Phase 1 gadget labels start with GADGET_, preserve exact action slots (Kolto Dispenser=1, Jump Jet=2, hostile=0) and tech primers (overload='stagger', wire_tow='stagger')",
+        "validate_activate_gadget_prop rejects Force Pull 305, vanilla Fear 16, and Phase 2 Carbonite 325; validate_gadget_props refuses duplicate activate_gadget properties",
+        "CRAFT-6 purify preserves activate_gadget row on Corrupted Kolto Dispenser wrist gadget; ModMenuScreen specs validate cleanly"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

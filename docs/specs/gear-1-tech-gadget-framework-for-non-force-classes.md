@@ -3,11 +3,11 @@ id: GEAR-1
 title: Tech Gadget Framework for Non-Force Classes (Forged Wrist Gadgets, Tech Point Pool, First Five Gadgets)
 repo: kotor-unscripted
 milestone: v0.9.0-physics-combat
-status: Todo
+status: In Progress
 labels: enhancement, combat, crafting, d20, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{src/libs/game/d20/tacticalabilities.cpp,src/libs/game/action/castspellatobject.cpp,src/libs/game/object/item.cpp,src/libs/game/d20/itemattributes.cpp,src/libs/game/gui/actionbar.cpp,src/libs/game/object/module.cpp,src/libs/game/object/creature.cpp,src/libs/game/coopfree.cpp}; kotor-coop/kotor_player2/{mmo_crafting.py,mmo_director.py}; SW5e (sw5e.com), Player's Handbook, Tech Powers and Force- and Tech-casting, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python gadget chassis verified in K1+K2 chitin.key g_i_frarmbnds10/a_band_c01, GADGET_CATALOG 5 Phase 1 gadgets with GADGET_ labels/primers, tech point pool, overcharge ladder 1..9, activate_gadget validation, CRAFT-6 purify preservation & ModMenuScreen) VERIFIED (validation/2026-12-10-gear1-phase1-gadgets-verification.json); Phase 2 C++ (tacticalabilities.cpp/coopfree.cpp/item.cpp/creature.cpp & mmo_director.py TECH_PRIMER_SPELLS) awaits COMBAT-2/COND-1/#155
 ---
 
 # [GEAR-1] Tech Gadget Framework for Non-Force Classes
@@ -84,8 +84,7 @@ Dropped as already covered:
 
 ## Validation
 
-- Pending:
-  - C++ tests: the gadget registry block, `activate_gadget`, pool cost and refill.
-  - `tests/test_mmo_crafting.py`: the gadget chassis.
-  - A live 2-client probe in a hidden game, using each Phase 1 gadget.
-  - The friend-seat checks.
+- Phase 1 VERIFIED (`validation/2026-12-10-gear1-phase1-gadgets-verification.json`): `tools/crafting_balance_audit.py` (`FINDINGS: []`), `tests/test_gear1_tech_gadgets.py` (`chitin.key` verified non-activating forearm-band resrefs `g_i_frarmbnds10` / `a_band_c01` BaseItem=46, tech point pool & Save DC formulas, overcharge tier ladder `1..9`, single `activate_gadget` guard, refusal of non-gadget/Phase-2 rows & duplicate activations, `CRAFT-6` Corruption purify preservation, and `ModMenuScreen` bounds), plus full crafting/economy/spec regression suites.
+- Phase 2 (Pending C++ `COMBAT-2` / `COND-1` / `#155` lane):
+  - C++ tests: the gadget registry block, `activate_gadget` in `coopfree.cpp` & `item.cpp`, `tech_points` `ChargePool` cost and refill in `creature.cpp`, and `mmo_director.py` `TECH_PRIMER_SPELLS` wiring.
+  - A live 2-client probe in a hidden game, using each Phase 1 gadget, plus the friend-seat checks.
