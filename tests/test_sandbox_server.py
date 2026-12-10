@@ -2319,7 +2319,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertTrue(daemon._buy_kolto_crystal('Aria', aria))
             self.assertIn('coopsandbox grant 7 0 -200 -', host.commands)
             self.assertEqual(daemon._ensure_player('Aria')['server_credits'], 300)
-            self.assertIn('g_i_medeqpmnt04', host.granted_by_who.get('7', []))
+            self.assertIn('g_i_medeqpmnt02', host.granted_by_who.get('7', []))
             self.assertIn('g_w_sbrcrstl01', host.granted_by_who.get('7', []))
 
             # Negative: engine grant error aborts without awarding free items

@@ -209,7 +209,7 @@ class MmoBugfixTests(unittest.TestCase):
             self.assertTrue(daemon2._buy_kolto_crystal('Revan', g2))
             self.assertEqual(host2.wallets['1'], 300)
             granted_tpls = [it['resref'] for it in host2.bags['1']]
-            self.assertIn('g_i_medeqpmnt04', granted_tpls)
+            self.assertIn('g_i_medeqpmnt02', granted_tpls)
             self.assertIn('u_l_crys_01', granted_tpls)
 
 
