@@ -237,6 +237,7 @@ private:
         int firstDie {0};
         int secondDie {0};
         int edge {0}; // sw5e::Edge as int: 0 none, 1 advantage, 2 disadvantage
+        bool fromReaction {false}; // COMBAT-2: made as a reaction; no reaction or on-hit proc fires on it
         DamagePacket damage;
         DamagePacket redirectedDamage;
     };

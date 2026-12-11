@@ -872,6 +872,7 @@ void AttackBuffer::applyEffects(
     if (!attack.damage.empty()) {
         auto effect = game.newEffect<DamageEffect>(
             std::move(attack.damage));
+        effect->setFromReaction(attack.fromReaction);
         auto liveAttacker = game.getObjectById(attacker.id());
         if (liveAttacker.get() == &attacker) {
             effect->setSaveFacingCreator(liveAttacker);
@@ -881,6 +882,7 @@ void AttackBuffer::applyEffects(
     if (attack.redirected && !attacker.isDead()) {
         if (!attack.redirectedDamage.empty()) {
             auto effect = game.newEffect<DamageEffect>(std::move(attack.redirectedDamage));
+            effect->setFromReaction(true); // COMBAT-2: a redirected bolt is a reaction
             auto liveTarget = game.getObjectById(target.id());
             if (liveTarget.get() == &target) {
                 effect->setSaveFacingCreator(liveTarget);
@@ -984,7 +986,7 @@ void AttackBuffer::signalAttack(
     applyEffects(attack, attacker, target, game);
     // Weapon on-hit properties (design note c11_data, "Item properties").
     auto *targetCreature = dyn_cast<Creature>(&target);
-    if (isAttackSuccessful(attack.result) && targetCreature && !targetCreature->isDead()) {
+    if (isAttackSuccessful(attack.result) && targetCreature && !targetCreature->isDead() && !attack.fromReaction) {
         auto weapon = attacker.getEquippedItem(
             attack.source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
         if (weapon) {

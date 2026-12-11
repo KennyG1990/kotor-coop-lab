@@ -3675,6 +3675,103 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "";
     }
 
+    // COMBAT-2: a creature's reaction, its pools and its rests. Each does nothing unless called.
+    if (op == "reaction" || op == "charge_pool" || op == "rest") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox reaction <obj_id> [use [chain]] | charge_pool <obj_id> "
+                   "[set <pool> <max> <short|long> [refill] | spend <pool> [n] | clear <pool>] | rest <obj_id>";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox " + op + ": invalid object id";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        auto restState = [&]() {
+            boost::json::array pools;
+            for (const auto &pool : creature->chargePools()) {
+                boost::json::object entry;
+                entry["id"] = pool.id;
+                entry["max"] = pool.max;
+                entry["current"] = pool.current;
+                entry["refill"] = sw5e::restKindName(pool.refill);
+                entry["amount"] = pool.refillAmount;
+                pools.push_back(std::move(entry));
+            }
+            out["pools"] = std::move(pools);
+            out["short_rest_seconds"] = creature->shortRestProgress();
+            out["short_rests"] = creature->restCount(sw5e::RestKind::Short);
+            out["long_rests"] = creature->restCount(sw5e::RestKind::Long);
+            out["in_combat"] = creature->isInCombat();
+        };
+        out["id"] = creature->id();
+        if (op == "reaction") {
+            if (args.size() >= 3 && args[2] != "use") {
+                return "coopsandbox reaction: expected use";
+            }
+            if (args.size() >= 3) {
+                bool chain = args.size() >= 4 && args[3] == "chain";
+                out["used"] = creature->tryConsumeReaction(nullptr, chain);
+            }
+            out["ok"] = true;
+            out["ready"] = creature->reactionReady();
+            out["cooldown"] = creature->reactionCooldown();
+            return "";
+        }
+        if (op == "rest") {
+            // The game's own rest (finishRest, the long-rest signal); refused as RestAction refuses it.
+            if (creature->isDead()) {
+                return "coopsandbox rest: the creature is dead";
+            }
+            if (creature->isInCombat() || creature->hostileWithin(sw5e::kRestHostileRangeMeters)) {
+                out["ok"] = true;
+                out["rested"] = false;
+                restState();
+                return "";
+            }
+            creature->finishRest();
+            out["ok"] = true;
+            out["rested"] = true;
+            restState();
+            return "";
+        }
+        if (args.size() >= 3) {
+            const std::string &verb = args[2];
+            if (verb == "set") {
+                int max = 0;
+                int amount = 0;
+                sw5e::RestKind refill;
+                if (args.size() < 6 || args[3].empty() || args[3].size() > 32 || !parseInt(args[4], max) || max < 1 || max > 99 ||
+                    !sw5e::parseRestKind(args[5], refill) ||
+                    (args.size() >= 7 && (!parseInt(args[6], amount) || amount < 0 || amount > 99))) {
+                    return "Usage: coopsandbox charge_pool <obj_id> set <pool> <max 1-99> <short|long> [refill 0-99]";
+                }
+                creature->setChargePool(args[3], max, refill, amount);
+            } else if (verb == "spend") {
+                int count = 1;
+                if (args.size() < 4 || (args.size() >= 5 && (!parseInt(args[4], count) || count < 1 || count > 99))) {
+                    return "Usage: coopsandbox charge_pool <obj_id> spend <pool> [n 1-99]";
+                }
+                if (!creature->chargePool(args[3])) {
+                    return "coopsandbox charge_pool: no pool '" + args[3] + "'";
+                }
+                out["spent"] = creature->spendCharge(args[3], count);
+            } else if (verb == "clear") {
+                if (args.size() < 4) {
+                    return "Usage: coopsandbox charge_pool <obj_id> clear <pool>";
+                }
+                out["cleared"] = creature->removeChargePool(args[3]);
+            } else {
+                return "coopsandbox charge_pool: expected set, spend or clear";
+            }
+        }
+        out["ok"] = true;
+        restState();
+        return "";
+    }
+
     // A layered raid boss (EVENT-2): while on, damage stops at 1 HP (retail
     // Min1HP), so the host can refill the next layer with sethp.
     if (op == "min_one_hp") {

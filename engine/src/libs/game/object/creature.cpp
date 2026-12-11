@@ -3627,6 +3627,7 @@ void Creature::finishRest() {
     if (_currentForce < _maxForcePoints) {
         _currentForce = _maxForcePoints;
     }
+    onRested(sw5e::RestKind::Long); // COMBAT-2: the long-rest signal
     runRestedScript();
 }
 
@@ -7785,6 +7786,94 @@ void Creature::grantEdge(sw5e::RollKind kind, sw5e::Edge edge, float seconds) {
     sw5e::addEdgeGrant(_edgeGrants, kind, edge, seconds);
 }
 
+bool Creature::reactionReady() const {
+    return _reactionCooldown <= 0.0f && !isDead() && !isDebilitated();
+}
+
+bool Creature::tryConsumeReaction(const Object *trigger, bool triggerFromReaction) {
+    if (triggerFromReaction || !reactionReady()) {
+        return false;
+    }
+    if (trigger) {
+        if (trigger->plotFlag()) {
+            return false;
+        }
+        if (const auto *creature = dynamic_cast<const Creature *>(trigger); creature && creature->isDead()) {
+            return false;
+        }
+    }
+    _reactionCooldown = sw5e::kReactionWindowSeconds;
+    return true;
+}
+
+void Creature::onRested(sw5e::RestKind kind) {
+    if (kind == sw5e::RestKind::Long) {
+        ++_longRests;
+    } else {
+        ++_shortRests;
+    }
+    _shortRestSeconds = 0.0f;
+    sw5e::refillChargePools(_chargePools, kind);
+}
+
+bool Creature::hostileWithin(float meters) const {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return false;
+    }
+    const float range2 = meters * meters;
+    for (const auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
+        auto other = std::static_pointer_cast<Creature>(object);
+        if (other.get() == this || other->isDead()) {
+            continue;
+        }
+        if (getSquareDistanceTo(*other) <= range2 && _services.game.reputes.getIsEnemy(*other, *this)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Creature::setChargePool(const std::string &id, int max, sw5e::RestKind refill, int refillAmount) {
+    for (auto &pool : _chargePools) {
+        if (pool.id == id) {
+            pool.max = max;
+            pool.current = std::min(pool.current, max);
+            pool.refill = refill;
+            pool.refillAmount = refillAmount;
+            return;
+        }
+    }
+    _chargePools.push_back(sw5e::ChargePool {id, max, max, refill, refillAmount});
+}
+
+bool Creature::spendCharge(const std::string &id, int count) {
+    for (auto &pool : _chargePools) {
+        if (pool.id == id) {
+            return sw5e::spendCharges(pool, count);
+        }
+    }
+    return false;
+}
+
+bool Creature::removeChargePool(const std::string &id) {
+    auto it = std::find_if(_chargePools.begin(), _chargePools.end(), [&](const sw5e::ChargePool &p) { return p.id == id; });
+    if (it == _chargePools.end()) {
+        return false;
+    }
+    _chargePools.erase(it);
+    return true;
+}
+
+const sw5e::ChargePool *Creature::chargePool(const std::string &id) const {
+    for (const auto &pool : _chargePools) {
+        if (pool.id == id) {
+            return &pool;
+        }
+    }
+    return nullptr;
+}
+
 void Creature::updateTacticalAbilityTimers(float dt) {
     float step = std::max(0.0f, dt);
     if (step <= 0.0f) {
@@ -7792,6 +7881,21 @@ void Creature::updateTacticalAbilityTimers(float dt) {
     }
     if (!_edgeGrants.empty()) {
         sw5e::tickEdgeGrants(_edgeGrants, step);
+    }
+    if (_reactionCooldown > 0.0f) {
+        _reactionCooldown = std::max(0.0f, _reactionCooldown - step);
+    }
+    // COMBAT-2 short rest: only creatures with a pool keep the count, and the
+    // hostile scan runs once a second.
+    if (!_chargePools.empty() && !isDead()) {
+        _shortRestScan -= step;
+        if (_shortRestScan <= 0.0f) {
+            _shortRestScan = 1.0f;
+            _shortRestQuiet = !hostileWithin(sw5e::kRestHostileRangeMeters);
+        }
+        if (sw5e::advanceShortRest(_shortRestSeconds, step, _shortRestQuiet && !isInCombat())) {
+            onRested(sw5e::RestKind::Short);
+        }
     }
     for (auto it = _abilityCooldowns.begin(); it != _abilityCooldowns.end();) {
         it->second -= step;

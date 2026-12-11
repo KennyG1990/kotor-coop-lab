@@ -201,3 +201,54 @@ TEST(Sw5eRules, power_cost_in_force_points) {
     EXPECT_EQ(powerForcePointCost(2), 15);
     EXPECT_EQ(powerForcePointCost(5), 30);
 }
+
+TEST(Sw5eRules, short_rest_needs_120_quiet_seconds_in_a_row) {
+    float seconds = 0.0f;
+    EXPECT_FALSE(advanceShortRest(seconds, 60.0f, true));
+    EXPECT_FLOAT_EQ(seconds, 60.0f);
+    // Combat or a hostile starts the count again.
+    EXPECT_FALSE(advanceShortRest(seconds, 1.0f, false));
+    EXPECT_FLOAT_EQ(seconds, 0.0f);
+    EXPECT_FALSE(advanceShortRest(seconds, 119.0f, true));
+    EXPECT_TRUE(advanceShortRest(seconds, 1.0f, true));
+    EXPECT_FLOAT_EQ(seconds, 0.0f);
+    EXPECT_FALSE(advanceShortRest(seconds, -5.0f, true));
+    EXPECT_FLOAT_EQ(seconds, 0.0f);
+}
+
+TEST(Sw5eRules, pools_refill_by_rest_kind_and_never_overspend) {
+    std::vector<ChargePool> pools {
+        ChargePool {"superiority", 4, 4, RestKind::Short, 0},
+        ChargePool {"luck", 3, 3, RestKind::Long, 0},
+        ChargePool {"channel", 6, 6, RestKind::Short, 2},
+    };
+    EXPECT_TRUE(spendCharges(pools[0], 4));
+    EXPECT_FALSE(spendCharges(pools[0], 1)); // empty: refused, nothing spent
+    EXPECT_EQ(pools[0].current, 0);
+    EXPECT_FALSE(spendCharges(pools[1], 4));
+    EXPECT_EQ(pools[1].current, 3);
+    EXPECT_FALSE(spendCharges(pools[1], 0));
+    EXPECT_TRUE(spendCharges(pools[1], 3));
+    EXPECT_TRUE(spendCharges(pools[2], 5));
+
+    // A short rest refills only short-rest pools, by their own amount.
+    refillChargePools(pools, RestKind::Short);
+    EXPECT_EQ(pools[0].current, 4);
+    EXPECT_EQ(pools[1].current, 0);
+    EXPECT_EQ(pools[2].current, 3);
+    // A long rest refills everything.
+    refillChargePools(pools, RestKind::Long);
+    EXPECT_EQ(pools[1].current, 3);
+    EXPECT_EQ(pools[2].current, 5);
+    refillChargePools(pools, RestKind::Long);
+    EXPECT_EQ(pools[2].current, 6); // never above max
+
+    RestKind kind;
+    EXPECT_TRUE(parseRestKind("short", kind));
+    EXPECT_EQ(kind, RestKind::Short);
+    EXPECT_TRUE(parseRestKind("long", kind));
+    EXPECT_EQ(kind, RestKind::Long);
+    EXPECT_FALSE(parseRestKind("nap", kind));
+    EXPECT_STREQ(restKindName(RestKind::Short), "short");
+    EXPECT_FLOAT_EQ(kReactionWindowSeconds, 3.0f);
+}

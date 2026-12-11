@@ -93,8 +93,13 @@ public:
 
     bool onApply(Object &object, const EffectInstance &instance) override;
 
+    // COMBAT-2: damage made as a reaction. No reaction or proc fires on it.
+    void setFromReaction(bool fromReaction) { _fromReaction = fromReaction; }
+    bool fromReaction() const { return _fromReaction; }
+
 private:
     DamagePacket _damage;
+    bool _fromReaction {false};
 };
 
 } // namespace game

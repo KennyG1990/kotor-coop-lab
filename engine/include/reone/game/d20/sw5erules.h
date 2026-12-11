@@ -149,6 +149,47 @@ int powerCostPoints(int powerLevel);
 int pointsToForcePoints(int points);
 int powerForcePointCost(int powerLevel);
 
+/**
+ * Reactions: one per creature per round (3 s, one KotOR turn). A reaction
+ * is refused while one was spent inside the window, when its trigger was
+ * itself a reaction (reactions never chain), and for dead or plot-flagged
+ * triggers.
+ */
+constexpr float kReactionWindowSeconds = kRoundSeconds;
+
+/**
+ * The rest signal. A long rest is the game's own rest (finishRest). KotOR
+ * has no short rest, so 120 s in a row out of combat with no hostile
+ * within 30 m (the rest action's refusal radius) counts as one. Combat or
+ * a hostile starts the count again. A long rest also counts as a short rest.
+ */
+enum class RestKind {
+    Short,
+    Long
+};
+
+constexpr float kShortRestSeconds = 120.0f;
+constexpr float kRestHostileRangeMeters = 30.0f;
+
+/** Advance the short-rest count by \p step; true, and back to 0, when it completes. */
+bool advanceShortRest(float &seconds, float step, bool quiet);
+
+/** A creature's pool of uses (superiority dice, luck points, Channel the Force...). */
+struct ChargePool {
+    std::string id;
+    int max {0};
+    int current {0};
+    RestKind refill {RestKind::Long};
+    int refillAmount {0}; // 0 refills to max
+};
+
+/** After a rest: a long rest refills every pool, a short rest only the short-rest pools. */
+void refillChargePools(std::vector<ChargePool> &pools, RestKind kind);
+/** Spend \p count uses. Refused, and nothing spent, when the pool holds fewer. */
+bool spendCharges(ChargePool &pool, int count);
+const char *restKindName(RestKind kind);
+bool parseRestKind(const std::string &text, RestKind &kind);
+
 } // namespace sw5e
 
 } // namespace game

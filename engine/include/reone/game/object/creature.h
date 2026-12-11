@@ -797,6 +797,25 @@ public:
     void clearEdgeGrants() { _edgeGrants.clear(); }
     const std::vector<sw5e::EdgeGrant> &edgeGrants() const { return _edgeGrants; }
 
+    // COMBAT-2: one reaction per 3 s round. Refused while spent, while
+    // debilitated (stunned), when dead, when the trigger was itself a
+    // reaction, and for a dead or plot-flagged trigger.
+    bool reactionReady() const;
+    bool tryConsumeReaction(const Object *trigger = nullptr, bool triggerFromReaction = false);
+    float reactionCooldown() const { return _reactionCooldown; }
+
+    // COMBAT-2: the rest signal and the pools it refills. The short-rest
+    // count only runs for a creature that has a pool.
+    void onRested(sw5e::RestKind kind);
+    float shortRestProgress() const { return _shortRestSeconds; }
+    int restCount(sw5e::RestKind kind) const { return kind == sw5e::RestKind::Short ? _shortRests : _longRests; }
+    bool hostileWithin(float meters) const;
+    void setChargePool(const std::string &id, int max, sw5e::RestKind refill, int refillAmount);
+    bool spendCharge(const std::string &id, int count = 1);
+    bool removeChargePool(const std::string &id);
+    const sw5e::ChargePool *chargePool(const std::string &id) const;
+    const std::vector<sw5e::ChargePool> &chargePools() const { return _chargePools; }
+
     // Wave 2 COMBAT-1 & FORCE-1 state
     float abilityCooldownRemaining(int spellId) const;
     void startAbilityCooldown(int spellId, float seconds);
@@ -1346,6 +1365,13 @@ private:
 
     std::unordered_map<int, float> _abilityCooldowns;
     std::vector<sw5e::EdgeGrant> _edgeGrants;
+    float _reactionCooldown {0.0f};
+    float _shortRestSeconds {0.0f};
+    float _shortRestScan {0.0f};
+    bool _shortRestQuiet {false};
+    int _shortRests {0};
+    int _longRests {0};
+    std::vector<sw5e::ChargePool> _chargePools;
     int _sunderPenalty {0};
     float _sunderTimer {0.0f};
     uint32_t _tauntTargetId {0};

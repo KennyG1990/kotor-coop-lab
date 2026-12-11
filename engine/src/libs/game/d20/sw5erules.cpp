@@ -151,6 +151,53 @@ int powerForcePointCost(int powerLevel) {
     return pointsToForcePoints(powerCostPoints(powerLevel));
 }
 
+bool advanceShortRest(float &seconds, float step, bool quiet) {
+    if (!quiet) {
+        seconds = 0.0f;
+        return false;
+    }
+    seconds += std::max(0.0f, step);
+    if (seconds >= kShortRestSeconds) {
+        seconds = 0.0f;
+        return true;
+    }
+    return false;
+}
+
+void refillChargePools(std::vector<ChargePool> &pools, RestKind kind) {
+    for (auto &pool : pools) {
+        if (kind == RestKind::Short && pool.refill != RestKind::Short) {
+            continue;
+        }
+        int amount = pool.refillAmount > 0 ? pool.refillAmount : pool.max;
+        pool.current = std::min(pool.max, pool.current + amount);
+    }
+}
+
+bool spendCharges(ChargePool &pool, int count) {
+    if (count <= 0 || pool.current < count) {
+        return false;
+    }
+    pool.current -= count;
+    return true;
+}
+
+const char *restKindName(RestKind kind) {
+    return kind == RestKind::Short ? "short" : "long";
+}
+
+bool parseRestKind(const std::string &text, RestKind &kind) {
+    if (text == "short") {
+        kind = RestKind::Short;
+        return true;
+    }
+    if (text == "long") {
+        kind = RestKind::Long;
+        return true;
+    }
+    return false;
+}
+
 } // namespace sw5e
 
 } // namespace game

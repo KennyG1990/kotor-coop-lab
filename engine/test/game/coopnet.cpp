@@ -42,6 +42,7 @@
 #include "reone/game/effect.h"
 #include "reone/game/effect/damageresistance.h"
 #include "reone/game/effect/immunity.h"
+#include "reone/game/effect/stunned.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/companionbrain.h"
@@ -8662,6 +8663,88 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_TRUE(out.contains("force_resistance"));
     EXPECT_NE("", _session->hostSandboxOp({"gear_profile", "Nobody"}, out));
     EXPECT_NE("", _session->hostSandboxOp({"gear_profile"}, out));
+}
+
+TEST_F(CoopDedicatedSessionTest, combat2_reactions_rest_signal_and_charge_pools) {
+    _password = "tableword";
+    join(sampleGuest());
+    tick();
+    auto alice = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(alice);
+    alice->setMaxHitPoints(100);
+    alice->setCurrentHitPoints(100);
+    const std::string id = std::to_string(alice->id());
+    boost::json::object out;
+    auto op = [&](std::vector<std::string> args) {
+        out.clear();
+        return _session->hostSandboxOp(args, out);
+    };
+
+    // 1. One reaction per 3 s round; a reaction never sets off another and spends nothing.
+    ASSERT_EQ("", op({"reaction", id}));
+    EXPECT_TRUE(out.at("ready").as_bool());
+    ASSERT_EQ("", op({"reaction", id, "use", "chain"}));
+    EXPECT_FALSE(out.at("used").as_bool());
+    EXPECT_TRUE(out.at("ready").as_bool());
+    ASSERT_EQ("", op({"reaction", id, "use"}));
+    EXPECT_TRUE(out.at("used").as_bool());
+    EXPECT_FALSE(out.at("ready").as_bool());
+    EXPECT_FALSE(alice->tryConsumeReaction());
+    alice->update(2.9f);
+    EXPECT_FALSE(alice->reactionReady());
+    alice->update(0.2f);
+    EXPECT_TRUE(alice->reactionReady());
+
+    // 2. Dead or plot-flagged triggers never set one off.
+    auto trigger = _game->newCreature();
+    trigger->setMaxHitPoints(10);
+    trigger->setCurrentHitPoints(10);
+    trigger->setPlotFlag(true);
+    EXPECT_FALSE(alice->tryConsumeReaction(trigger.get()));
+    trigger->setPlotFlag(false);
+    EXPECT_TRUE(alice->tryConsumeReaction(trigger.get()));
+    alice->update(3.1f);
+
+    // 3. A stunned creature cannot react, and spends nothing.
+    alice->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 2.0f);
+    EXPECT_FALSE(alice->tryConsumeReaction());
+    EXPECT_FLOAT_EQ(0.0f, alice->reactionCooldown());
+    alice->update(2.5f);
+
+    // 4. Pools: an empty pool refuses and spends nothing.
+    ASSERT_EQ("", op({"charge_pool", id, "set", "superiority", "4", "short"}));
+    ASSERT_EQ("", op({"charge_pool", id, "set", "luck", "3", "long"}));
+    ASSERT_EQ("", op({"charge_pool", id, "spend", "superiority", "4"}));
+    EXPECT_TRUE(out.at("spent").as_bool());
+    ASSERT_EQ("", op({"charge_pool", id, "spend", "superiority"}));
+    EXPECT_FALSE(out.at("spent").as_bool());
+    ASSERT_EQ("", op({"charge_pool", id, "spend", "luck", "3"}));
+    EXPECT_TRUE(out.at("spent").as_bool());
+    EXPECT_EQ(0, alice->chargePool("superiority")->current);
+
+    // 5. 120 quiet seconds out of combat are a short rest: short-rest pools refill, long-rest pools do not.
+    alice->update(119.0f);
+    EXPECT_EQ(0, alice->restCount(sw5e::RestKind::Short));
+    alice->update(1.5f);
+    EXPECT_EQ(1, alice->restCount(sw5e::RestKind::Short));
+    EXPECT_EQ(4, alice->chargePool("superiority")->current);
+    EXPECT_EQ(0, alice->chargePool("luck")->current);
+
+    // 6. The game's own rest is the long rest: every pool refills.
+    ASSERT_EQ("", op({"rest", id}));
+    EXPECT_TRUE(out.at("rested").as_bool());
+    EXPECT_EQ(1, out.at("long_rests").as_int64());
+    EXPECT_EQ(3, alice->chargePool("luck")->current);
+
+    // 7. Bad requests are refused; clear removes a pool.
+    EXPECT_NE("", op({"charge_pool", id, "set", "luck", "0", "long"}));
+    EXPECT_NE("", op({"charge_pool", id, "set", "luck", "3", "nap"}));
+    EXPECT_NE("", op({"charge_pool", id, "spend", "nothing"}));
+    EXPECT_NE("", op({"reaction", "999999"}));
+    EXPECT_NE("", op({"reaction", id, "maybe"}));
+    ASSERT_EQ("", op({"charge_pool", id, "clear", "luck"}));
+    EXPECT_TRUE(out.at("cleared").as_bool());
+    EXPECT_EQ(nullptr, alice->chargePool("luck"));
 }
 
 TEST_F(CoopHostileTest, sec1_empty_action_queue_steering_never_crashes_host) {
