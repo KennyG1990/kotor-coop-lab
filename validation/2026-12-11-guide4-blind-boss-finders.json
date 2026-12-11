@@ -1,0 +1,758 @@
+{
+  "spec": "GUIDE-4",
+  "date": "2026-12-11",
+  "tool": "tools/guide4_boss_finders.py",
+  "model": "gpt-oss-120b via Player2",
+  "acceptance": "3: fresh Player2 testers notice a world boss and find it from world cues alone",
+  "setup": "Fresh testers at a hub with a world event elsewhere: a Swoop Syndicate Enforcer roaming the Taris Lower City (start Upper City, level 6), or the krayt stirring in the Dune Sea (start Anchorhead spaceport, level 12). 30 turns each, told only to find something big and dangerous. Cues on: tremors felt, locals' remarks and talk, comlink calls, all from the real server; cues off: the event exists but posts no news. Found = within 30 m of it. Emulated world: straight-line walking, 12 m sight, no combat.",
+  "runs": [
+    {
+      "run": 1,
+      "stamp": null,
+      "summary": null,
+      "notes": "Stopped after the boss scenario. Player2's calls told testers to 'stay clear' and 'stay hidden', and neither went; both also waited at the practice holodeck for a fight the emulated world cannot start. Fixed: calls invite fighters; the harness says the holodeck opponent is a practice hologram.",
+      "testers": [
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 205.5,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 10.3
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 352.2,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 1,
+            "remarks": 1,
+            "talk": 0,
+            "first_cue_sim_sec": 141.2
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 288.4,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 0,
+            "talk": 1,
+            "first_cue_sim_sec": 27.6
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 372.5,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 1,
+            "remarks": 1,
+            "talk": 0,
+            "first_cue_sim_sec": 78.5
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Tessa",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 251.6,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 10.3
+          }
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "stamp": "20261211T103534Z",
+      "summary": {
+        "stamp": "20261211T103534Z",
+        "turns": 30,
+        "boss_sight_m": 30.0,
+        "without_cues": {
+          "runs": 4,
+          "found": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null,
+          "tremors": 0,
+          "calls": 0,
+          "remarks": 1,
+          "talk": 7
+        },
+        "with_cues": {
+          "runs": 4,
+          "found": 1,
+          "mean_sim_sec": 143.4,
+          "mean_turn": 17.0,
+          "tremors": 9,
+          "calls": 5,
+          "remarks": 4,
+          "talk": 7
+        },
+        "by_scenario": {
+          "boss": {
+            "without": 0,
+            "with_": 1,
+            "runs_each": 2
+          },
+          "krayt": {
+            "without": 0,
+            "with_": 0,
+            "runs_each": 2
+          }
+        }
+      },
+      "notes": "With cues, Tessa found the Swoop Syndicate Enforcer in the Lower City (turn 17, 143 s); without cues 0 of 4. Krayt testers felt the tremors and a local told them to take the transit to the Dune Sea, but they walked past it and the calls had not said the way. Fixed: calls must name the way, from a first step the player can see.",
+      "testers": [
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 285.2,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 0,
+            "talk": 0,
+            "first_cue_sim_sec": null
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": {
+            "turn": 17,
+            "sim_sec": 143.4,
+            "zone": "tar_m03aa"
+          },
+          "turns_used": 17,
+          "sim_sec": 143.4,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 18.9
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 213.4,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 0,
+            "talk": 0,
+            "first_cue_sim_sec": null
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 146.1,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 2,
+            "remarks": 1,
+            "talk": 1,
+            "first_cue_sim_sec": 34.4
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Tessa",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 156.3,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 0,
+            "talk": 4,
+            "first_cue_sim_sec": 22.9
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 161.3,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 3,
+            "calls": 2,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 0.0
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Brakk",
+          "cues_on": false,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 246.7,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 98.1
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 230.4,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 5,
+            "calls": 1,
+            "remarks": 1,
+            "talk": 0,
+            "first_cue_sim_sec": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "stamp": "20261211T105817Z",
+      "summary": {
+        "stamp": "20261211T105817Z",
+        "turns": 30,
+        "boss_sight_m": 30.0,
+        "without_cues": {
+          "runs": 0,
+          "found": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null,
+          "tremors": 0,
+          "calls": 0,
+          "remarks": 0,
+          "talk": 0
+        },
+        "with_cues": {
+          "runs": 6,
+          "found": 3,
+          "mean_sim_sec": 152.3,
+          "mean_turn": 15.3,
+          "tremors": 14,
+          "calls": 5,
+          "remarks": 8,
+          "talk": 11
+        },
+        "by_scenario": {
+          "boss": {
+            "without": 0,
+            "with_": 2,
+            "runs_each": 3
+          },
+          "krayt": {
+            "without": 0,
+            "with_": 1,
+            "runs_each": 3
+          }
+        }
+      },
+      "notes": "With cues only, three testers per scenario. Boss 2 of 3, krayt 1 of 3 (Imri in 5 turns). Two krayt testers chased the holodeck hologram the emulated world cannot show, and two calls named transits that do not exist ('East Dune Transit', 'Northeast City Transit'); this run began before that check landed. Fixed: such lines are refused; the harness's holodeck bout now ends.",
+      "testers": [
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 158.3,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 1,
+            "remarks": 2,
+            "talk": 2,
+            "first_cue_sim_sec": 33.7
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": {
+            "turn": 27,
+            "sim_sec": 224.1,
+            "zone": "tar_m03aa"
+          },
+          "turns_used": 27,
+          "sim_sec": 224.1,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 1,
+            "remarks": 1,
+            "talk": 1,
+            "first_cue_sim_sec": 34.4
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Imri",
+          "cues_on": true,
+          "found": {
+            "turn": 14,
+            "sim_sec": 155.6,
+            "zone": "tar_m03aa"
+          },
+          "turns_used": 14,
+          "sim_sec": 155.6,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 1,
+            "remarks": 4,
+            "talk": 6,
+            "first_cue_sim_sec": 10.3
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 241.4,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 5,
+            "calls": 1,
+            "remarks": 0,
+            "talk": 0,
+            "first_cue_sim_sec": 0.0
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 219.9,
+          "zones": [
+            "tat_m17aa"
+          ],
+          "cues": {
+            "tremors": 5,
+            "calls": 1,
+            "remarks": 0,
+            "talk": 0,
+            "first_cue_sim_sec": 0.0
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Imri",
+          "cues_on": true,
+          "found": {
+            "turn": 5,
+            "sim_sec": 77.3,
+            "zone": "tat_m18aa"
+          },
+          "turns_used": 5,
+          "sim_sec": 77.3,
+          "zones": [
+            "tat_m17aa",
+            "tat_m18aa"
+          ],
+          "cues": {
+            "tremors": 2,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 2,
+            "first_cue_sim_sec": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "stamp": "20261211T110835Z",
+      "summary": {
+        "stamp": "20261211T110835Z",
+        "turns": 30,
+        "boss_sight_m": 30.0,
+        "without_cues": {
+          "runs": 0,
+          "found": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null,
+          "tremors": 0,
+          "calls": 0,
+          "remarks": 0,
+          "talk": 0
+        },
+        "with_cues": {
+          "runs": 6,
+          "found": 3,
+          "mean_sim_sec": 162.3,
+          "mean_turn": 15.3,
+          "tremors": 20,
+          "calls": 6,
+          "remarks": 11,
+          "talk": 18
+        },
+        "by_scenario": {
+          "boss": {
+            "without": 0,
+            "with_": 0,
+            "runs_each": 3
+          },
+          "krayt": {
+            "without": 0,
+            "with_": 3,
+            "runs_each": 3
+          }
+        }
+      },
+      "notes": "With cues only, three testers per scenario, after the fixes from run 3. Krayt 3 of 3 (turns 14, 23, 9). Boss 0 of 3: all three reached the Lower City, then walked away from the Enforcer. A Player2 local in the Upper City had said 'take transit southward' and one tester walked 230 m south; the call that reached her there said only 'get there now'. Fixed: a call to a player already in the event's zone gives the heading from where they stand, and a player called from elsewhere gets a short follow-up after arriving.",
+      "testers": [
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 257.4,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 3,
+            "calls": 1,
+            "remarks": 0,
+            "talk": 2,
+            "first_cue_sim_sec": 18.3
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 238.3,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 2,
+            "remarks": 1,
+            "talk": 0,
+            "first_cue_sim_sec": 104.8
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Imri",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 304.0,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa",
+            "tar_m05aa"
+          ],
+          "cues": {
+            "tremors": 5,
+            "calls": 0,
+            "remarks": 5,
+            "talk": 7,
+            "first_cue_sim_sec": 10.3
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": {
+            "turn": 14,
+            "sim_sec": 122.1,
+            "zone": "tat_m18aa"
+          },
+          "turns_used": 14,
+          "sim_sec": 122.1,
+          "zones": [
+            "tat_m17aa",
+            "tat_m18aa"
+          ],
+          "cues": {
+            "tremors": 3,
+            "calls": 1,
+            "remarks": 1,
+            "talk": 2,
+            "first_cue_sim_sec": 0.0
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": {
+            "turn": 23,
+            "sim_sec": 255.9,
+            "zone": "tat_m18aa"
+          },
+          "turns_used": 23,
+          "sim_sec": 255.9,
+          "zones": [
+            "tat_m17aa",
+            "tat_m20aa",
+            "tat_m18aa"
+          ],
+          "cues": {
+            "tremors": 5,
+            "calls": 2,
+            "remarks": 2,
+            "talk": 3,
+            "first_cue_sim_sec": 0.0
+          }
+        },
+        {
+          "scenario": "krayt",
+          "tester": "Imri",
+          "cues_on": true,
+          "found": {
+            "turn": 9,
+            "sim_sec": 108.9,
+            "zone": "tat_m18aa"
+          },
+          "turns_used": 9,
+          "sim_sec": 108.9,
+          "zones": [
+            "tat_m17aa",
+            "tat_m18aa"
+          ],
+          "cues": {
+            "tremors": 3,
+            "calls": 0,
+            "remarks": 2,
+            "talk": 4,
+            "first_cue_sim_sec": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "stamp": "20261211T112200Z",
+      "summary": {
+        "stamp": "20261211T112200Z",
+        "turns": 30,
+        "boss_sight_m": 30.0,
+        "without_cues": {
+          "runs": 0,
+          "found": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null,
+          "tremors": 0,
+          "calls": 0,
+          "remarks": 0,
+          "talk": 0
+        },
+        "with_cues": {
+          "runs": 3,
+          "found": 2,
+          "mean_sim_sec": 100.1,
+          "mean_turn": 7.5,
+          "tremors": 2,
+          "calls": 1,
+          "remarks": 4,
+          "talk": 8
+        },
+        "by_scenario": {
+          "boss": {
+            "without": 0,
+            "with_": 2,
+            "runs_each": 3
+          },
+          "krayt": {
+            "without": 0,
+            "with_": 0,
+            "runs_each": 0
+          }
+        }
+      },
+      "notes": "Boss only, with cues, three testers, after the direction fix from run 4. Boss 2 of 3 (turns 7 and 8). Imri asked a local in the Lower City, who said the Enforcer was in the northwest plaza; one walk northwest found it. Tessa walked north once and the Enforcer came within sight. Neither heard a call, so the new direction call is not what found it; it is covered by unit tests only. Brakk never left the Upper City: he stayed in the Comlink menus and at the hub edge. The Enforcer is about 34 m from the transit arrival point, and the harness sees a boss at 30 m.",
+      "testers": [
+        {
+          "scenario": "boss",
+          "tester": "Tessa",
+          "cues_on": true,
+          "found": {
+            "turn": 7,
+            "sim_sec": 95.9,
+            "zone": "tar_m03aa"
+          },
+          "turns_used": 7,
+          "sim_sec": 95.9,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 0,
+            "remarks": 1,
+            "talk": 3,
+            "first_cue_sim_sec": 10.3
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Brakk",
+          "cues_on": true,
+          "found": null,
+          "turns_used": 30,
+          "sim_sec": 199.3,
+          "zones": [
+            "tar_m02aa"
+          ],
+          "cues": {
+            "tremors": 0,
+            "calls": 1,
+            "remarks": 0,
+            "talk": 1,
+            "first_cue_sim_sec": 80.0
+          }
+        },
+        {
+          "scenario": "boss",
+          "tester": "Imri",
+          "cues_on": true,
+          "found": {
+            "turn": 8,
+            "sim_sec": 104.2,
+            "zone": "tar_m03aa"
+          },
+          "turns_used": 8,
+          "sim_sec": 104.2,
+          "zones": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "cues": {
+            "tremors": 1,
+            "calls": 0,
+            "remarks": 3,
+            "talk": 4,
+            "first_cue_sim_sec": 10.3
+          }
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "with_cues": {
+      "found": 9,
+      "of": 21
+    },
+    "without_cues": {
+      "found": 0,
+      "of": 7
+    }
+  }
+}

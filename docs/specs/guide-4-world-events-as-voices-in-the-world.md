@@ -7,7 +7,7 @@ status: In Progress
 labels: enhancement, ux, immersion, world, multiplayer, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/world_director/clock.py, kotor-coop/kotor_player2/world_director/world_events.py, kotor-coop/kotor_player2/mmo_events.py, kotor-coop/kotor_player2/mmo_krayt.py, kotor-coop/kotor_player2/mmo_server/daemon_messages.py; Ken's requests, 2026-12-10 (#207, #246)
 commits: (this branch, see #266)
-validation: Pending
+validation: validation/2026-12-11-guide4-hidden-game-world-cues.json, validation/2026-12-11-guide4-player2-news-wording.json, validation/2026-12-11-guide4-blind-boss-finders.json
 ---
 
 # [GUIDE-4] World Events and Banners Become Voices in the World
@@ -111,4 +111,63 @@ In the fourth finder run, all three boss testers reached the Lower City and none
   - These are written transformations of the old lines, not words from the model. A later pass could give the raid bosses their own barks.
 - **System replies remain.** Loot, death recap, medbay, PvP, crafting and holodeck lines answer a player's own action; they are not event banners.
 - **Admin replies remain.** `[WORLD TIME]` answers only the admin's own `!settime`.
-- **Acceptance 3 (blind testers find a boss from cues alone) is not yet run.**
+- **Grounded talk can still warn players off.** In run 5 a Marshal said "best avoid that alley". Calls are checked for this; ordinary NPC talk is not.
+- **The direction call has no blind evidence yet.** In run 5 both finders found the boss within seconds of arriving, before any call. Unit tests cover it.
+
+## Results (2026-12-11)
+
+### Acceptance 1 and 2
+
+**Hidden real game, world boss, 8 of 8 checks passed** (`tools/guide4_hidden_check.py`, `validation/2026-12-11-guide4-hidden-game-world-cues.json`):
+- Event lines reach only the admins' list.
+- The boss is news, and Player2 words what locals say about it.
+- The player is shaken hard within 45 m of it, and frames show the whole view move.
+- A local remarks on it overhead, and a local answers from the news when asked.
+- A contact's call, worded by Player2, names the place.
+- Talk of the boss stops after it falls.
+
+**The krayt before it surfaces** is not covered by the hidden run. Two other sources show it:
+- **Unit tests:** the stirring krayt is felt, remarked on and called about in Anchorhead, with no banner.
+- **Blind finders:** all 8 krayt testers with cues felt tremors in Anchorhead (2 to 5 each). Each also heard a local, or a contact's call, about the Dune Sea.
+
+### Player2 wording, three rounds
+
+Rounds were run with `tools/guide4_news_voice_probe.py` on gpt-oss-120b (`validation/2026-12-11-guide4-player2-news-wording.json`).
+- **Round 1** found menu tags in place names and invented meet-ups.
+- **Round 2:** every remark was clean, and 12 of 12 calls were clean and named the place.
+- **Round 3:** 8 of 8 calls were worded by Player2, invited the player and said the way. Two named a transit that does not exist; such lines are now refused.
+
+### Acceptance 3: blind Player2 finders
+
+Fresh Player2 testers (`tools/guide4_boss_finders.py`, `validation/2026-12-11-guide4-blind-boss-finders.json`) started at a hub with a world event elsewhere:
+- a Swoop Syndicate Enforcer roaming the Taris Lower City, or
+- the krayt stirring in the Dune Sea.
+
+Each tester was told only to find something big and dangerous, and had 30 turns. A tester found it by coming within 30 m. The emulated world walks in straight lines, sees 12 m (30 m for a boss) and has no combat.
+
+| Run | Change before the run | Boss, with cues | Krayt, with cues | Without cues |
+|---|---|---|---|---|
+| 1 | first slice | 0 of 2 | - | 0 of 3 |
+| 2 | calls invite fighters | 1 of 2 (turn 17, 143 s) | 0 of 2 | 0 of 4 |
+| 3 | calls say the way | 2 of 3 (turns 27, 14; 224 s, 156 s) | 1 of 3 (turn 5, 77 s) | - |
+| 4 | invented transits refused; harness holodeck bout ends | 0 of 3 | 3 of 3 (turns 14, 23, 9; 122 s, 256 s, 109 s) | - |
+| 5 | calls give the heading in the event's zone | 2 of 3 (turns 7, 8; 96 s, 104 s) | - | - |
+
+- **With cues: 9 of 21 found.** The finds averaged 13.8 turns and 143 simulated seconds.
+- **Without cues: 0 of 7.**
+- **After all fixes (runs 4 and 5): 5 of 9.**
+
+Every find began with a cue:
+- a tremor felt at a hub;
+- a local's remark or answer naming the place and the way;
+- a contact's call.
+
+The misses had three causes:
+- Testers walked away from a boss inside its zone (run 4, which led to the heading call).
+- Testers chased the harness's holodeck practice fight (run 3).
+- A tester stayed in menus and never left the hub (run 5).
+
+**Status: acceptance 3 is met with these limits.**
+- Testers find world events from cues alone, and never without them.
+- The boss is found less reliably than the krayt (5 of 13 against 4 of 8).
+- The emulated walking is cruder than the real game.
