@@ -251,6 +251,10 @@ class WorldInitMixin:
                     id=info['id'], tag=npc['tag'], name=npc['name'], role=npc['role'], talkRequests=0, pos=list(spot)
                 )
 
+        greeter = self._spawn_hub_greeter(base_pt, walkable_pts, occupied_hub)
+        if greeter is not None:
+            occupied_hub.append(tuple(greeter['pos']))
+
         if not sandbox_mod.is_ship_zone(self.zone.zone_id) and self.zone.kind not in ('flashpoint', 'raid'):
             flavor = dq_mod.PLANET_FLAVOR.get(self.zone.planet, dq_mod.PLANET_FLAVOR['Taris'])
             hunt_z = sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet)

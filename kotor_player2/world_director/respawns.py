@@ -106,6 +106,12 @@ class RespawnsMixin:
                 continue
             if now < du:
                 continue
+            if rec.get('role') == 'greeter':
+                nid = self._spawn_greeter_body(rec, rec.get('pos') or (0.0, 0.0, 0.0))
+                if nid > 0:
+                    rec['id'] = nid
+                    rec.pop('down_until', None)
+                continue
             class_key = rec.get('class_key') or ('guardian' if rec.get('role') != 'bounty' else 'soldier')
             faction_arg = hq_spec.faction_id if hq_spec else (rec.get('faction_id') or rec.get('role') or 'neutral')
             info = sandbox_mod.spawn_and_equip_bot(

@@ -1514,7 +1514,7 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
             idx = fallback_idx
         reply_text = _clip(str(res.get('reply') or '').strip(), 145)
         if board_offers and ('job board' not in reply_text.lower()) and not any(str(o.get('title') or '') in reply_text for o in board_offers):
-            suffix = ' (job board)'
+            suffix = ' The job board has work.'
             reply_text = _clip(reply_text, 145 - len(suffix)) + suffix
         return dict(reply=reply_text, suggested_offer_index=idx)
     except Exception:

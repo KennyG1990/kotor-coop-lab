@@ -1087,17 +1087,24 @@ def induction_for_faction(faction_id: str) -> FactionInductionSpec | None:
     return FACTION_INDUCTIONS.get(str(faction_id or '').strip().lower())
 
 
+def hq_place_words(faction_id: str, galaxy_mode: str = 'k1') -> str:
+    """Where a faction's HQ is, as a local would say it: 'Jedi Enclave Landing Pad on Dantooine' (never a zone id)."""
+    from . import sandbox as sandbox_mod
+    zone = sandbox_mod.ZONE_BY_ID.get(hq_zone_for_mode(faction_id, galaxy_mode))
+    if zone is None:
+        return 'their stronghold'
+    place = str(zone.label).split(' — ')[-1].split(' - ')[-1].strip()
+    planet = str(zone.planet or '').strip()
+    return f'{place} on {planet}' if planet and planet.lower() not in place.lower() else place
+
+
 def format_faction_lore_lead(spec: FactionSpec, galaxy_mode: str = 'k1') -> str:
-    """Format an in-universe directive telling players how to earn induction at `spec`'s HQ."""
-    hq_zid = hq_zone_for_mode(spec.faction_id, galaxy_mode)
+    """What a local says about joining `spec`: who to seek, where, and which trial. Plain spoken words only."""
     leader = next((n for n in spec.npcs if n.role == 'leader'), spec.npcs[0] if spec.npcs else None)
     ind = induction_for_faction(spec.faction_id)
-    leader_txt = f"{leader.name}" if leader is not None else spec.name
-    trial_txt = f" '{ind.title}'" if ind is not None else ''
-    return (
-        f"[LORE GATE] {spec.name} never accepts chat instant-joins. "
-        f"Travel to {hq_zid} and speak with {leader_txt} to undertake{trial_txt}."
-    )
+    who = leader.name if leader is not None else f'the {spec.name}'
+    trial = f' and ask for the {ind.title}' if ind is not None else ''
+    return f'To join the {spec.name}, seek {who} at the {hq_place_words(spec.faction_id, galaxy_mode)}{trial}.'
 
 
 def immutable_hq_faction_id(zone_id: str, galaxy_mode: str = 'combined') -> str:

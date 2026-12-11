@@ -426,6 +426,7 @@ class CombatLoopMixin:
         self._respawn_due_patrols(now, living_guests=living_guests)
         self._tick_patrols(now, by_id)
         self._maintain_ambient_and_hq_npcs(now, by_id)
+        self._tick_hub_guides(now, clients)
         self._poll_force_combos(living_guests, by_id, now, guest_actions=guest_actions)
         self._tick_relic_rift(now, clients, by_id)
         if self.flashpoint is not None:

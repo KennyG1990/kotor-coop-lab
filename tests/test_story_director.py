@@ -245,7 +245,8 @@ class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
             self.assertEqual(out_offer['applied_action'], 'offer_storylet')
             self.assertLessEqual(len(line_offer), 180)
             self.assertLessEqual(len(line_offer.encode('utf-8')), 200)
-            self.assertIn('job board #1', line_offer)
+            self.assertIn('on the job board', line_offer)
+            self.assertNotIn('#', line_offer)
 
             # Case 2: verbose quest-inquiry with proposed_action='none' still points at the job board or names an offer
             out_none = story_mod.validate_and_apply_pdva(

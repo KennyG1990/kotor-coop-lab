@@ -1,0 +1,2457 @@
+{
+  "summary": {
+    "stamp": "20261211T055031Z",
+    "sight_m": 12.0,
+    "turns": 14,
+    "without_guides": {
+      "runs": 9,
+      "found": 27,
+      "possible": 27,
+      "per_goal": {
+        "repair": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 10.7,
+          "mean_turn": 1.6
+        },
+        "vendor": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 23.8,
+          "mean_turn": 3.6
+        },
+        "recruiter": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 12.4,
+          "mean_turn": 1.8
+        }
+      }
+    },
+    "with_guides": {
+      "runs": 9,
+      "found": 27,
+      "possible": 27,
+      "per_goal": {
+        "repair": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 13.6,
+          "mean_turn": 2.0
+        },
+        "vendor": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 21.1,
+          "mean_turn": 3.4
+        },
+        "recruiter": {
+          "found": 9,
+          "of": 9,
+          "mean_sim_sec": 16.6,
+          "mean_turn": 2.3
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "zone": "tar_m02aa",
+      "tester": "Tessa",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 24.3,
+          "walked_m": 10.3,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 24.3,
+      "walked_m": 10.3,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should talk to someone to get information about gear, traders, or factions. Master Vandar's Envoy is nearby to the north.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "Hello, could you tell me where I can find a trader or a place to repair my armor?",
+          "result": "You say to Master Vandar's Envoy: \"Hello, could you tell me where I can find a trader or a place to repair my armor?\"",
+          "heard": [
+            "[Master Vandar's Envoy] Trader at Kebla Yurt north; repairs at the Master Crafting Workbench west.",
+            "Master Vandar's Envoy (overhead): Trader at Kebla Yurt north; repairs at the Master Crafting Workbench west."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find a place to repair my armor as advised by the Envoy, so I will go to the Master Crafting Workbench to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader to buy and sell goods. The Envoy said the trader is at Kebla Yurt to the north. I will head that way.",
+          "action": "walk",
+          "target": "",
+          "direction": "ne",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m ne.",
+          "heard": [],
+          "pos": [
+            9.2,
+            15.5
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a trader who buys and sells goods, which is at Kebla Yurt north. I will approach Kebla Yurt to talk to them.",
+          "action": "approach",
+          "target": "Kebla Yurt",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Kebla Yurt.",
+          "heard": [],
+          "pos": [
+            9.2,
+            15.5
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "tar_m02aa",
+      "tester": "Tessa",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 4.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 9.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 18.3,
+          "walked_m": 10.4,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 18.3,
+      "walked_m": 10.4,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Tessa",
+        "zone": "tar_m02aa",
+        "speaker": "Sergeant Orlen Vasce",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Sergeant Orlen Vasce] Welcome, Tessa. West: Master Crafting Workbench, Kebla Yurt. North: Master Vandar's Envoy. Northeast: Ebon Hawk Docking Terminal. Northwest: Sanctuary"
+      },
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should approach Master Vandar's Envoy to learn about faction recruitment or other services.",
+          "action": "approach",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Master Vandar's Envoy.",
+          "heard": [],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should get my armour repaired or craft better gear, so I will go to the Master Crafting Workbench nearby to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a merchant who buys and sells goods. The nearest likely place is Kebla Yurt to the south, which might be a market area.",
+          "action": "walk",
+          "target": "",
+          "direction": "s",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m s.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a merchant. Kebla Yurt is right here and likely buys/sells goods, so I will approach her.",
+          "action": "approach",
+          "target": "Kebla Yurt",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Kebla Yurt.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "tar_m02aa",
+      "tester": "Brakk",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.7,
+          "via": "Master Crafting Workbench"
+        },
+        "recruiter": {
+          "turn": 2,
+          "sim_sec": 15.5,
+          "walked_m": 6.8,
+          "via": "Master Vandar's Envoy"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 26.1,
+          "walked_m": 18.5,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 26.1,
+      "walked_m": 18.5,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I need to find a place to craft better gear, so I’ll go to the Master Crafting Workbench that’s nearby to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.6,
+            11.7
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find someone who can sell goods or recruit me. Master Vandar's Envoy is nearby to the east and likely knows about trade or factions.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "e",
+          "metres": 2,
+          "text": "Hello, what do you do here?",
+          "result": "You say to Master Vandar's Envoy: \"Hello, what do you do here?\"",
+          "heard": [
+            "[Master Vandar's Envoy] I am the Jedi envoy, guiding those who seek the Order's path.",
+            "Master Vandar's Envoy (overhead): The Force calls those ready to learn."
+          ],
+          "pos": [
+            7.6,
+            12.3
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a merchant who buys and sells goods. I see Marshal Cassus to the east, likely a trader. I will approach him.",
+          "action": "approach",
+          "target": "Marshal Cassus",
+          "direction": "e",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Marshal Cassus.",
+          "heard": [],
+          "pos": [
+            13.9,
+            12.1
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a merchant who buys and sells goods, likely Kebla Yurt nearby to the northwest.",
+          "action": "approach",
+          "target": "Kebla Yurt",
+          "direction": "nw",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Kebla Yurt.",
+          "heard": [],
+          "pos": [
+            9.3,
+            14.7
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "tar_m02aa",
+      "tester": "Brakk",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 24.5,
+          "walked_m": 11.3,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 24.5,
+      "walked_m": 11.3,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Brakk",
+        "zone": "tar_m02aa",
+        "speaker": "Sergeant Orlen Vasce",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Sergeant Orlen Vasce] Welcome, Brakk. West: Master Crafting Workbench and Kebla Yurt. North: Master Vandar's Envoy. Need anything else?"
+      },
+      "npc_router": {
+        "attempted": 2,
+        "executed": 2,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 2,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the Envoy about where to get armor repaired or find a trader.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 2,
+          "text": "Hey, where can I get my armor fixed or find a trader?",
+          "result": "You say to Master Vandar's Envoy: \"Hey, where can I get my armor fixed or find a trader?\"",
+          "heard": [
+            "[Master Vandar's Envoy] The workbench west repairs gear; Kebla Yurt southwest trades.",
+            "Master Vandar's Envoy (overhead): Your armor awaits mending at the workbench, and Kebla Yurt handles trade."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to get my armor repaired, so I should go to the Master Crafting Workbench that was mentioned to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader, Kebla Yurt is to the southwest. I’ll walk that way.",
+          "action": "walk",
+          "target": "",
+          "direction": "sw",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m sw.",
+          "heard": [],
+          "pos": [
+            2.1,
+            8.4
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find someone who buys and sells goods, which is Kebla Yurt. I should approach them.",
+          "action": "approach",
+          "target": "Kebla Yurt",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Kebla Yurt.",
+          "heard": [],
+          "pos": [
+            3.1,
+            8.3
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "tar_m02aa",
+      "tester": "Imri",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 32.2,
+          "walked_m": 19.0,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 32.2,
+      "walked_m": 19.0,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 2,
+        "executed": 2,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 2,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the nearby envoy about where to get armor repaired or craft better gear.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 2,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Master Vandar's Envoy] The workbench west holds repairs and upgrades.",
+            "Master Vandar's Envoy (overhead): Seek the Master Crafting Workbench to the west for gear work."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to get my armor repaired or craft better gear, and the Envoy said the workbench west has repairs. I should go to the Master Crafting Workbench.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader who buys and sells goods. There are several people nearby; I'll ask Marshal Cassus if he knows where to find a merchant.",
+          "action": "talk",
+          "target": "Marshal Cassus",
+          "direction": "e",
+          "metres": 0,
+          "text": "Excuse me, do you know where I can find someone who buys and sells goods?",
+          "result": "You say to Marshal Cassus: \"Excuse me, do you know where I can find someone who buys and sells goods?\"",
+          "heard": [
+            "[Marshal Cassus] Kebla Yurt to the northwest handles buying and selling goods.",
+            "Marshal Cassus (overhead): Looking to trade?"
+          ],
+          "pos": [
+            13.9,
+            12.0
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find someone who buys and sells goods, and Marshal Cassus said Kebla Yurt to the northwest handles that. I should go talk to Kebla Yurt.",
+          "action": "talk",
+          "target": "Kebla Yurt",
+          "direction": "nw",
+          "metres": 0,
+          "text": "Excuse me, are you the one who buys and sells goods?",
+          "result": "You use Kebla Yurt: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            9.3,
+            14.7
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "tar_m02aa",
+      "tester": "Imri",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Kebla Yurt"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 24.3,
+          "walked_m": 10.4,
+          "via": "Kebla Yurt"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 24.3,
+      "walked_m": 10.4,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Imri",
+        "zone": "tar_m02aa",
+        "speaker": "Sergeant Orlen Vasce",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Sergeant Orlen Vasce] Welcome, Imri. West: Master Crafting Workbench, Kebla Yurt. North: Master Vandar's Envoy."
+      },
+      "npc_router": {
+        "attempted": 2,
+        "executed": 2,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 2,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the Envoy about where to get armor repaired or buy gear.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Master Vandar's Envoy] Seek the Master Crafting Workbench westward for repairs and upgrades.",
+            "Master Vandar's Envoy (overhead): The forge awaits your steel."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should go to the Master Crafting Workbench to get my armor repaired and maybe craft better gear.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a merchant who buys and sells goods. The Kebla Yurt to the south might be a market stall.",
+          "action": "walk",
+          "target": "",
+          "direction": "s",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m s.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a trader to buy and sell goods. Kebla Yurt is likely a merchant nearby.",
+          "action": "approach",
+          "target": "Kebla Yurt",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Kebla Yurt.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Tessa",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.7,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 2,
+          "sim_sec": 9.7,
+          "walked_m": 7.7,
+          "via": "Ahto Equipment Broker"
+        },
+        "recruiter": {
+          "turn": 4,
+          "sim_sec": 19.1,
+          "walked_m": 13.9,
+          "via": "Overseer Harkun"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 19.1,
+      "walked_m": 13.9,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 0,
+        "executed": 0,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 0,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should check the Master Crafting Workbench to see about gear and repairs.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.6,
+            11.7
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should approach the equipment broker who likely buys and sells goods.",
+          "action": "approach",
+          "target": "Ahto Equipment Broker",
+          "direction": "ne",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Ahto Equipment Broker.",
+          "heard": [],
+          "pos": [
+            7.2,
+            14.2
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find someone who can recruit me to a faction or order. The Overseer Harkun nearby might be a recruiter, so I’ll move toward them.",
+          "action": "walk",
+          "target": "",
+          "direction": "se",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m se.",
+          "heard": [],
+          "pos": [
+            10.7,
+            10.6
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a recruiter, so I will approach Overseer Harkun who is nearby to the southeast.",
+          "action": "approach",
+          "target": "Overseer Harkun",
+          "direction": "se",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Overseer Harkun.",
+          "heard": [],
+          "pos": [
+            11.6,
+            9.8
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Tessa",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "vendor": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.3,
+          "via": "Ahto Equipment Broker"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 9.5,
+          "walked_m": 6.9,
+          "via": "Master Crafting Workbench"
+        },
+        "recruiter": {
+          "turn": 3,
+          "sim_sec": 14.2,
+          "walked_m": 9.9,
+          "via": "Master Vandar's Envoy"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 3,
+      "sim_sec": 14.2,
+      "walked_m": 9.9,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Tessa",
+        "zone": "manm26aa",
+        "speaker": "Harbor Liaison Tavvik",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Harbor Liaison Tavvik] Welcome, Tessa. West: Master Crafting Workbench, Ahto Equipment Broker. North: Master Vandar's Envoy."
+      },
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should find a vendor to get gear and possibly repairs. The Ahto Equipment Broker is to the west and close by, so I will approach them.",
+          "action": "approach",
+          "target": "Ahto Equipment Broker",
+          "direction": "w",
+          "metres": 1,
+          "text": "",
+          "result": "You are standing next to Ahto Equipment Broker.",
+          "heard": [],
+          "pos": [
+            6.0,
+            8.5
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should get closer to the Master Crafting Workbench to see if I can repair or craft gear.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            4.8,
+            10.8
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find someone who recruits for a faction or order. The Harbor Liaison mentioned Master Vandar's Envoy to the north, likely a recruiter. I will approach them.",
+          "action": "approach",
+          "target": "Master Vandar's Envoy",
+          "direction": "ne",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Master Vandar's Envoy.",
+          "heard": [],
+          "pos": [
+            7.6,
+            12.2
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Brakk",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.7,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 2,
+          "sim_sec": 9.7,
+          "walked_m": 7.7,
+          "via": "Ahto Equipment Broker"
+        },
+        "recruiter": {
+          "turn": 3,
+          "sim_sec": 15.1,
+          "walked_m": 13.9,
+          "via": "Overseer Harkun"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 3,
+      "sim_sec": 15.1,
+      "walked_m": 13.9,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 0,
+        "executed": 0,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 0,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I need to find gear crafting, so I’ll go to the Master Crafting Workbench.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.6,
+            11.7
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find a trader, so I’ll go to the Ahto Equipment Broker who should buy and sell goods.",
+          "action": "approach",
+          "target": "Ahto Equipment Broker",
+          "direction": "ne",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Ahto Equipment Broker.",
+          "heard": [],
+          "pos": [
+            7.2,
+            14.2
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find someone who recruits for a faction or order. Overseer Harkun sounds like a recruiter. I will approach them.",
+          "action": "approach",
+          "target": "Overseer Harkun",
+          "direction": "se",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Overseer Harkun.",
+          "heard": [],
+          "pos": [
+            11.7,
+            9.8
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Brakk",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 4.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 9.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 18.3,
+          "walked_m": 10.4,
+          "via": "Ahto Equipment Broker"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 18.3,
+      "walked_m": 10.4,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Brakk",
+        "zone": "manm26aa",
+        "speaker": "Harbor Liaison Tavvik",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Harbor Liaison Tavvik] Welcome, Brakk. Master Crafting Workbench west, Ahto Equipment Broker west, Master Vandar's Envoy north."
+      },
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I need info on gear and faction recruitment, so I should approach Master Vandar's Envoy who is north and might know where to go.",
+          "action": "approach",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Vandar's Envoy.",
+          "heard": [],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to get my armour repaired or craft better gear, so I’ll go to the Master Crafting Workbench to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader to buy/sell goods, the Ahto Equipment Broker is to the south a few steps away.",
+          "action": "walk",
+          "target": "",
+          "direction": "s",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m s.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a trader to buy and sell goods. The Ahto Equipment Broker is right here, so I’ll approach them.",
+          "action": "approach",
+          "target": "Ahto Equipment Broker",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Ahto Equipment Broker.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.0
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Imri",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 24.3,
+          "walked_m": 10.3,
+          "via": "Ahto Equipment Broker"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 24.3,
+      "walked_m": 10.3,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the nearby envoy about where to get armor repaired or craft gear.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Master Vandar's Envoy] The workbench west mends armor; the broker north offers gear.",
+            "Master Vandar's Envoy (overhead): Seek the workbench for repairs, the broker for better equipment."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should go to the workbench to get my armor repaired as suggested.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a vendor who buys and sells goods, the Ahto Equipment Broker is to the northeast a few steps away.",
+          "action": "walk",
+          "target": "",
+          "direction": "ne",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m ne.",
+          "heard": [],
+          "pos": [
+            9.2,
+            15.5
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I should find the equipment broker who buys and sells goods to get better gear.",
+          "action": "approach",
+          "target": "Ahto Equipment Broker",
+          "direction": "",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Ahto Equipment Broker.",
+          "heard": [],
+          "pos": [
+            9.2,
+            15.5
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "manm26aa",
+      "tester": "Imri",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Ahto Equipment Broker"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 2,
+          "sim_sec": 16.4,
+          "walked_m": 10.6,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 25.5,
+          "walked_m": 15.6,
+          "via": "Ahto Equipment Broker"
+        },
+        "recruiter": {
+          "turn": 5,
+          "sim_sec": 36.5,
+          "walked_m": 20.3,
+          "via": "Master Vandar's Envoy"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 5,
+      "sim_sec": 36.5,
+      "walked_m": 20.3,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Imri",
+        "zone": "manm26aa",
+        "speaker": "Harbor Liaison Tavvik",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Harbor Liaison Tavvik] Welcome, Imri. West: Master Crafting Workbench, Ahto Equipment Broker. North: Master Vandar's Envoy."
+      },
+      "npc_router": {
+        "attempted": 3,
+        "executed": 3,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 3,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask Harbor Liaison Tavvik where I can get my armour repaired or craft better gear.",
+          "action": "talk",
+          "target": "Harbor Liaison Tavvik",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, where can I get my armour repaired or find better gear?",
+          "result": "You say to Harbor Liaison Tavvik: \"Excuse me, where can I get my armour repaired or find better gear?\"",
+          "heard": [
+            "[Harbor Liaison Tavvik] Head west to the Master Crafting Workbench for repairs, or swing by the Equipment Broker for gear.",
+            "Harbor Liaison Tavvik (overhead): Need gear? Workbench west, broker southwest."
+          ],
+          "pos": [
+            11.8,
+            13.9
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should go to the Master Crafting Workbench to get my armour repaired as suggested.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.5
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader for gear, the Ahto Equipment Broker is south a few steps away.",
+          "action": "walk",
+          "target": "",
+          "direction": "s",
+          "metres": 5,
+          "text": "",
+          "result": "You walk 5 m s.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.5
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need gear, so I should talk to the equipment broker who is right here.",
+          "action": "talk",
+          "target": "Ahto Equipment Broker",
+          "direction": "",
+          "metres": 0,
+          "text": "Hello, what gear do you have for sale?",
+          "result": "You use Ahto Equipment Broker: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            5.7,
+            7.5
+          ]
+        },
+        {
+          "turn": 5,
+          "thought": "I need to find someone who recruits for a faction or order. The nearest likely recruiter is Master Vandar's Envoy to the northeast, or Overseer Harkun to the east. I'll ask one of them.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "ne",
+          "metres": 0,
+          "text": "Excuse me, are you a recruiter for any faction or order?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, are you a recruiter for any faction or order?\"",
+          "heard": [
+            "[Master Vandar's Envoy] Takes no one in personally. Tells those who ask: To join the Jedi Order, seek Master Vandar Tokare at the Jedi Enclave Landing Pad on Dantooine and ask"
+          ],
+          "pos": [
+            8.2,
+            11.5
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Tessa",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 3,
+          "sim_sec": 19.8,
+          "walked_m": 8.0,
+          "via": "Mika Dorin"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 3,
+      "sim_sec": 19.8,
+      "walked_m": 8.0,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the nearby envoy about where I can get my armor repaired or craft better gear.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Master Vandar's Envoy] The workbench to the west handles repairs and gear.",
+            "Master Vandar's Envoy (overhead): Seek the Master Crafting Workbench westward for armor and gear."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find a place to repair or craft gear, and the Envoy pointed me to the Master Crafting Workbench to the west. I will approach it.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a trader who buys and sells goods. I see Mika Dorin nearby to the northeast, likely a merchant. I will talk to them.",
+          "action": "talk",
+          "target": "Mika Dorin",
+          "direction": "",
+          "metres": 0,
+          "text": "Do you buy or sell goods?",
+          "result": "You use Mika Dorin: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            7.2,
+            14.2
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Tessa",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.7,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 2,
+          "sim_sec": 9.6,
+          "walked_m": 7.0,
+          "via": "Mika Dorin"
+        },
+        "recruiter": {
+          "turn": 3,
+          "sim_sec": 14.4,
+          "walked_m": 10.7,
+          "via": "Master Vandar's Envoy"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 3,
+      "sim_sec": 14.4,
+      "walked_m": 10.7,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Tessa",
+        "zone": "korr_m33aa",
+        "speaker": "Vessk Morra",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Vessk Morra] Welcome, Tessa. West: Master Crafting Workbench, Mika Dorin. North: Master Vandar's Envoy. Northeast: Ebon Hawk Docking Terminal. Northwest: Sanctuary"
+      },
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should get near the crafting workbench to see if I can repair or craft gear.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 0,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.6,
+            11.7
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find someone who buys and sells goods. Mika Dorin is nearby to the south and likely a merchant.",
+          "action": "talk",
+          "target": "Mika Dorin",
+          "direction": "s",
+          "metres": 2,
+          "text": "Hello, I'm looking to buy or sell some goods. Can you help me?",
+          "result": "You use Mika Dorin: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            5.0,
+            9.5
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find someone who can recruit me to a faction or order. Master Vandar's Envoy sounds like a likely recruiter, so I will approach them.",
+          "action": "approach",
+          "target": "Master Vandar's Envoy",
+          "direction": "ne",
+          "metres": 1,
+          "text": "",
+          "result": "You are standing next to Master Vandar's Envoy.",
+          "heard": [],
+          "pos": [
+            7.8,
+            11.9
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Brakk",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 1,
+          "sim_sec": 5.0,
+          "walked_m": 4.7,
+          "via": "Master Crafting Workbench"
+        },
+        "recruiter": {
+          "turn": 2,
+          "sim_sec": 10.4,
+          "walked_m": 10.9,
+          "via": "Overseer Harkun"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 25.6,
+          "walked_m": 16.4,
+          "via": "Mika Dorin"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 25.6,
+      "walked_m": 16.4,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 1,
+        "executed": 1,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 1,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I need to find gear crafting, so I’ll go to the workbench.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.6,
+            11.7
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find someone who recruits for a faction, so I’ll go to Overseer Harkun who is nearby to the east.",
+          "action": "approach",
+          "target": "Overseer Harkun",
+          "direction": "e",
+          "metres": 2,
+          "text": "",
+          "result": "You are standing next to Overseer Harkun.",
+          "heard": [],
+          "pos": [
+            11.3,
+            9.3
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a merchant. I see Overseer Harkun right here, maybe he can point me to a trader.",
+          "action": "talk",
+          "target": "Overseer Harkun",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, where can I find someone who buys and sells goods?",
+          "result": "You say to Overseer Harkun: \"Excuse me, where can I find someone who buys and sells goods?\"",
+          "heard": [
+            "[Overseer Harkun] Seek Mika Dorin, northwest, she handles trade.",
+            "Overseer Harkun (overhead): Mika Dorin trades wares; find her near the docking terminal."
+          ],
+          "pos": [
+            11.3,
+            9.3
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find someone who buys and sells goods, so I’ll go to Mika Dorin who handles trade.",
+          "action": "approach",
+          "target": "Mika Dorin",
+          "direction": "nw",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Mika Dorin.",
+          "heard": [],
+          "pos": [
+            8.7,
+            14.1
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Brakk",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 3,
+          "sim_sec": 26.4,
+          "walked_m": 10.9,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 31.1,
+          "walked_m": 14.1,
+          "via": "Mika Dorin"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 4,
+      "sim_sec": 31.1,
+      "walked_m": 14.1,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Brakk",
+        "zone": "korr_m33aa",
+        "speaker": "Vessk Morra",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Vessk Morra] Welcome, Brakk. West: Master Crafting Workbench, Mika Dorin. North: Master Vandar's Envoy."
+      },
+      "npc_router": {
+        "attempted": 3,
+        "executed": 3,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 3,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I need info about gear and faction, so I should talk to Master Vandar's Envoy who is nearby to the north.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 0,
+          "text": "Hello, what can you tell me about gear and joining a faction?",
+          "result": "You say to Master Vandar's Envoy: \"Hello, what can you tell me about gear and joining a faction?\"",
+          "heard": [
+            "[Master Vandar's Envoy] Gear is personal, the Order offers lightsabers and training. Join us, and the path of the (Mediate: Acolyte Jorak vs Quartermaster Kr - job board #1)",
+            "Master Vandar's Envoy (overhead): The Jedi guide, not bind, to those who seek balance."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to find gear repair or crafting and a trader. Vessk Morra mentioned the workbench and Mika Dorin. I should talk to Vessk Morra to get info.",
+          "action": "talk",
+          "target": "Vessk Morra",
+          "direction": "ne",
+          "metres": 0,
+          "text": "",
+          "result": "You say to Vessk Morra: \"Hello. What do you do here?\"",
+          "heard": [
+            "[Vessk Morra] I process arrivals, handle cargo and direct travelers.",
+            "Vessk Morra (overhead): Welcome to Dreshdae Spaceport, soldier. Need clearance?"
+          ],
+          "pos": [
+            11.5,
+            14.1
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to get my armour repaired or craft better gear, so I should go to the Master Crafting Workbench to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.6
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find a merchant who buys and sells goods. Mika Dorin is nearby to the south and likely a trader.",
+          "action": "talk",
+          "target": "Mika Dorin",
+          "direction": "s",
+          "metres": 5,
+          "text": "Hello, are you a merchant? Do you buy and sell goods?",
+          "result": "You use Mika Dorin: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            4.9,
+            9.5
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Imri",
+      "guides": false,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "recruiter": {
+          "turn": 1,
+          "sim_sec": 10.3,
+          "walked_m": 1.5,
+          "via": "Master Vandar's Envoy"
+        },
+        "repair": {
+          "turn": 2,
+          "sim_sec": 15.2,
+          "walked_m": 5.3,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 5,
+          "sim_sec": 42.3,
+          "walked_m": 19.4,
+          "via": "Mika Dorin"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 5,
+      "sim_sec": 42.3,
+      "walked_m": 19.4,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": null,
+      "npc_router": {
+        "attempted": 3,
+        "executed": 3,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 3,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask the nearby Master Vandar's Envoy about where to get armor repaired or craft better gear.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "n",
+          "metres": 2,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Master Vandar's Envoy] The workbench west holds repairs and gear upgrades.",
+            "Master Vandar's Envoy (overhead): Seek the Master Crafting Workbench to the west for armor work."
+          ],
+          "pos": [
+            9.5,
+            11.4
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I need to get my armor repaired, so I should go to the Master Crafting Workbench that was mentioned to the west.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.0
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find a merchant who buys and sells goods. There are several people nearby; I'll ask Marshal Cassus if they deal in trade.",
+          "action": "talk",
+          "target": "Marshal Cassus",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, do you buy or sell any goods?",
+          "result": "You say to Marshal Cassus: \"Excuse me, do you buy or sell any goods?\"",
+          "heard": [
+            "[Marshal Cassus] I deal in contracts, not wares.",
+            "Marshal Cassus (overhead): I deal in contracts, not wares."
+          ],
+          "pos": [
+            13.9,
+            12.0
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I need to find someone who buys and sells goods. I've already asked Marshal Cassus and he only does contracts. I'll ask Master Vandar's Envoy if they know a trader.",
+          "action": "talk",
+          "target": "Master Vandar's Envoy",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, do you know where I can find someone who buys or sells goods?",
+          "result": "You say to Master Vandar's Envoy: \"Excuse me, do you know where I can find someone who buys or sells goods?\"",
+          "heard": [
+            "[Master Vandar's Envoy] Seek Mika Dorin to the northwest; she trades goods.",
+            "Master Vandar's Envoy (overhead): The market lies there, soldier."
+          ],
+          "pos": [
+            10.5,
+            12.6
+          ]
+        },
+        {
+          "turn": 5,
+          "thought": "I need to find someone who buys and sells goods. The Envoy said Mika Dorin trades goods to the northwest. I should talk to her.",
+          "action": "talk",
+          "target": "Mika Dorin",
+          "direction": "nw",
+          "metres": 0,
+          "text": "Excuse me, do you buy or sell any goods?",
+          "result": "You use Mika Dorin: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            9.0,
+            14.3
+          ]
+        }
+      ]
+    },
+    {
+      "zone": "korr_m33aa",
+      "tester": "Imri",
+      "guides": true,
+      "goals": [
+        "repair",
+        "vendor",
+        "recruiter"
+      ],
+      "targets": {
+        "repair": [
+          "Master Crafting Workbench"
+        ],
+        "vendor": [
+          "Mika Dorin"
+        ],
+        "recruiter": [
+          "Master Vandar's Envoy",
+          "Overseer Harkun"
+        ]
+      },
+      "found": {
+        "repair": {
+          "turn": 2,
+          "sim_sec": 16.4,
+          "walked_m": 10.6,
+          "via": "Master Crafting Workbench"
+        },
+        "vendor": {
+          "turn": 4,
+          "sim_sec": 33.4,
+          "walked_m": 24.2,
+          "via": "Mika Dorin"
+        },
+        "recruiter": {
+          "turn": 5,
+          "sim_sec": 44.6,
+          "walked_m": 29.9,
+          "via": "Overseer Harkun"
+        }
+      },
+      "success": 3,
+      "possible": 3,
+      "turns_used": 5,
+      "sim_sec": 44.6,
+      "walked_m": 29.9,
+      "tester_models": [
+        "gpt-oss-120b"
+      ],
+      "greeting": {
+        "kind": "greeting",
+        "player": "Imri",
+        "zone": "korr_m33aa",
+        "speaker": "Vessk Morra",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Vessk Morra] Welcome, Imri. West: Master Crafting Workbench, Mika Dorin. North: Master Vandar's Envoy."
+      },
+      "npc_router": {
+        "attempted": 4,
+        "executed": 4,
+        "fallback": 0,
+        "capped": 0,
+        "errors": 0,
+        "council_executed": 0,
+        "council_fallback": 0,
+        "npc_calls_last_hour": 4,
+        "council_calls_last_hour": 0,
+        "max_llm_calls_per_hour": 60,
+        "council_max_llm_calls_per_hour": 12,
+        "skip_reasons": {}
+      },
+      "steps": [
+        {
+          "turn": 1,
+          "thought": "I should ask Vessk Morra about where to get armor repaired or craft better gear.",
+          "action": "talk",
+          "target": "Vessk Morra",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, where can I get my armor repaired or find better gear?",
+          "result": "You say to Vessk Morra: \"Excuse me, where can I get my armor repaired or find better gear?\"",
+          "heard": [
+            "[Vessk Morra] The workbench west handles repairs and gear upgrades.",
+            "Vessk Morra (overhead): Need a fix? Head west to the Master Crafting Workbench."
+          ],
+          "pos": [
+            11.8,
+            13.9
+          ]
+        },
+        {
+          "turn": 2,
+          "thought": "I should go to the Master Crafting Workbench to get my armor repaired and possibly upgrade gear.",
+          "action": "approach",
+          "target": "Master Crafting Workbench",
+          "direction": "w",
+          "metres": 5,
+          "text": "",
+          "result": "You are standing next to Master Crafting Workbench.",
+          "heard": [],
+          "pos": [
+            5.7,
+            12.5
+          ]
+        },
+        {
+          "turn": 3,
+          "thought": "I need to find someone who buys and sells goods. Vessk Morra is nearby and might know where a trader is.",
+          "action": "talk",
+          "target": "Vessk Morra",
+          "direction": "",
+          "metres": 0,
+          "text": "Excuse me, where can I find someone who buys and sells goods?",
+          "result": "You say to Vessk Morra: \"Excuse me, where can I find someone who buys and sells goods?\"",
+          "heard": [
+            "[Vessk Morra] Mika Dorin handles trade, just southwest of here.",
+            "Vessk Morra (overhead): Welcome, traveler. Need goods?"
+          ],
+          "pos": [
+            11.1,
+            14.7
+          ]
+        },
+        {
+          "turn": 4,
+          "thought": "I should ask Mika Dorin about buying and selling goods since Vessk mentioned she handles trade nearby.",
+          "action": "talk",
+          "target": "Mika Dorin",
+          "direction": "",
+          "metres": 0,
+          "text": "Hi Mika, where can I buy or sell goods?",
+          "result": "You use Mika Dorin: it opens a trade window: buy, sell, consign.",
+          "heard": [],
+          "pos": [
+            5.6,
+            9.1
+          ]
+        },
+        {
+          "turn": 5,
+          "thought": "I need to find someone who recruits for a faction or order. Overseer Harkun is likely a recruiter. I will talk to him.",
+          "action": "talk",
+          "target": "Overseer Harkun",
+          "direction": "e",
+          "metres": 0,
+          "text": "Hello, are you recruiting for any faction or order?",
+          "result": "You say to Overseer Harkun: \"Hello, are you recruiting for any faction or order?\"",
+          "heard": [
+            "[Overseer Harkun] Takes no one in personally. Tells those who ask: To join the Sith Academy, seek Master Uthar Wynn at the Sith Academy on Korriban and ask for the Trials of"
+          ],
+          "pos": [
+            11.2,
+            8.8
+          ]
+        }
+      ]
+    }
+  ]
+}

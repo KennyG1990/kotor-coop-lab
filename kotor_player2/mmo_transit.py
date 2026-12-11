@@ -1216,6 +1216,8 @@ class TransitAndHudMixin:
         self.patrols = []
         self.boss = None
         self.hub_legends = {}
+        self._pending_greetings = {}
+        self._npc_focus = {}
         self.roaming_bots = {}
         self.container_timers = {}
         self.trials = {}

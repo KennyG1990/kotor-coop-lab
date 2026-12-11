@@ -787,6 +787,7 @@ class ProgressionAndQuestsMixin:
         """Run NPC speech through canonical dossier + async (or offline fast-path) PDVA sync."""
         g = (guest_entry or {}).get('guest') or {}
         gname = g.get('name') or (guest_entry or {}).get('name') or 'Traveller'
+        self._set_conversation_partner(gname, npc_rec, time.monotonic())
         dossier = story_mod.build_npc_ground_truth_dossier(
             self, npc_rec, gname, guest_entry, speech,
             check_inventory_fn=self._check_quest_inventory_item,
@@ -1037,6 +1038,9 @@ class ProgressionAndQuestsMixin:
         role = legend_rec.get('role')
         prec = self._ensure_player(gname)
         lvl = self._effective_level(guest_entry)
+        self._set_conversation_partner(gname, legend_rec, time.monotonic())
+        if role == 'greeter':
+            return self._dispatch_grounded_npc_dialogue(guest_entry, legend_rec, speech)
         if speech:
             if role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech) or fid:
                 return self._dispatch_grounded_npc_dialogue(guest_entry, legend_rec, speech)
@@ -1051,7 +1055,8 @@ class ProgressionAndQuestsMixin:
             if role in ('jedi', 'sith'):
                 target_f = 'jedi_order' if role == 'jedi' else 'sith_academy'
                 spec_o = factions_mod.FACTION_BY_ID[target_f]
-                self._say(factions_mod.format_faction_lore_lead(spec_o, galaxy_mode=self.config.galaxy_mode))
+                self._say(f"[{legend_rec['name']}] "
+                          + factions_mod.format_faction_lore_lead(spec_o, galaxy_mode=self.config.galaxy_mode))
                 return dict(joined=False, reason='lore_gate_required', faction=target_f)
             return None
 

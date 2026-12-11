@@ -61,6 +61,16 @@ def _build_player_relation(ctx: dict) -> str:
     )
 
 
+def _need_area_card(ctx: dict) -> tuple[bool, str]:
+    if str(ctx.get('area_text') or '').strip():
+        return True, ''
+    return False, 'no_area_card'
+
+
+def _build_area_card(ctx: dict) -> str:
+    return str(ctx.get('area_text') or '')
+
+
 def _need_can_induct(ctx: dict) -> tuple[bool, str]:
     npc = ctx.get('npc') or {}
     if str(npc.get('role') or '') == 'leader' and bool(npc.get('faction_id')):
@@ -181,6 +191,7 @@ DEFAULT_PROMPT_BLOCKS: tuple[PromptBlock, ...] = (
     PromptBlock('identity', lambda _ctx: (True, ''), _build_identity, required=True, priority=100),
     PromptBlock('player_relation', lambda _ctx: (True, ''), _build_player_relation, required=True, priority=95),
     PromptBlock('honesty_grounding', lambda _ctx: (True, ''), _build_honesty, required=True, priority=90),
+    PromptBlock('area_knowledge', _need_area_card, _build_area_card, required=False, priority=85),
     PromptBlock('negotiation_band', _need_negotiation, _build_negotiation, required=False, priority=80),
     PromptBlock('faction_induction', _need_can_induct, _build_induction, required=False, priority=75),
     PromptBlock('active_contracts', _need_active_contract, _build_contracts, required=False, priority=70),

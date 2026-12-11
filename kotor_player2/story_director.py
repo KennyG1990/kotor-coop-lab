@@ -25,6 +25,7 @@ from . import (
     ailive_compiler as compiler_mod,
     ailive_decisions as dec_mod,
     ailive_gossip as gossip_mod,
+    area_card as area_mod,
     destiny as destiny_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
@@ -663,8 +664,14 @@ class StoryDirector:
 def _induction_status_for_npc(daemon, npc_rec: dict, pname: str, prec: dict, lvl: int, *,
                               has_item_map: dict[str, bool] | None = None) -> dict:
     fid = str(npc_rec.get('faction_id') or '').strip().lower()
+    order = {'jedi': 'jedi_order', 'sith': 'sith_academy'}.get(str(npc_rec.get('role') or ''))
+    if not fid and order:
+        gmode = str(getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1')
+        lead = factions_mod.format_faction_lore_lead(factions_mod.FACTION_BY_ID[order], galaxy_mode=gmode)
+        # The NPC's own words: models tend to repeat this field as it stands.
+        return dict(status='none', faction_id='', detail=lead)
     if not fid or npc_rec.get('role') != 'leader':
-        return dict(status='none', faction_id='', detail='Not a faction induction recruiter.')
+        return dict(status='none', faction_id='', detail='I take no recruits myself.')
     fspec = factions_mod.FACTION_BY_ID.get(fid)
     if fspec is None:
         return dict(status='none', faction_id='', detail='Unknown faction.')
@@ -807,6 +814,10 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             for i, o in enumerate(offers[:3])
         ],
     )
+    listener = (guest_entry.get('guest') or {}).get('position') if isinstance(guest_entry, dict) else None
+    card = area_mod.build_area_card(daemon, from_pos=listener or npc_rec.get('pos'))
+    dossier['area_card'] = card
+    dossier['area_text'] = area_mod.format_area_card(card)
     tone = dec_mod.read_player_tone(speech)
     dossier['tone'] = tone
     npc_cards = getattr(daemon, 'npc_cards', None)
@@ -832,7 +843,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
         dossier['zone_owner'] = str((terr_snap or {}).get('owner') or '')
         dossier['zone_challenger'] = str((terr_snap or {}).get('challenger') or '')
         dossier['capture_progress'] = _safe_float((terr_snap or {}).get('progress'), 0.0, minimum=0.0)
-        compiled = compiler_mod.compile_npc_prompt(dossier)
+        compiled = compiler_mod.compile_npc_prompt(dossier, max_chars=2200)
         dossier['compiled_prompt'] = compiled['system_prompt']
         dossier['prompt_telemetry'] = {
             'included_blocks': compiled['included_blocks'],
@@ -904,6 +915,15 @@ def build_offline_npc_pdva(dossier: dict, speech: str) -> dict:
             mood='conspiratorial',
         )
 
+    card = dossier.get('area_card') or {}
+    if role == 'greeter' and card.get('places'):
+        return dict(
+            reply=area_mod.fallback_directions(card, str(player.get('name') or 'traveller'))[:220],
+            npc_bark='',
+            proposed_action='none',
+            offer_index=-1,
+            mood='warm',
+        )
     deeds = player.get('recent_deeds') or []
     deed_ref = f" Word of '{deeds[-1]}' reached {dossier.get('planet')}." if deeds else ''
     return dict(
@@ -1002,8 +1022,8 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
             if offers[idx]['title'] not in reply and 'job board' not in reply.lower():
                 reply = _append_chat_tag(
                     reply,
-                    f" ({offers[idx]['title'][:42]} - job board #{idx + 1})",
-                    f" (job board #{idx + 1})",
+                    f" It's on the job board: {offers[idx]['title'][:42]}.",
+                    " It's on the job board.",
                     max_body_chars,
                     max_body_bytes,
                 )
@@ -1028,8 +1048,8 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
         ):
             reply = _append_chat_tag(
                 reply,
-                f" ({str(offers[0].get('title') or '')[:42]} - job board)",
-                " (job board)",
+                f" The job board has work: {str(offers[0].get('title') or '')[:42]}.",
+                " The job board has work.",
                 max_body_chars,
                 max_body_bytes,
             )

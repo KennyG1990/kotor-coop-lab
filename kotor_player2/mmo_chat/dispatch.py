@@ -169,6 +169,10 @@ class ChatDispatchMixin:
             vlow = verb.lower()
             admin_tool = vlow in _ADMIN_VERBS and self._is_admin_player(speaker)
             if vlow not in _CHAT_VERBS and not admin_tool:
+                partner = self._conversation_partner(speaker, guest, now)
+                if partner is not None:
+                    self._dispatch_grounded_npc_dialogue(guest, partner, msg)
+                    continue
                 low_msg = msg.lower()
                 pool_npcs = list(self.hub_legends.values())
                 if isinstance(self.quest_broker, dict):

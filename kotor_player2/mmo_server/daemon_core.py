@@ -66,6 +66,10 @@ class DaemonCoreMixin:
         self._vanilla_entry_pos = None
         self.districts = {}       # district_name -> (x, y, z)
         self.hub_legends = {}     # tag -> dict(id, role, name, tag, talkRequests)
+        self._pending_greetings = {}  # player -> dict(due, expires): the hub greeter has yet to meet them
+        self._npc_focus = {}      # player (lower) -> (npc tag, until): the hub NPC they are talking to
+        self._next_ambient_at = 0.0
+        self.guide_log = []       # greetings and overheard remarks, newest last (GUIDE-2 evidence)
         self.roaming_bots = {}    # tag -> dict(...)
         self.container_timers = {}
         self.containers_stripped = 0

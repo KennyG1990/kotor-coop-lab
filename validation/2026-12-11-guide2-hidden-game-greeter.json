@@ -1,0 +1,119 @@
+{
+  "zone": "tar_m02aa",
+  "passed": 5,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Greeter stands at the arrival point, alive and not hostile",
+      "passed": true,
+      "detail": {
+        "name": "Sergeant Orlen Vasce",
+        "id": 204,
+        "dist_to_arrival_m": 2.28,
+        "engine": {
+          "tag": "p2legend_hub_greeter",
+          "name": "Sergeant Orlen Vasce",
+          "faction": 5,
+          "hostile": false,
+          "dead": false,
+          "hp": 120
+        }
+      }
+    },
+    {
+      "name": "Newcomer greeted once by Player2, naming real places and no command",
+      "passed": true,
+      "detail": {
+        "line": "[Sergeant Orlen Vasce] Welcome, recruit. West's Master Crafting Workbench, northwest's Larrim and Master Vandar's Envoy, both close by. Need anything else?",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "places_named": [
+          "Master Crafting Workbench",
+          "Larrim",
+          "Master Vandar's Envoy"
+        ]
+      }
+    },
+    {
+      "name": "Plain question answered from the area card (repair)",
+      "passed": true,
+      "detail": {
+        "question": "where could I get my armour fixed?",
+        "reply": "[Sergeant Orlen Vasce] Head west to the Master Crafting Workbench for repairs.",
+        "direction": {
+          "card": "to the west, close by",
+          "said": [
+            "west"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Plain question answered from the area card (jedi)",
+      "passed": true,
+      "detail": {
+        "question": "I want to train with the Jedi. Who should I talk to?",
+        "reply": "[Sergeant Orlen Vasce] Seek Master Vandar's Envoy northwest, he guides Jedi hopefuls.",
+        "direction": null
+      }
+    },
+    {
+      "name": "Rendered frame from the newcomer client",
+      "passed": true,
+      "detail": {
+        "size": [
+          1024,
+          768
+        ],
+        "mean_luma": 59.12,
+        "png": "guide2-newcomer.png"
+      }
+    }
+  ],
+  "evidence": {
+    "area_card": "AREA (the only places here; directions are from where the listener stands): Ebon Hawk Docking Terminal (to the south, a few steps away): the docking bay; your ship, for travel off-world; Sanctuary Med-Station (to the west, a few steps away): healing; Galactic Operations Console (to the southwest, close by): supplies, the vault bank, character services, travel and group work; Combat Holodeck Terminal (to the southwest, close by): practice fights with nothing at stake; Master Crafting Workbench (to the west, close by): crafting, repairs and schematics; Inspector Garren (to the south, close by): Upper City Arbiter; keeps the job board; Larrim (to the northwest, a short walk): buys, sells and takes consignments; Master Vandar's Envoy (to the northwest, a short walk): speaks for the Jedi Order; tells recruits how to join; Overseer Harkun (to the west, close by): speaks for the Sith; tells recruits how to join. By transit: Upper City Cantina. Dangerous nearby: Lower City Streets, Lower Sewers, Davik's Estate (Exchange).",
+    "greeting": {
+      "kind": "greeting",
+      "player": "Newcomer",
+      "zone": "tar_m02aa",
+      "speaker": "Sergeant Orlen Vasce",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "[Sergeant Orlen Vasce] Welcome, recruit. West's Master Crafting Workbench, northwest's Larrim and Master Vandar's Envoy, both close by. Need anything else?"
+    },
+    "client_chat_after_greeting": [
+      "Server: [ARRIVAL] Newcomer outfitted with Soldier starter gear (7 items equipped/in bag)."
+    ],
+    "area_card_at_questions": "AREA (the only places here; directions are from where the listener stands): Ebon Hawk Docking Terminal (right here): the docking bay; your ship, for travel off-world; Sanctuary Med-Station (to the northwest, close by): healing; Galactic Operations Console (to the southwest, close by): supplies, the vault bank, character services, travel and group work; Combat Holodeck Terminal (to the southwest, close by): practice fights with nothing at stake; Master Crafting Workbench (to the west, close by): crafting, repairs and schematics; Inspector Garren (to the south, close by): Upper City Arbiter; keeps the job board; Larrim (to the northwest, a short walk): buys, sells and takes consignments; Master Vandar's Envoy (to the northwest, a short walk): speaks for the Jedi Order; tells recruits how to join; Overseer Harkun (to the northwest, close by): speaks for the Sith; tells recruits how to join. By transit: Upper City Cantina. Dangerous nearby: Lower City Streets, Lower Sewers, Davik's Estate (Exchange).",
+    "answers": [
+      {
+        "key": "repair",
+        "question": "where could I get my armour fixed?",
+        "reply": "[Sergeant Orlen Vasce] Head west to the Master Crafting Workbench for repairs.",
+        "telemetry_before": null,
+        "telemetry_after": null
+      },
+      {
+        "key": "jedi",
+        "question": "I want to train with the Jedi. Who should I talk to?",
+        "reply": "[Sergeant Orlen Vasce] Seek Master Vandar's Envoy northwest, he guides Jedi hopefuls.",
+        "telemetry_before": null,
+        "telemetry_after": null
+      }
+    ],
+    "router_telemetry": {
+      "attempted": 3,
+      "executed": 3,
+      "fallback": 0,
+      "capped": 0,
+      "errors": 0,
+      "council_executed": 0,
+      "council_fallback": 0,
+      "npc_calls_last_hour": 3,
+      "council_calls_last_hour": 0,
+      "max_llm_calls_per_hour": 60,
+      "council_max_llm_calls_per_hour": 12,
+      "skip_reasons": {}
+    }
+  }
+}

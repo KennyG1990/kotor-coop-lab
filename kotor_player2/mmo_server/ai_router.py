@@ -447,6 +447,7 @@ class SandboxAiRouter:
             f"- Deeds: {deed_lines} | Nemeses: {nemesis_lines} | Past Memory With You: {mem_lines}\n"
             f"- Faction Induction State Here: {ind.get('status')} ({ind.get('detail')})\n"
             f"ACTIVE QUESTS:\n{active_lines}\nAVAILABLE OFFERS HERE:\n{offer_lines}\n"
+            f"{(str(dossier.get('area_text') or '') + chr(10)) if dossier.get('area_text') else ''}"
             f"RULES: Reply in 1-2 vivid in-character KotOR sentences matching exact deeds/alignment/faction state. "
             f"FIRST-PERSON SPOKEN DIALOGUE ONLY (no third-person narration or *actions*, max 135 chars). "
             f"NEVER mention chat commands or invent quests outside ACTIVE/AVAILABLE. "
@@ -547,6 +548,63 @@ class SandboxAiRouter:
                 self._npcCalls['errors'] = int(self._npcCalls['errors']) + 1
             self.record_fallback('council', 'call_error')
             return dict(fallback)
+
+    def voice_hub_greeting(self, packet: dict, *, fallback: dict,
+                           max_tokens: int = 160, wait: int = 25) -> dict:
+        """Have Player2/OpenRouter voice a hub greeter meeting a newcomer, naming only places on the area card."""
+        began = time.monotonic()
+        schema = dict(
+            type='object',
+            additionalProperties=False,
+            properties=dict(
+                spoken=dict(type='string', minLength=6, maxLength=170),
+                npc_bark=dict(type='string', maxLength=72),
+            ),
+            required=['spoken', 'npc_bark'],
+        )
+        pl = packet.get('player') or {}
+        picks = str(packet.get('newcomer_text') or '').strip()
+        point_to = (f"point them to these places a newcomer needs, with their directions: {picks}." if picks
+                    else 'point them to two or three places a newcomer needs, with the directions given.')
+        sys_prompt = (
+            f"ROLEPLAY: YOU are {packet.get('speaker_name')}, {packet.get('speaker_title')}, at {packet.get('zone_label')} "
+            f"({packet.get('planet')}) in Star Wars KotOR. A newcomer, {pl.get('name')} (Lv {pl.get('level')} "
+            f"{pl.get('class_key')}), has just arrived where you stand. Meet them once, in character, and {point_to}\n"
+            f"{packet.get('area_text') or 'AREA: nothing is placed here yet.'}\n"
+            f"RULES: first-person spoken words only, no narration, no *actions*, no name prefix, under 150 characters. "
+            f"Name only places from AREA, with their directions. Never mention commands, menus, buttons, keys or "
+            f"anything outside the story. `npc_bark` is at most 6 spoken words, or empty."
+        )
+        allowed, cap_reason = self.allow_llm_call('npc')
+        if not allowed:
+            fb = dict(fallback)
+            fb['capped'] = True
+            fb['skip_reason'] = cap_reason
+            return fb
+        try:
+            out, model_used, _ = self._call_structured(
+                [
+                    dict(role='system', content=sys_prompt),
+                    dict(role='user', content=f"{pl.get('name')} has just arrived. Greet them."[:200]),
+                ],
+                'sandbox_hub_greeting',
+                schema,
+                lambda v: dict(
+                    spoken=' '.join(str(v['spoken']).split()),
+                    npc_bark=' '.join(str(v.get('npc_bark') or '').split()),
+                ),
+                max_tokens=max_tokens,
+                wait=wait,
+            )
+            out['source'] = self.config.ai_provider
+            out['model'] = model_used
+            out['latency_ms'] = max(1, int(round((time.monotonic() - began) * 1000)))
+            return out
+        except Exception as err:
+            self.record_fallback('npc', 'call_error')
+            fb = dict(fallback)
+            fb['error'] = f'{type(err).__name__}: {err}'[:160]
+            return fb
 
     def voice_quest_beat(self, packet: dict, *, fallback: dict,
                          max_tokens: int = 160, wait: int = 25) -> dict:
