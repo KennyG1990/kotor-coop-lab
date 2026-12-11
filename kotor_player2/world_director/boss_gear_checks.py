@@ -4,7 +4,8 @@ Level 30+ world bosses are tier II. `WORLD_BOSS_CHECKS` names the checks each on
 (the bands below 30 wait for GEARCHECK-2, #271). A boss's checks start when its fight does (the boss below full
 health with a living player near it), run on `flashpoint.BossGearCheck`'s schedule (warned 3 s ahead, then lethal to
 everyone it leaves unprotected), and stop when the boss dies or the fight breaks off. The world names the threat once
-per boss life, when the fight starts. Off when the server's `boss_gear_checks` is off.
+per boss life, when the fight starts. When one of a boss's checks fires, the others wait at least 10 s
+(`flashpoint.run_spaced_checks`). Off when the server's `boss_gear_checks` is off.
 """
 from __future__ import annotations
 
@@ -27,6 +28,17 @@ def _zakkeg_goring_charge() -> fp_mod.BossGearCheck:
     )
 
 
+def _zakkeg_paralysing_bellow() -> fp_mod.BossGearCheck:
+    return fp_mod.BossGearCheck(
+        'stasis', 'the Elder Dxun Zakkeg', 'Paralysing Bellow',
+        warning=('The elder zakkeg draws a great breath. Its bellow will lock anyone without a stasis dampener '
+                 'where they stand.'),
+        threat='Its bellow freezes its prey for the jaws: only a stasis dampener holds against it.',
+        killed_phrase='The bellow freezes, and the jaws close on', radius=14.0, first_sec=40.0,
+        every_sec=(45.0, 60.0), tag='zakkeg_bellow',
+    )
+
+
 def _storm_sovereign_tempest() -> fp_mod.BossGearCheck:
     return fp_mod.BossGearCheck(
         'lightning', 'the Shattered Storm Sovereign', 'Lightning Tempest',
@@ -38,12 +50,26 @@ def _storm_sovereign_tempest() -> fp_mod.BossGearCheck:
     )
 
 
+def _storm_sovereign_firestorm() -> fp_mod.BossGearCheck:
+    return fp_mod.BossGearCheck(
+        'flame', 'the Shattered Storm Sovereign', 'Firestorm',
+        warning=('The Storm Sovereign sets the sky alight. The firestorm will burn through anyone without a '
+                 'heat-sink weave.'),
+        threat='He sets the storm on fire: only a heat-sink weave holds against its flames.',
+        killed_phrase='The firestorm burns through', radius=14.0, first_sec=45.0, every_sec=(45.0, 60.0),
+        tag='storm_firestorm',
+    )
+
+
 # World boss name (world_director.catalog.BOSS_BY_ZONE) -> the checks it runs, and its row in boss_checks.BOSS_CHECKS.
+# Tier II asks two checks of each boss, from the tier II wards (which drop from tier I): stasis, precision, lightning,
+# flame.
 # The spec's example, the Mandalorian Arena Champion, is listed for 402dxn, a safe HQ where no world boss spawns, so
 # the Precision check went to the Elder Dxun Zakkeg on the same moon (401dxn, level 38).
 WORLD_BOSS_CHECKS = {
-    'Elder Dxun Zakkeg': dict(boss_key='zakkeg', checks=(_zakkeg_goring_charge,)),
-    'Shattered Storm Sovereign': dict(boss_key='storm_sovereign', checks=(_storm_sovereign_tempest,)),
+    'Elder Dxun Zakkeg': dict(boss_key='zakkeg', checks=(_zakkeg_goring_charge, _zakkeg_paralysing_bellow)),
+    'Shattered Storm Sovereign': dict(boss_key='storm_sovereign',
+                                      checks=(_storm_sovereign_tempest, _storm_sovereign_firestorm)),
 }
 
 
@@ -111,7 +137,4 @@ class WorldBossChecks:
             self._announced = True
             for chk in self._checks:
                 chk.announce(self.daemon)
-        started = False
-        for chk in self._checks:
-            started = chk.run(self, bpos, clients, now) or started
-        return started
+        return fp_mod.run_spaced_checks(self, self._checks, bpos, clients, now)

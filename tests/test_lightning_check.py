@@ -55,7 +55,7 @@ def _malachor():
 
 def test_the_lightning_check_reads_electrical_resistance_10():
     assert checks_mod.check_effect('lightning') == 'check:resist:electrical:10'
-    assert checks_mod.BOSS_CHECKS['storm_sovereign'] == dict(tier=2, checks=('lightning',))
+    assert checks_mod.BOSS_CHECKS['storm_sovereign'] == dict(tier=2, checks=('lightning', 'flame'))
     assert BOSS_BY_ZONE['901mal'][0] == 'Shattered Storm Sovereign'
 
 

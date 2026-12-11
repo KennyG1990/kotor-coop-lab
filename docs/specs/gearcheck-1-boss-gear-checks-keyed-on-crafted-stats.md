@@ -95,9 +95,9 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
 | Mind | Immunity: Mind Spells (Mind Ward) | Traya's Mind Shatter; Revan's Dominate; Iziz Inquisitor |
 | Toxin | Immunity: Poison (new Antitoxin Filter) | The krayt's Saliva and venom; the Sewer Alpha Rancor's bile |
 | Terror | Immunity: Fear (new Steadfast Core) | The krayt's Frightful Presence; Dread Lord of Korriban |
-| Stasis | Immunity: Paralysis or Stun (new Stasis Dampener) | Star Forge Malak's Stasis Field; Sith Base Commander |
+| Stasis | Immunity: Paralysis or Stun (new Stasis Dampener) | Star Forge Malak's Stasis Field (built); the Elder Dxun Zakkeg's Paralysing Bellow (built); Sith Base Commander |
 | Void | Force resistance >= DC (Force Conduit, robes) | Nihilus's Force Hunger; Sion's Pain Wave |
-| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Malak's Plasma Vent (fire, built); Storm Sovereign's Lightning Tempest (electrical, built) |
+| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Malak's Plasma Vent (fire, built); Storm Sovereign's Lightning Tempest (electrical, built) and Firestorm (fire, built) |
 | Resolve | A save total >= the check DC | Twin Revans' Force Crush (Fortitude); Nihilus's Wound (Will) |
 | Precision | Immunity: Critical Hits (new Crit Plating) | Elder Dxun Zakkeg's Goring Charge (built; the Arena Champion never spawns, #273) |
 
@@ -147,6 +147,10 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
     Plasma Vent (Star Forge stage 3, the Flame check), his second check beside the Stasis Field, so Malak has the
     two checks tier II asks for. When one of a boss's checks fires, the others wait at least 10 s
     (`run_spaced_checks`), so two lethal checks never share a warning.
+  - Built 2026-12-11: the two tier II world bosses got their second checks, also from tier II wards. The Elder Dxun
+    Zakkeg's Paralysing Bellow is a Stasis check (40 s into the fight, after the Goring Charge). The Shattered Storm
+    Sovereign's Firestorm is a Flame check (45 s in, after the Lightning Tempest). Every tier II boss now runs two
+    checks.
   - The Thermal Weave waits until a boss checks cold, so no ward drops that no fight needs.
 - **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.
   - Proposed as robes only. Every robe needs Jedi Defense (`baseitems.2da` reqfeat0 = 55 in both games), so a

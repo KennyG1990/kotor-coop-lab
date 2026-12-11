@@ -1,0 +1,223 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Shattered Storm Sovereign (Malachor world boss)",
+  "check": "Flame (crafted fire resistance 10)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss storm_flame",
+  "run": "20261211T205209Z",
+  "zone": "901mal (901mal, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "At Malachor world boss, Sink has crafted fire resistance 10 and Bare does not",
+      "passed": true,
+      "detail": {
+        "Sink": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {
+            "fire": 10
+          },
+          "resist": {
+            "fire": 10
+          },
+          "forged": {
+            "ok": true,
+            "guest": "Sink",
+            "id": 240,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211205209",
+            "name": "Sink's Heat-Sunk Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {},
+          "resist": {},
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Shattered Storm Sovereign stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 224,
+        "name": "Shattered Storm Sovereign",
+        "anchor": [
+          85.5,
+          -68.6500015258789,
+          67.32353210449219
+        ]
+      }
+    },
+    {
+      "name": "The boss names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "He sets the storm on fire: only a heat-sink weave holds against its flames."
+      ]
+    },
+    {
+      "name": "Firestorm is warned about 3 s ahead, then kills Bare and Sink holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "flame",
+          "protected": [
+            "Sink"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Sink": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.14
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Sink",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1327310,
+        "mean_rgb": [
+          10.2,
+          14.0,
+          8.4
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "He sets the storm on fire: only a heat-sink weave holds against its flames.",
+          "The Storm Sovereign sets the sky alight. The firestorm will burn through anyone without a heat-sink weave.",
+          "The firestorm burns through Bare. Sink holds firm."
+        ],
+        "admin": [
+          "[CHECK] the Shattered Storm Sovereign checks Lightning (an insulated weave).",
+          "[CHECK] the Shattered Storm Sovereign checks Flame (a heat-sink weave).",
+          "[CHECK] the Shattered Storm Sovereign begins Firestorm (flame).",
+          "[CHECK] the Shattered Storm Sovereign Firestorm (flame): protected ['Sink']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Sink": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {
+          "fire": 10
+        },
+        "resist": {
+          "fire": 10
+        },
+        "forged": {
+          "ok": true,
+          "guest": "Sink",
+          "id": 240,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211205209",
+          "name": "Sink's Heat-Sunk Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {},
+        "resist": {},
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 224,
+      "name": "Shattered Storm Sovereign",
+      "anchor": [
+        85.5,
+        -68.6500015258789,
+        67.32353210449219
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "flame",
+        "protected": [
+          "Sink"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Sink": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.14
+    },
+    "said": [
+      "He sets the storm on fire: only a heat-sink weave holds against its flames.",
+      "The Storm Sovereign sets the sky alight. The firestorm will burn through anyone without a heat-sink weave.",
+      "The firestorm burns through Bare. Sink holds firm."
+    ],
+    "admin": [
+      "[CHECK] the Shattered Storm Sovereign checks Lightning (an insulated weave).",
+      "[CHECK] the Shattered Storm Sovereign checks Flame (a heat-sink weave).",
+      "[CHECK] the Shattered Storm Sovereign begins Firestorm (flame).",
+      "[CHECK] the Shattered Storm Sovereign Firestorm (flame): protected ['Sink']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "storm_flame-after-check.png"
+  ]
+}

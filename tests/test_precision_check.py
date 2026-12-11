@@ -54,7 +54,7 @@ def _arena(checks_on=True, near=True):
 
 def test_the_precision_check_reads_crit_immunity():
     assert checks_mod.check_effect('precision') == 'check:crit'
-    assert checks_mod.BOSS_CHECKS['zakkeg'] == dict(tier=2, checks=('precision',))
+    assert checks_mod.BOSS_CHECKS['zakkeg'] == dict(tier=2, checks=('precision', 'stasis'))
     assert BOSS_BY_ZONE['401dxn'][0] == 'Elder Dxun Zakkeg'
     assert set(wbc.WORLD_BOSS_CHECKS) <= {v[0] for v in BOSS_BY_ZONE.values()}
 

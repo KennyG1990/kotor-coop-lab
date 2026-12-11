@@ -1,0 +1,219 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Elder Dxun Zakkeg (Dxun world boss)",
+  "check": "Stasis (a crafted stasis dampener)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss zakkeg_stasis",
+  "run": "20261211T205049Z",
+  "zone": "401dxn (401dxn, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "At Dxun world boss, Damp has a crafted stasis dampener and Bare does not",
+      "passed": true,
+      "detail": {
+        "Damp": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [
+            "paralysis"
+          ],
+          "check_resist": {},
+          "resist": {},
+          "forged": {
+            "ok": true,
+            "guest": "Damp",
+            "id": 395,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211205049",
+            "name": "Damp's Stasis-Dampened Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {},
+          "resist": {},
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Elder Dxun Zakkeg stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 378,
+        "name": "Elder Dxun Zakkeg",
+        "anchor": [
+          65.05999755859375,
+          -47.619998931884766,
+          80.18639373779297
+        ]
+      }
+    },
+    {
+      "name": "The boss names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "Its bellow freezes its prey for the jaws: only a stasis dampener holds against it."
+      ]
+    },
+    {
+      "name": "Paralysing Bellow is warned about 3 s ahead, then kills Bare and Damp holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "stasis",
+          "protected": [
+            "Damp"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Damp": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.03
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Damp",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1368687,
+        "mean_rgb": [
+          17.2,
+          21.4,
+          11.9
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "Its bellow freezes its prey for the jaws: only a stasis dampener holds against it.",
+          "The elder zakkeg draws a great breath. Its bellow will lock anyone without a stasis dampener where they stand.",
+          "The bellow freezes, and the jaws close on Bare. Damp holds firm."
+        ],
+        "admin": [
+          "[CHECK] the Elder Dxun Zakkeg checks Precision (crit plating).",
+          "[CHECK] the Elder Dxun Zakkeg checks Stasis (a stasis dampener).",
+          "[CHECK] the Elder Dxun Zakkeg begins Paralysing Bellow (stasis).",
+          "[CHECK] the Elder Dxun Zakkeg Paralysing Bellow (stasis): protected ['Damp']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Damp": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [
+          "paralysis"
+        ],
+        "check_resist": {},
+        "resist": {},
+        "forged": {
+          "ok": true,
+          "guest": "Damp",
+          "id": 395,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211205049",
+          "name": "Damp's Stasis-Dampened Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {},
+        "resist": {},
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 378,
+      "name": "Elder Dxun Zakkeg",
+      "anchor": [
+        65.05999755859375,
+        -47.619998931884766,
+        80.18639373779297
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "stasis",
+        "protected": [
+          "Damp"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Damp": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.03
+    },
+    "said": [
+      "Its bellow freezes its prey for the jaws: only a stasis dampener holds against it.",
+      "The elder zakkeg draws a great breath. Its bellow will lock anyone without a stasis dampener where they stand.",
+      "The bellow freezes, and the jaws close on Bare. Damp holds firm."
+    ],
+    "admin": [
+      "[CHECK] the Elder Dxun Zakkeg checks Precision (crit plating).",
+      "[CHECK] the Elder Dxun Zakkeg checks Stasis (a stasis dampener).",
+      "[CHECK] the Elder Dxun Zakkeg begins Paralysing Bellow (stasis).",
+      "[CHECK] the Elder Dxun Zakkeg Paralysing Bellow (stasis): protected ['Damp']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "zakkeg_stasis-after-check.png"
+  ]
+}

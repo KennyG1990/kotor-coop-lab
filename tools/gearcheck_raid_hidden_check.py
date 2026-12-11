@@ -10,6 +10,8 @@ ground is marked, and 3 s later Bare dies and the warded player holds.
     --boss malak     Stasis: Stasis Field, Star Forge stage 3 (sta_m45ad, K1); paralysis immunity (a Stasis Dampener)
     --boss malak_flame  Element (fire): Plasma Vent, Malak's second check (sta_m45ad, K1); fire resistance 10
                      (a Heat-Sink Weave)
+    --boss zakkeg_stasis  Stasis: Paralysing Bellow, the Elder Dxun Zakkeg's second check (401dxn, K2)
+    --boss storm_flame    Element (fire): Firestorm, the Storm Sovereign's second check (901mal, K2)
     --boss zakkeg    Precision: Goring Charge, the Elder Dxun Zakkeg, a world boss on Dxun (401dxn, K2);
                      critical-hit immunity (Crit Plating). The harness wounds the boss so its fight counts as begun.
     --boss storm     Element (lightning): Lightning Tempest, the Shattered Storm Sovereign, a world boss on Malachor
@@ -86,6 +88,12 @@ BOSSES = {
     'storm': dict(LIGHTNING, name='Shattered Storm Sovereign', zone='901mal', module='901mal', game='k2',
                   raid='Malachor world boss', seed=2707, world=True, label='Lightning Tempest',
                   killed='lightning tempest burns through'),
+    'zakkeg_stasis': dict(STASIS, name='Elder Dxun Zakkeg', zone='401dxn', module='401dxn', game='k2',
+                          raid='Dxun world boss', seed=2709, world=True, label='Paralysing Bellow',
+                          killed='jaws close on'),
+    'storm_flame': dict(FLAME, name='Shattered Storm Sovereign', zone='901mal', module='901mal', game='k2',
+                        raid='Malachor world boss', seed=2711, world=True, label='Firestorm',
+                        killed='firestorm burns through'),
 }
 
 
@@ -278,7 +286,10 @@ def main():
             holder = getattr(daemon, 'world_boss_checks', None)
             if holder is None or not holder._checks:
                 raise RuntimeError('the world boss checks did not start')
-            gear_check = holder._checks[0]
+            gear_check = next(c for c in holder._checks if c.key == boss['kind'])
+            for other in holder._checks:
+                if other is not gear_check:
+                    other.next_at = float('inf')     # only the check under test lands in the window
             warning_text = gear_check.warning
         else:
             holder = fp

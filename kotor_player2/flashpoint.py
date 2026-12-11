@@ -2580,14 +2580,17 @@ def malak_flame_check() -> BossGearCheck:
                          first_sec=MALAK_FLAME_FIRST_SEC, every_sec=MALAK_FLAME_EVERY_SEC, tag='malak_flame')
 
 
-def run_spaced_checks(mgr, gear_checks, pos, clients, now: float) -> None:
+def run_spaced_checks(mgr, gear_checks, pos, clients, now: float) -> bool:
     """Run a boss's checks in turn. When one fires, every other waits at least CHECK_SPACING_SEC, so two lethal
-    checks never share a warning."""
+    checks never share a warning. Returns True when a check started."""
+    started = False
     for gear_check in gear_checks:
         if gear_check.run(mgr, pos, clients, now):
+            started = True
             for other in gear_checks:
                 if other is not gear_check and other.next_at is not None:
                     other.next_at = max(other.next_at, now + CHECK_SPACING_SEC)
+    return started
 
 
 def sion_void_check() -> BossGearCheck:

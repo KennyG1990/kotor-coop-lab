@@ -62,8 +62,8 @@ BOSS_CHECKS: dict[str, dict] = {
     'nihilus': dict(tier=3, checks=('void',)),
     'sion': dict(tier=3, checks=('void',)),
     'malak': dict(tier=2, checks=('stasis', 'flame')),
-    'zakkeg': dict(tier=2, checks=('precision',)),   # world boss: the Elder Dxun Zakkeg (401dxn, level 38)
-    'storm_sovereign': dict(tier=2, checks=('lightning',)),   # world boss: Malachor (901mal, level 42)
+    'zakkeg': dict(tier=2, checks=('precision', 'stasis')),   # world boss: the Elder Dxun Zakkeg (401dxn, level 38)
+    'storm_sovereign': dict(tier=2, checks=('lightning', 'flame')),   # world boss: Malachor (901mal, level 42)
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
