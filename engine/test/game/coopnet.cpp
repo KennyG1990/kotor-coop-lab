@@ -8652,6 +8652,7 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_NE("", aoe("circle", 3.0f, "check:telepathy"));
     EXPECT_NE("", aoe("circle", 3.0f, "check"));
 
+    // (A non-item immunity, as a Force power gives, passes a check; only items must be crafted.)
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Permanent);
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Fear), DurationType::Permanent);
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Poison), DurationType::Permanent);
@@ -8687,6 +8688,8 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_TRUE(has("fear"));
     EXPECT_TRUE(has("poison"));
     EXPECT_FALSE(has("stun"));
+    const auto &passes = out.at("check_passes").as_array();
+    EXPECT_EQ(immunities.size(), passes.size()) << "non-item immunities all pass";
     EXPECT_EQ(15, out.at("damage_resistance").as_object().at("electrical").as_int64());
     EXPECT_FALSE(out.at("damage_resistance").as_object().contains("fire"));
     EXPECT_TRUE(out.at("saves").as_object().contains("will"));

@@ -4455,6 +4455,33 @@ bool Creature::hasEffectImmunity(
     return false;
 }
 
+bool Creature::passesGearCheck(ImmunityType immunityType) const {
+    std::optional<bool> craftedCounts;
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
+        if (!applied.hasLiveRuntimeSource() || applied.type() != EffectType::Immunity ||
+            applied.integerParameter(0) != static_cast<int>(immunityType) || !applied.appliesVersus(nullptr)) {
+            continue;
+        }
+        if (applied.durationType() == DurationType::Equipped) {
+            if (auto item = std::dynamic_pointer_cast<Item>(applied.boundCreator())) {
+                if (!item->hasCraftMetadata()) {
+                    continue; // a retail, vendor or dropped item never passes
+                }
+                if (!craftedCounts) {
+                    auto active = craftedImmunities();
+                    craftedCounts = std::find(active.begin(), active.end(), immunityType) != active.end();
+                }
+                if (!*craftedCounts) {
+                    continue; // a dormant crafted ward (past the two-kind cap)
+                }
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 std::vector<ImmunityType> Creature::craftedImmunities(std::vector<ImmunityType> *dormant) const {
     std::vector<std::vector<int>> perItem;
     std::set<const Item *> seen;

@@ -929,6 +929,13 @@ public:
         const Creature *creator = nullptr) const;
     /** GEARCHECK-1: the crafted immunity kinds that count (two at most), and those left dormant. */
     std::vector<ImmunityType> craftedImmunities(std::vector<ImmunityType> *dormant = nullptr) const;
+    /**
+     * GEARCHECK-1: whether this creature passes a boss check of this immunity.
+     * Only crafted gear passes (one of the two active crafted kinds); an
+     * immunity from a retail, vendor or dropped item does not. An immunity
+     * from a non-item source (a Force power, a feat) does.
+     */
+    bool passesGearCheck(ImmunityType immunityType) const;
     int getAbilityEffectModifier(Ability ability) const;
     int getEffectiveAbilityScore(Ability ability) const;
     int getEffectiveAbilityModifier(Ability ability) const;

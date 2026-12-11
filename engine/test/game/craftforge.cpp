@@ -15,6 +15,7 @@
 #include "reone/game/attack.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/d20/skill.h"
+#include "reone/game/effect/immunity.h"
 #include "reone/game/game.h"
 #include "reone/game/itemdescription.h"
 #include "reone/game/object/area.h"
@@ -256,6 +257,59 @@ TEST_F(CraftForgeTest, soft_floor_durability_attenuates_bonuses_below_twenty_but
     wearer->refreshEquippedItems();
     EXPECT_FALSE(armour->isAttenuated());
     EXPECT_TRUE(wearer->hasEffectiveFeat(FeatType::Toughness)) << "repair to 100 restores positive craft feat";
+}
+
+TEST_F(CraftForgeTest, only_crafted_wards_and_non_item_immunity_pass_a_gear_check) {
+    auto wearer = addCreature();
+
+    // A crafted armour carrying three immunity kinds: the first two are active, the third is dormant.
+    auto armour = makeBaseItem(kArmour, "cr_ward_plate");
+    std::vector<Item::PropertyEntry> props;
+    for (auto type : {ImmunityType::Poison, ImmunityType::Paralysis, ImmunityType::Stun}) {
+        Item::PropertyEntry ward;
+        ward.chanceAppear = 100;
+        ward.propertyName = static_cast<uint16_t>(ItemProperty::Immunity);
+        ward.subtype = static_cast<uint16_t>(type);
+        props.push_back(ward);
+    }
+    armour->setCraftMetadata("cr_ward_1", "Warded Plate", "Forged by Lyra", 0, 100, std::move(props));
+    ASSERT_TRUE(wearer->equip(InventorySlots::body, armour));
+
+    // A retail weapon with the same property kind as a ward: Fear immunity.
+    auto retailGff = Gff::Builder()
+                         .field(Gff::Field::newCExoString("Tag", "retail_fear_blade"))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .field(Gff::Field::newWord("StackSize", 1))
+                         .field(Gff::Field::newList(
+                             "PropertiesList",
+                             {Gff::Builder()
+                                  .field(Gff::Field::newWord("PropertyName", static_cast<uint16_t>(ItemProperty::Immunity)))
+                                  .field(Gff::Field::newWord("Subtype", static_cast<uint16_t>(ImmunityType::Fear)))
+                                  .field(Gff::Field::newByte("CostTable", 0))
+                                  .field(Gff::Field::newWord("CostValue", 0))
+                                  .field(Gff::Field::newByte("UpgradeType", 255))
+                                  .build()}))
+                         .build();
+    auto retail = _game->newItem();
+    retail->deserialize(*retailGff, SerializedIdentityContext::templateResource());
+    ASSERT_FALSE(retail->hasCraftMetadata());
+    ASSERT_TRUE(wearer->equip(InventorySlots::rightWeapon, retail));
+
+    EXPECT_TRUE(wearer->passesGearCheck(ImmunityType::Poison));
+    EXPECT_TRUE(wearer->passesGearCheck(ImmunityType::Paralysis));
+    EXPECT_FALSE(wearer->passesGearCheck(ImmunityType::Stun)) << "a dormant crafted ward does not pass";
+    EXPECT_FALSE(wearer->hasEffectImmunity(ImmunityType::Stun));
+    EXPECT_TRUE(wearer->hasEffectImmunity(ImmunityType::Fear)) << "the retail item still grants its immunity";
+    EXPECT_FALSE(wearer->passesGearCheck(ImmunityType::Fear)) << "but a retail item never passes a check";
+
+    // A non-item source (a Force power's effect) passes.
+    EXPECT_FALSE(wearer->passesGearCheck(ImmunityType::MindSpells));
+    wearer->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Temporary, 30.0f);
+    EXPECT_TRUE(wearer->passesGearCheck(ImmunityType::MindSpells));
+
+    // Taking the armour off removes its wards.
+    ASSERT_TRUE(wearer->takeEquippedItem(armour));
+    EXPECT_FALSE(wearer->passesGearCheck(ImmunityType::Poison));
 }
 
 TEST_F(CraftForgeTest, damage_vulnerability_tooltip_formats_percentage_instead_of_raw_row) {

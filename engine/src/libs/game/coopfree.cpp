@@ -5723,6 +5723,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         std::map<std::string, std::vector<std::string>> immuneTo; // GEARCHECK-1
         boost::json::array protectedNames;
         boost::json::array unprotectedNames;
+        boost::json::array uncraftedNames;
         boost::json::object venomStacks;
         boost::json::array savedNames;
         boost::json::array frightenedNames;
@@ -5841,11 +5842,17 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     if (creature->isDead()) {
                         continue;
                     }
+                    // Only crafted gear passes (GEARCHECK-1 decision 2). A player whose
+                    // only immunity comes from a retail item is unprotected, and named
+                    // in "uncrafted" so the host can say why.
                     auto immunity = gearCheckImmunities().at(part.word);
-                    if (creature->hasEffectImmunity(immunity)) {
+                    if (creature->passesGearCheck(immunity)) {
                         protectedNames.push_back(boost::json::value(client.name));
                     } else {
                         unprotectedNames.push_back(boost::json::value(client.name));
+                        if (creature->hasEffectImmunity(immunity)) {
+                            uncraftedNames.push_back(boost::json::value(client.name));
+                        }
                     }
                     hit = true;
                 }
@@ -5872,6 +5879,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (!protectedNames.empty() || !unprotectedNames.empty()) {
             out["protected"] = std::move(protectedNames);
             out["unprotected"] = std::move(unprotectedNames);
+            if (!uncraftedNames.empty()) {
+                out["uncrafted"] = std::move(uncraftedNames);
+            }
         }
         if (!savedNames.empty() || !frightenedNames.empty()) {
             out["saved"] = std::move(savedNames);
@@ -5941,6 +5951,14 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
         out["crafted_immunities"] = std::move(craftedActive);
         out["dormant_immunities"] = std::move(craftedDormant);
+        // The checks this player passes: crafted wards (within the cap) and non-item sources only.
+        boost::json::array checkPasses;
+        for (const auto &[name, type] : gearCheckImmunities()) {
+            if (creature->passesGearCheck(type)) {
+                checkPasses.push_back(boost::json::value(name));
+            }
+        }
+        out["check_passes"] = std::move(checkPasses);
         static const std::pair<const char *, DamageType> kTypes[] {
             {"physical", DamageType::Physical}, {"acid", DamageType::Acid}, {"cold", DamageType::Cold},
             {"electrical", DamageType::Electrical}, {"fire", DamageType::Fire}, {"sonic", DamageType::Sonic},
