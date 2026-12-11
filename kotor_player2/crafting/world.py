@@ -148,4 +148,18 @@ def apply_death_wear(daemon, pname: str, cid, *, delta: int = -10) -> None:
                 warned.append(f"{row.get('name')} ({dur}/100)")
         mgr._save_unlocked()
     if warned:
-        daemon._say(f"[WEAR WARNING] {pname}: {', '.join(warned)} <20/100 (bonuses attenuated).")
+        wear_warning(daemon, pname, warned)
+
+
+def wear_warning(daemon, pname: str, warned: list) -> None:
+    """Tell only the owner, in plain words, that worn-out gear has lost its crafted bonuses (wards included: a boss
+    check no longer counts them, GEARCHECK-1). Admins keep the bracketed line."""
+    one = len(warned) == 1
+    line = (f"Worn out: {', '.join(warned)}. {'Its' if one else 'Their'} crafted bonuses, wards included, stop "
+            f"until {'it is' if one else 'they are'} repaired.")
+    if hasattr(daemon, '_say_private'):
+        daemon._say_private(pname, None, line)
+    else:
+        daemon._say(line)
+    if hasattr(daemon, '_log_admin'):
+        daemon._log_admin(f"[WEAR WARNING] {pname}: {', '.join(warned)} <20/100 (bonuses attenuated).")

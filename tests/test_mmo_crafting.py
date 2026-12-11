@@ -432,12 +432,19 @@ class MmoCraftingTests(unittest.TestCase):
             cmgr._save_unlocked()
 
             # Repeated death wear floors at 0, attenuates <20, and never deletes item
+            private = []
+            real_private = daemon._say_private
+            daemon._say_private = lambda who, g, text: (private.append((who, text)), real_private(who, g, text))[1]
             for _ in range(12):
                 craft_mod.apply_death_wear(daemon, 'Vex', 1, delta=-10)
             forged_item = next(it for it in host.bags['Vex'] if it.get('craftId') == 'cr00099')
             self.assertEqual(forged_item['durability'], 0)
             self.assertTrue(forged_item['attenuated'])
-            self.assertTrue(any('wear warning' in m.lower() for m in daemon.messages))
+            # The owner is told in plain words; the bracketed line is for admins only (GEARCHECK-1, GUIDE-4).
+            worn = [t for who, t in private if who == 'Vex' and t.startswith('Worn out:')]
+            self.assertTrue(worn, private)
+            self.assertIn('wards included', worn[-1])
+            self.assertFalse([m for m in daemon.messages if '[WEAR WARNING]' in m])
 
             # Negative: zero-credit refusal
             host.wallets['Vex'] = 0

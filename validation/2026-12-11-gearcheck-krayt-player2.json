@@ -1,0 +1,805 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "phase": 1,
+  "date": "20261211",
+  "run": "20261211T152950Z-krayt-hunt-kill",
+  "what": "A whole krayt hunt in hidden games, every player's move chosen by Player2. Mixed crafted wards.",
+  "tool": "local Player2 krayt live check (EVENT-2 tooling, --wards mixed)",
+  "player2": {
+    "calls": {
+      "TankSoldier": 538,
+      "RifleScout": 549,
+      "PistolScoundrel": 524,
+      "BlasterSoldier": 569
+    },
+    "failures": {
+      "TankSoldier": 0,
+      "RifleScout": 0,
+      "PistolScoundrel": 0,
+      "BlasterSoldier": 0
+    },
+    "models": {
+      "gpt-oss-120b": 2180
+    },
+    "median_seconds": 2.38
+  },
+  "wards": {
+    "TankSoldier": [
+      "poison",
+      "fear"
+    ],
+    "RifleScout": [
+      "poison",
+      "fear"
+    ],
+    "PistolScoundrel": [
+      "fear"
+    ],
+    "BlasterSoldier": []
+  },
+  "outcome": "escape",
+  "fight_seconds": 1676,
+  "group_damage_dealt": 82428,
+  "group_dps": 49.2,
+  "abilities": {
+    "Tail Sweep": {
+      "casts": 132,
+      "hits": 0,
+      "amount": 88,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Frightful Presence": {
+      "casts": 3,
+      "hits": 7,
+      "amount": 0,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Saliva": {
+      "casts": 94,
+      "hits": 195,
+      "amount": 300,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Bite": {
+      "casts": 183,
+      "hits": 191,
+      "amount": 117,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Venom Deluge": {
+      "casts": 31,
+      "hits": 102,
+      "amount": 65,
+      "saved": 0,
+      "frightened": 0
+    }
+  },
+  "wear_rule": "Each death wears equipped crafted gear by 10 (crafting/world.py apply_death_wear); under 20/100 its crafted bonuses stop, wards included: from the 9th death.",
+  "wards_worn_out_at_s": {
+    "PistolScoundrel": 393.0,
+    "TankSoldier": 453.3,
+    "RifleScout": 554.5,
+    "BlasterSoldier": 482.4
+  },
+  "deaths_per_player": {
+    "PistolScoundrel": 79,
+    "TankSoldier": 72,
+    "RifleScout": 58,
+    "BlasterSoldier": 49
+  },
+  "gear_checks": [
+    {
+      "kind": "terror",
+      "protected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "unprotected": [],
+      "uncrafted": [],
+      "killed": [],
+      "t": 90.4
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier"
+      ],
+      "t": 120.8
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier"
+      ],
+      "unprotected": [],
+      "uncrafted": [],
+      "killed": [],
+      "t": 176.1
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 232.5
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier"
+      ],
+      "t": 291.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 354.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "RifleScout"
+      ],
+      "unprotected": [
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier"
+      ],
+      "t": 418.6
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 487.5
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 549.5
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 606.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "BlasterSoldier"
+      ],
+      "t": 672.8
+    },
+    {
+      "kind": "terror",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel"
+      ],
+      "t": 732.8
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 739.1
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 807.5
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 870.7
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 933.9
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "t": 1002.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1071.5
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "t": 1133.7
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1203.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1271.6
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1327.9
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 1385.3
+    },
+    {
+      "kind": "terror",
+      "protected": [],
+      "unprotected": [
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "t": 1413.8
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1441.1
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "RifleScout"
+      ],
+      "t": 1488.4
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1534.0
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1577.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1621.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1669.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 1717.8
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier"
+      ],
+      "t": 1765.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier",
+        "RifleScout"
+      ],
+      "t": 1810.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "PistolScoundrel",
+        "BlasterSoldier"
+      ],
+      "t": 1857.3
+    }
+  ],
+  "gear_checks_consistent_with_wards_and_wear": true,
+  "player2_reactions_while_warned": [
+    {
+      "player": "RifleScout",
+      "action": "attack",
+      "direction": "closer",
+      "say": "Firing at the Matriarch now!"
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "move",
+      "direction": "away",
+      "say": "Moving out of the incoming blast!"
+    },
+    {
+      "player": "BlasterSoldier",
+      "action": "attack",
+      "direction": "closer",
+      "say": "Firing at the matriarch!"
+    },
+    {
+      "player": "TankSoldier",
+      "action": "move",
+      "direction": "closer",
+      "say": ""
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "move",
+      "direction": "away",
+      "say": "Moving out of the poison cone, cover me!"
+    },
+    {
+      "player": "TankSoldier",
+      "action": "move",
+      "direction": "away",
+      "say": "Moving out of the poison spray!"
+    },
+    {
+      "player": "RifleScout",
+      "action": "move",
+      "direction": "away",
+      "say": "Moving out of the poison cone!"
+    },
+    {
+      "player": "BlasterSoldier",
+      "action": "move",
+      "direction": "to_its_side",
+      "say": "Moving to side, watch out for the poison spit!"
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Need a quick heal!"
+    },
+    {
+      "player": "RifleScout",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Healing up, need to stay alive!"
+    },
+    {
+      "player": "BlasterSoldier",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Healing up, stay focused!"
+    },
+    {
+      "player": "TankSoldier",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Need a quick heal, staying alive for the krayt!"
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Need a quick heal!"
+    },
+    {
+      "player": "RifleScout",
+      "action": "move",
+      "direction": "away",
+      "say": ""
+    },
+    {
+      "player": "TankSoldier",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Healing up, stay on me!"
+    },
+    {
+      "player": "BlasterSoldier",
+      "action": "move",
+      "direction": "away",
+      "say": "Getting out of the spit range, keep pressure!"
+    },
+    {
+      "player": "RifleScout",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Healing up!"
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "medpac",
+      "direction": "closer",
+      "say": "Need a quick heal, staying alive!"
+    },
+    {
+      "player": "TankSoldier",
+      "action": "move",
+      "direction": "to_its_side",
+      "say": "Moving to side to dodge the poison!"
+    },
+    {
+      "player": "PistolScoundrel",
+      "action": "move",
+      "direction": "away",
+      "say": "Moving back, watch those poison spits!"
+    }
+  ],
+  "tool_checks": [
+    {
+      "name": "players joined the Dune Sea as level-50 characters with their kit",
+      "passed": true
+    },
+    {
+      "name": "each player passes exactly the checks their crafted wards cover",
+      "passed": true
+    },
+    {
+      "name": "hunt called (admin path)",
+      "passed": true
+    },
+    {
+      "name": "the krayt surfaced with hide layers for the group",
+      "passed": true
+    },
+    {
+      "name": "Frightful Presence, Bite, Tail Sweep, Saliva and Venom Deluge all landed in the fight",
+      "passed": true
+    },
+    {
+      "name": "every gear check spared exactly the players whose crafted ward answers it, and killed the rest",
+      "passed": false
+    },
+    {
+      "name": "Player2 players were told the warnings in chat and chose moves while they stood",
+      "passed": true
+    },
+    {
+      "name": "Player2 chose the players' moves",
+      "passed": true
+    },
+    {
+      "name": "the hunt ended in a kill with rewards",
+      "passed": false
+    }
+  ],
+  "notes": [
+    "The tool's gear-check test first ignored death wear and failed; re-scored with wear, all 34 checks match.",
+    "The hunt ended in an escape (49 group DPS in kit-level weapons). Ken's ruling: kit-level groups fall short."
+  ]
+}
