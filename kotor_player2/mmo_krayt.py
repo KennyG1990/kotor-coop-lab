@@ -31,6 +31,11 @@ from . import flashpoint as flashpoint_mod, mmo_raids as raids_mod
 KRAYT_ZONE_ID = 'tat_m18aa'
 KRAYT_TEMPLATE = 'g_kraytdragon01'
 KRAYT_NAME = 'Elder Krayt Matriarch'
+
+
+def _names(names) -> str:
+    names = [str(n) for n in names]
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1] if names else ''
 ADD_TEMPLATE = 'g_wraid01'
 
 DEFAULT_INTERVAL_SEC = 14400
@@ -157,6 +162,13 @@ class KraytHuntManager:
     def _say(self, daemon, text: str) -> None:
         if hasattr(daemon, '_say'):
             daemon._say(text)
+
+    def _callout(self, daemon, seen: str, admin: str = '') -> None:
+        """A fight callout (#268): players hear what they see, in plain words; admins also get the raw line with its
+        numbers."""
+        self._say(daemon, seen)
+        if admin and hasattr(daemon, '_log_admin'):
+            daemon._log_admin(admin)
 
     def _op(self, daemon, *args):
         try:
@@ -371,9 +383,17 @@ class KraytHuntManager:
             elif name in (res.get('frightened') or ()):
                 feared.append(name)
         msg = f'[KRAYT] Frightful Presence! The {KRAYT_NAME} roars across the dunes.'
+        seen = 'The krayt roars, and the dunes shake.'
         if feared:
             msg += f" Frightened: {', '.join(feared)}."
-        self._say(daemon, msg)
+            seen += f" {_names(feared)} {'freezes' if len(feared) == 1 else 'freeze'} in fear."
+        self._callout(daemon, seen, msg)
+
+    def _layer_breaks(self, daemon, hunt) -> None:
+        left, total = hunt['layers_left'], hunt['layers_total']
+        rest = {1: 'one layer of hide is left', 2: 'two layers of hide are left', 3: 'three layers of hide are left'}
+        self._callout(daemon, f"A plate of the krayt's hide cracks away: {rest.get(left, f'{left} layers of hide are left')}.",
+                      f"[KRAYT] A hide layer breaks! {left} of {total} remain.")
 
     def _bite(self, daemon, hunt, engaged, kobj) -> None:
         target = int(kobj.get('attackTarget') or 0)
@@ -385,7 +405,8 @@ class KraytHuntManager:
         res = self._aoe(daemon, 'circle', pos, 0.8, 0, 360, amount, 'damage+venom:1')
         stacks = (res.get('venom') or {}).get(name)
         if stacks:
-            self._say(daemon, f'[KRAYT] Bite! {name} takes {amount} and Krayt Venom x{stacks}.')
+            self._callout(daemon, f"The krayt's jaws close on {name}; its venom burns.",
+                          f'[KRAYT] Bite! {name} takes {amount} and Krayt Venom x{stacks}.')
 
     def _tail_sweep(self, daemon, hunt, engaged, kpos, kobj, now) -> None:
         facing = rear_cone_deg(float(kobj.get('facing') or 0.0))
@@ -403,7 +424,8 @@ class KraytHuntManager:
         amount = int(round(SALIVA_SHARE * self._reference_hp(engaged, self._last_by_id)))
         self._telegraph(daemon, 'krayt_saliva', 'cone', kpos, SALIVA_RADIUS_M, facing, SALIVA_ARC_DEG, SALIVA_WINDUP_MS,
                         amount, 'damage+venom:3', 'Poisonous Saliva', now)
-        self._say(daemon, f'[KRAYT] The {KRAYT_NAME} rears toward {name} - Poisonous Saliva! Step aside!')
+        self._callout(daemon, f'The krayt rears toward {name}, spitting poisonous saliva. Step aside!',
+                      f'[KRAYT] The {KRAYT_NAME} rears toward {name} - Poisonous Saliva! Step aside!')
 
     def _telegraph(self, daemon, prefix, shape, pos, radius, facing, arc, dur_ms, amount, effect, label, now) -> None:
         if self.telegraphs is None:
@@ -411,7 +433,9 @@ class KraytHuntManager:
 
         def resolved(res, hits, _label=label, _amount=amount):
             if hits:
-                self._say(daemon, f"[KRAYT] {_label} hits {', '.join(str(h) for h in hits)} for {_amount}.")
+                what = {'Tail Sweep': 'The tail sweep', 'Poisonous Saliva': 'The saliva'}.get(_label, f'The {_label.lower()}')
+                self._callout(daemon, f"{what} catches {_names([str(h) for h in hits])}.",
+                              f"[KRAYT] {_label} hits {', '.join(str(h) for h in hits)} for {_amount}.")
 
         self.telegraphs.spawn(
             self.telegraphs.next_id(prefix), shape, pos, radius, facing_deg=facing, arc_deg=arc, dur_ms=dur_ms,
@@ -540,7 +564,7 @@ class KraytHuntManager:
                 hunt['layers_left'] -= 1
                 hunt['hp'] = LAYER_HP
                 if self._respawn_at(daemon, hunt, kpos, LAYER_HP):
-                    self._say(daemon, f"[KRAYT] A hide layer breaks! {hunt['layers_left']} of {hunt['layers_total']} remain.")
+                    self._layer_breaks(daemon, hunt)
                 else:
                     self.stop(daemon, now=now, reason='ended (the krayt was lost)')
                 return
@@ -554,7 +578,7 @@ class KraytHuntManager:
             if hunt['layers_left'] == 1:
                 self._op(daemon, 'min_one_hp', kid, 0)
             hp = LAYER_HP
-            self._say(daemon, f"[KRAYT] A hide layer breaks! {hunt['layers_left']} of {hunt['layers_total']} remain.")
+            self._layer_breaks(daemon, hunt)
         hunt['hp'] = hp
 
         engaged = self._engaged(clients, by_id, kpos, ENGAGE_RADIUS_M)
@@ -567,7 +591,8 @@ class KraytHuntManager:
             hunt['pulled'] = False
             if self._respawn_at(daemon, hunt, hunt['anchor'], LAYER_HP):
                 hunt['last_near_at'] = now
-                self._say(daemon, f'[KRAYT] With no hunters near, the {KRAYT_NAME} sinks back to its lair. The current layer mends.')
+                self._callout(daemon, 'With no hunters near, the krayt sinks back into the sand; its torn hide mends.',
+                              f'[KRAYT] With no hunters near, the {KRAYT_NAME} sinks back to its lair. The current layer mends.')
             else:
                 self.stop(daemon, now=now, reason='ended (the krayt was lost)')
             return
@@ -592,7 +617,9 @@ class KraytHuntManager:
         if phase != hunt['phase']:
             hunt['phase'] = phase
             names = {2: 'Sand Swimmer', 3: 'Death Throes'}
-            self._say(daemon, f"[KRAYT] Phase {phase}: {names.get(phase, '')}!")
+            self._callout(daemon, {2: 'The krayt dives and swims through the sand!',
+                                   3: 'The krayt thrashes in its death throes!'}.get(phase, 'The krayt changes its fight!'),
+                          f"[KRAYT] Phase {phase}: {names.get(phase, '')}!")
             self._frightful_presence(daemon, hunt, engaged, kpos)
             if phase == 3:
                 hunt['next_frenzy_at'] = now + FRENZY_EVERY_SEC
@@ -603,11 +630,13 @@ class KraytHuntManager:
                 hunt['next_frenzy_at'] = now + FRENZY_EVERY_SEC
                 self._op(daemon, 'tune_npc', kid, '-', '-', 'raid_boss', '-', '-', '-',
                          f"{self._dmg_mult(daemon, hunt['frenzy_stacks']):.3f}")
-                self._say(daemon, f"[KRAYT] Frenzy x{hunt['frenzy_stacks']}: the {KRAYT_NAME} hits harder!")
+                self._callout(daemon, "The krayt's frenzy grows; it strikes harder.",
+                              f"[KRAYT] Frenzy x{hunt['frenzy_stacks']}: the {KRAYT_NAME} hits harder!")
             if not hunt['swarm_done'] and fraction <= SWARM_AT:
                 hunt['swarm_done'] = True
                 self._spawn_swarm(daemon, hunt, kpos, len(engaged))
-                self._say(daemon, '[KRAYT] Wraids burst from the sand around the dying krayt!')
+                self._callout(daemon, 'Wraids burst from the sand around the dying krayt!',
+                              '[KRAYT] Wraids burst from the sand around the dying krayt!')
 
         if now >= hunt['next_bite_at']:
             hunt['next_bite_at'] = now + BITE_EVERY_SEC

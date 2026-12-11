@@ -123,7 +123,8 @@ class FinderRun(g3.Run):
         for ln in list(lines):
             if ln.startswith('[HOLODECK] Initiated '):
                 foe = ln[len('[HOLODECK] Initiated '):].split(' (')[0]
-                seen = f'A holographic {foe} flickers up beside the terminal: a practice hologram, nothing real at stake.'
+                seen = (f'A holographic {foe} flickers up beside the terminal, spars with you for a minute and fades: '
+                        f'a practice bout, nothing real at stake, and it is over.')
                 if seen not in lines:
                     lines.append(seen)
         return lines

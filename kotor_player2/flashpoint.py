@@ -14,9 +14,73 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 import time
 
 from . import mmo_raids as raids_mod
+
+
+# --- #268: callouts in plain words -----------------------------------------------------------------------------------
+# A raid callout used to open with a bracket banner ("[SOAK FAILED (2/3)!] ..."). Players now hear the plain words; the
+# raw line, numbers and all, goes to the admin list. Most tags only named the raid or said "mechanic"; the few that carry
+# meaning become plain lead-in words.
+_TAG_RE = re.compile(r'^\s*\[([^\]]{1,90})\]\s*')
+_NUM_ASIDE_RE = re.compile(r'\s*\((?=[^)]*\d)[^)]*\)')
+_CAPS_RE = re.compile(r"\b[A-Z][A-Z'-]{2,}\b")
+_KEEP_CAPS = frozenset({'IFF', 'XP', 'HP', 'DPS', 'AOE', 'HK'})
+_LOWER_CAPS = frozenset({'MUST', 'NO', 'NOT', 'BOTH', 'ALL', 'ONLY', 'AND', 'OR', 'THE'})
+_TAG_LEAD = (
+    ('soak failed', 'Not enough of you stood together:'),
+    ('crucible ritual failed', 'Not enough of you held the circle:'),
+    ('mirror ritual failed', 'The ritual fails:'),
+    ('hard mode unlocked', 'The Unbroken Crucible opens:'),
+    ('all 4 echoes lit', 'All four Echo Beacons burn:'),
+    ('beacon lit', 'An Echo Beacon burns:'),
+    ('fractured balance', 'The balance fractures:'),
+)
+
+
+def _calm_caps(text: str) -> str:
+    def one(m):
+        w = m.group(0)
+        if w in _KEEP_CAPS:
+            return w
+        return w.lower() if w in _LOWER_CAPS else w.title()
+    return _CAPS_RE.sub(one, text)
+
+
+def plain_callout(text: str) -> str:
+    """The words players hear for a raid callout: no bracket tags, no number asides, no shouting."""
+    raw = ' '.join(str(text or '').split())
+    if not raw.startswith('['):
+        return raw
+    rest, lead = raw, ''
+    while True:
+        m = _TAG_RE.match(rest)
+        if not m:
+            break
+        tag = m.group(1).lower()
+        if not lead:
+            lead = next((words for key, words in _TAG_LEAD if tag.startswith(key)), '')
+        rest = rest[m.end():]
+    rest = _NUM_ASIDE_RE.sub('', rest)
+    rest = _calm_caps(rest).replace('—', '-').replace('–', '-')
+    rest = ' '.join(rest.replace(' ,', ',').replace(' !', '!').replace(' .', '.').split())
+    if not rest:
+        return lead.rstrip(':') + '!' if lead else ''
+    if lead:
+        return f'{lead} {rest}'
+    return rest
+
+
+def fp_say(daemon, text: str) -> None:
+    """Say a raid callout: plain words to players, the raw line to admins (#268)."""
+    raw = str(text or '')
+    seen = plain_callout(raw)
+    if seen and seen != ' '.join(raw.split()) and hasattr(daemon, '_callout'):
+        daemon._callout(seen, raw)
+    else:
+        daemon._say(raw)
 
 
 LEGENDARY_CYCLE_SEC = 9.0
@@ -310,7 +374,7 @@ class RaidTelegraphEngine:
                 res = {}
             hits = list((res or {}).get('hit') or ())
             if hits and rec['amount'] > 0 and rec['effect_kind'] in ('damage', 'stun'):
-                self.daemon._say(
+                fp_say(self.daemon, 
                     f"[TELEGRAPH] {rec['label']} struck {', '.join(str(x) for x in hits)} for {rec['amount']} dmg!"
                 )
             cb_res = rec.get('on_resolve')
@@ -626,12 +690,12 @@ class FlashpointEncounterManager:
             self.wipe_resets += 1
         self.start()
         if reason == 'wipe':
-            self.daemon._say('[RAID WIPE] All heroes fell — encounter & bosses reset to Stage 1!')
+            fp_say(self.daemon, '[RAID WIPE] All heroes fell — encounter & bosses reset to Stage 1!')
         elif reason == 'empty':
-            self.daemon._say('[RAID RESET] Empty raid instance reset cleanly to Stage 1.')
+            fp_say(self.daemon, '[RAID RESET] Empty raid instance reset cleanly to Stage 1.')
         else:
             who = f' by {actor}' if actor else ''
-            self.daemon._say(f'[RAID RESET] Encounter reset cleanly{who} — Stage 1 ready!')
+            fp_say(self.daemon, f'[RAID RESET] Encounter reset cleanly{who} — Stage 1 ready!')
         return dict(ok=True, stage=self.stage, reason=reason, wipe_resets=self.wipe_resets)
 
     @staticmethod
@@ -727,7 +791,7 @@ class FlashpointEncounterManager:
             )
             if res:
                 self.stage1_guards.append(int(res[0]))
-        self.daemon._say('[FLASHPOINT 1/3] Perimeter Minefield armed - slice the Rakatan Console or defeat the Sith guards!')
+        fp_say(self.daemon, '[FLASHPOINT 1/3] Perimeter Minefield armed - slice the Rakatan Console or defeat the Sith guards!')
 
     def _detonate_stage1_mines(self, actor_name: str):
         if self.stage != 1:
@@ -747,7 +811,7 @@ class FlashpointEncounterManager:
         self._remove_prop(self.mine_console_id)
         self.mine_prop_id = None
         self.mine_console_id = None
-        self.daemon._say(f'[FLASHPOINT] {actor_name} overloaded the Perimeter Mines - Sith guards vaporized (+250 XP, +150 cr)!')
+        fp_say(self.daemon, f'[FLASHPOINT] {actor_name} overloaded the Perimeter Mines - Sith guards vaporized (+250 XP, +150 cr)!')
         self._reward_all_shard_players(250, 150)
         self._start_stage2()
 
@@ -780,7 +844,7 @@ class FlashpointEncounterManager:
         )
         if ov_res:
             self.stage2_overseer_id = int(ov_res[0])
-        self.daemon._say('[FLASHPOINT 2/3] Defense Matrix active - override Droid IFF at the console & defeat the Sith Security Overseer!')
+        fp_say(self.daemon, '[FLASHPOINT 2/3] Defense Matrix active - override Droid IFF at the console & defeat the Sith Security Overseer!')
 
     def _override_stage2_droids(self, actor_name: str):
         if self.stage != 2:
@@ -807,7 +871,7 @@ class FlashpointEncounterManager:
             self.daemon._apply_npc_damage(self.stage2_overseer_id, 180)
         self._remove_prop(self.turret_console_id)
         self.turret_console_id = None
-        self.daemon._say(f'[FLASHPOINT] {actor_name} overrode Defense Matrix IFF ({flipped} Assault Droids now allied)!')
+        fp_say(self.daemon, f'[FLASHPOINT] {actor_name} overrode Defense Matrix IFF ({flipped} Assault Droids now allied)!')
 
     def _start_stage3(self):
         base = self._base()
@@ -859,7 +923,7 @@ class FlashpointEncounterManager:
                 style=2,
                 duration=4.5,
             )
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[FLASHPOINT BOSS] Archon Vaelor ({tpl}) emerged with a Force Ward (80% DR) - shatter it with a 2-Player Force Combo!'
             )
 
@@ -912,7 +976,7 @@ class FlashpointEncounterManager:
             )
         extra = f" [REVAN ECHO '{revan_echo}' unlocked for {', '.join(echo_names)}!]" if echo_names else ''
         loot_tag = f" [Title: {last_reward['title']} | Trophy: {last_reward['trophy']}]" if last_reward else ''
-        self.daemon._say(announcement + loot_tag + extra)
+        fp_say(self.daemon, announcement + loot_tag + extra)
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -1006,7 +1070,7 @@ class FlashpointEncounterManager:
                 self.daemon.boss['ward_active'] = False
                 self.daemon.boss['ward_vulnerable_until'] = time.monotonic() + 12.0
                 self.daemon.wards_shattered += 1
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f"[SOAK COMPLETE!] {', '.join(inside)} stood together — {boss_label}'s Force Ward is SHATTERED for 12s (+healing surge)!"
             )
         return _on_pass
@@ -1026,7 +1090,7 @@ class FlashpointEncounterManager:
                     self.daemon._sandbox_op('tune_npc', int(self.boss_id), f'+{int(boss_heal)}', '-', '-', '-', '-')
                 except Exception:
                     pass
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f"[SOAK FAILED ({inside_cnt}/{req_cnt})!] {boss_label} unleashed a Raid Shatter Nova ({dmg} dmg)!"
             )
         return _on_fail
@@ -1114,7 +1178,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             )
             if res:
                 self.stage1_guards.append(int(res[0]))
-        self.daemon._say('[LEVIATHAN RAID 1/3] Detention Hangar locked down — slice the Security Console or defeat the Sith Marines!')
+        fp_say(self.daemon, '[LEVIATHAN RAID 1/3] Detention Hangar locked down — slice the Security Console or defeat the Sith Marines!')
 
     def _detonate_stage1_mines(self, actor_name: str):
         if self.stage != 1:
@@ -1134,7 +1198,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
         self._remove_prop(self.mine_console_id)
         self.mine_prop_id = None
         self.mine_console_id = None
-        self.daemon._say(f'[LEVIATHAN] {actor_name} overloaded the Hangar Charge — Sith Detention squad eliminated (+350 XP, +200 cr)!')
+        fp_say(self.daemon, f'[LEVIATHAN] {actor_name} overloaded the Hangar Charge — Sith Detention squad eliminated (+350 XP, +200 cr)!')
         self._reward_all_shard_players(350, 200)
         self._start_stage2()
 
@@ -1169,7 +1233,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             sid, stpl, _ = ov_res
             self.stage2_overseer_id = int(sid)
             self.daemon._tune_npc_combat_ai(sid, stpl, tier='champion', hp_override=2200)
-        self.daemon._say('[LEVIATHAN RAID 2/3] Admiral Saul Karath holds the Bridge — flip the War Droid IFF & bring down Karath!')
+        fp_say(self.daemon, '[LEVIATHAN RAID 2/3] Admiral Saul Karath holds the Bridge — flip the War Droid IFF & bring down Karath!')
 
     def _override_stage2_droids(self, actor_name: str):
         if self.stage != 2:
@@ -1196,7 +1260,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(self.stage2_overseer_id, 500)
         self._remove_prop(self.turret_console_id)
         self.turret_console_id = None
-        self.daemon._say(f'[LEVIATHAN] {actor_name} flipped Bridge Turret IFF ({flipped} War Droids allied, -500 HP shield drop on Saul)!')
+        fp_say(self.daemon, f'[LEVIATHAN] {actor_name} flipped Bridge Turret IFF ({flipped} War Droids allied, -500 HP shield drop on Saul)!')
 
     def _start_stage3(self):
         base = self._base()
@@ -1253,7 +1317,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
                 style=2,
                 duration=4.5,
             )
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[LEVIATHAN RAID BOSS] Darth Malak ({maxhp} HP) engages with a Force Ward (80% DR) — shatter it with a 2P Combo or Ion/Thermal Grenade!'
             )
 
@@ -1408,7 +1472,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 self.daemon._tune_npc_combat_ai(did, dtpl, tier='champion', hp_override=droid_hp, target_level=t_lvl)
                 self.stage1_guards.append(int(did))
         lvl_lbl = 'Lv 50' if lv50 else 'Lv 20'
-        self.daemon._say(f'[STAR FORGE RAID 1/3] {lvl_lbl} Assault Droids guard the Foundry — trigger the Overload Conduit or destroy all 3!')
+        fp_say(self.daemon, f'[STAR FORGE RAID 1/3] {lvl_lbl} Assault Droids guard the Foundry — trigger the Overload Conduit or destroy all 3!')
 
     def _overload_foundry(self, actor_name: str):
         if self.stage != 1:
@@ -1422,7 +1486,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(did, dmg)
         self._remove_prop(self.mine_console_id)
         self.mine_console_id = None
-        self.daemon._say(f'[STAR FORGE] {actor_name} overloaded the Foundry Conduit ({dmg} plasma arc across all Assault Droids)!')
+        fp_say(self.daemon, f'[STAR FORGE] {actor_name} overloaded the Foundry Conduit ({dmg} plasma arc across all Assault Droids)!')
 
     def _start_stage2(self):
         base = self._base()
@@ -1451,7 +1515,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 self.daemon._tune_npc_combat_ai(mid, mtpl, tier='champion', hp_override=master_hp, target_level=t_lvl)
                 self.stage2_droids.append(int(mid))
         lvl_lbl = 'Lv 50' if lv50 else 'Lv 20'
-        self.daemon._say(f'[STAR FORGE RAID 2/3] {lvl_lbl} Dark Jedi Masters bar the Viewing Deck — activate the Force Suppressor & defeat them!')
+        fp_say(self.daemon, f'[STAR FORGE RAID 2/3] {lvl_lbl} Dark Jedi Masters bar the Viewing Deck — activate the Force Suppressor & defeat them!')
 
     def _trigger_suppressor(self, actor_name: str):
         if self.stage != 2:
@@ -1465,7 +1529,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(mid, dmg)
         self._remove_prop(self.turret_console_id)
         self.turret_console_id = None
-        self.daemon._say(f'[STAR FORGE] {actor_name} fired the Rakatan Force Suppressor (-{dmg} HP & Ward disruption on Dark Masters)!')
+        fp_say(self.daemon, f'[STAR FORGE] {actor_name} fired the Rakatan Force Suppressor (-{dmg} HP & Ward disruption on Dark Masters)!')
 
     def _start_stage3(self):
         base = self._base()
@@ -1543,7 +1607,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 style=2,
                 duration=4.5,
             )
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[STAR FORGE ENDGAME] Darth Malak ({maxhp} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
             )
 
@@ -1584,7 +1648,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 duration=4.0,
             )
         verb = 'drained Dark power from' if dark_drain else 'freed a Captive Jedi from'
-        self.daemon._say(
+        fp_say(self.daemon, 
             f'[STASIS CONDUIT SEVERED!] {actor_name} {verb} Stasis Tank #{tid}: -2500 backlash dmg to Malak & Force Ward SHATTERED ({len(self.stasis_tanks)} tanks left)!'
         )
         return True
@@ -1625,7 +1689,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             (base[0] + 6.2, base[1] + 0.0, base[2]),
             'Rakatan Crucible Altar',
         )
-        self.daemon._say(
+        fp_say(self.daemon, 
             '[HARD MODE UNLOCKED — THE UNBROKEN CRUCIBLE!] Darth Malak fell with unbroken Force reservoirs! Interact with the Rakatan Crucible Altar to summon DARTH REVAN (or depart via Shuttle)!'
         )
 
@@ -1674,13 +1738,13 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             label='Forge Plasma Flare',
         )
         req_lbl = '2+ heroes' if lv50 else 'a hero'
-        self.daemon._say(f'[CRUCIBLE RITUAL] {actor_name} ignited the Rakatan Crucible Altar! Stand inside the Cyan Awakening Soak ({req_lbl}) for 5.5s!')
+        fp_say(self.daemon, f'[CRUCIBLE RITUAL] {actor_name} ignited the Rakatan Crucible Altar! Stand inside the Cyan Awakening Soak ({req_lbl}) for 5.5s!')
         return True
 
     def _fail_revan_ritual(self, inside_cnt: int, req_cnt: int):
         if self.revan_phase == 'ritual':
             self.revan_phase = 'altar_ready'
-        self.daemon._say(
+        fp_say(self.daemon, 
             f'[CRUCIBLE RITUAL FAILED ({inside_cnt}/{req_cnt})!] Not enough heroes held the Awakening Soak — Darth Revan rejected the summon. Interact with the Altar to try again!'
         )
 
@@ -1749,7 +1813,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                     'The Rakatan Crucible on the Star Forge has ignited — Secret Boss DARTH REVAN has been summoned!',
                     kind='flashpoint', phase='awake', key='revan:star_forge', name='Darth Revan',
                     what='the Rakatan Crucible on the Star Forge has ignited and Darth Revan walks there again')
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[SECRET BOSS SUMMONED!] DARTH REVAN — Dark Lord of the Sith ({maxhp} HP, {lvl_lbl}) takes command of the Star Forge!'
             )
 
@@ -1780,7 +1844,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 now=now,
                 cost=act.cost,
             )
-            self.daemon._say(f"[MECHANIC] {boss_lbl} targets {target_name} — step out of the red circle! {cost_note}")
+            fp_say(self.daemon, f"[MECHANIC] {boss_lbl} targets {target_name} — step out of the red circle! {cost_note}")
         elif act.key == 'cleave':
             ang = self._aim_deg(bpos, target_pos)
             self.telegraphs.spawn(
@@ -1798,7 +1862,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 now=now,
                 cost=act.cost,
             )
-            self.daemon._say(f"[MECHANIC] {boss_lbl} winds up SITH SABER CLEAVE — clear the front cone! {cost_note}")
+            fp_say(self.daemon, f"[MECHANIC] {boss_lbl} winds up SITH SABER CLEAVE — clear the front cone! {cost_note}")
         else:
             soak_pos = self.daemon._safe_point((bpos[0] - 2.6, bpos[1] + 2.2, bpos[2]), clearance=0.6)
             self.telegraphs.spawn(
@@ -1833,7 +1897,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 cost=1,
             )
             need = '2+ heroes' if lv50 else 'an ally'
-            self.daemon._say(f"[MECHANIC] STAR FORGE SURGE! Stack inside the Cyan Soak ({need}) & dodge the outer red ring! {cost_note}")
+            fp_say(self.daemon, f"[MECHANIC] STAR FORGE SURGE! Stack inside the Cyan Soak ({need}) & dodge the outer red ring! {cost_note}")
 
     def _cleanup_all_encounter_entities(self):
         for tid in list(self.stasis_tanks):
@@ -2015,7 +2079,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 ppts = self._player_positions(clients, by_id)
                 if self.revan_phase == 'none' and self._is_lv50_mode() and not self.phase3_shatterpoint and hp <= int(mhp * 0.33):
                     self.phase3_shatterpoint = True
-                    self.daemon._say("[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
+                    fp_say(self.daemon, "[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
                 self._run_malak_telegraphs(bpos, ppts, now)
                 if self.revan_phase == 'none' and self.stasis_tanks and hp <= int(mhp * 0.55) and now >= self.next_drain_at:
                     tid = self.stasis_tanks.pop(0)
@@ -2039,7 +2103,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                         style=2,
                         duration=4.5,
                     )
-                    self.daemon._say(
+                    fp_say(self.daemon, 
                         f'[STAR FORGE DRAIN!] Darth Malak drained Stasis Tank #{tid} (HP -> {healed_hp}) and re-raised his Force Ward!'
                     )
             super().tick(by_id, clients, now)
@@ -2089,7 +2153,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 did, dtpl, _ = res
                 self.daemon._tune_npc_combat_ai(did, dtpl, tier='champion', hp_override=6400, target_level=50)
                 self.stage1_guards.append(int(did))
-        self.daemon._say('[RAVAGER RAID 1/3] Lv 50 Sith Commandos swarm the hangar — prime the Proton Core or wipe them out!')
+        fp_say(self.daemon, '[RAVAGER RAID 1/3] Lv 50 Sith Commandos swarm the hangar — prime the Proton Core or wipe them out!')
 
     def _arm_proton_core(self, actor_name: str):
         if self.stage != 1:
@@ -2102,7 +2166,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(did, 3400)
         self._remove_prop(self.mine_console_id)
         self.mine_console_id = None
-        self.daemon._say(f'[RAVAGER] {actor_name} armed the Mandalorian Proton Core (3400 thermal blast across Sith Raiders)!')
+        fp_say(self.daemon, f'[RAVAGER] {actor_name} armed the Mandalorian Proton Core (3400 thermal blast across Sith Raiders)!')
 
     def _start_stage2(self):
         base = self._base()
@@ -2127,7 +2191,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 mid, mtpl, _ = res
                 self.daemon._tune_npc_combat_ai(mid, mtpl, tier='champion', hp_override=10500, target_level=50)
                 self.stage2_droids.append(int(mid))
-        self.daemon._say("[RAVAGER RAID 2/3] Lv 50 Sith Masters guard the Bridge — trigger the Mass-Shadow Stabilizer & slay them!")
+        fp_say(self.daemon, "[RAVAGER RAID 2/3] Lv 50 Sith Masters guard the Bridge — trigger the Mass-Shadow Stabilizer & slay them!")
 
     def _fire_stabilizer(self, actor_name: str):
         if self.stage != 2:
@@ -2140,7 +2204,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(mid, 3800)
         self._remove_prop(self.turret_console_id)
         self.turret_console_id = None
-        self.daemon._say(f'[RAVAGER] {actor_name} slammed the Mass-Shadow Stabilizer (-3800 HP to Nihilus Guard)!')
+        fp_say(self.daemon, f'[RAVAGER] {actor_name} slammed the Mass-Shadow Stabilizer (-3800 HP to Nihilus Guard)!')
 
     def _start_stage3(self):
         base = self._base()
@@ -2193,7 +2257,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 custom_text='The Wound in the Force answers — hunger consumes you all!',
                 sound_entry=11, style=2, duration=4.5,
             )
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[RAVAGER ENDGAME] Darth Nihilus ({maxhp} HP, Lv 50) manifests! Dodge Drain Life circles & share 2P Void Breach soaks!'
             )
 
@@ -2218,7 +2282,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
                 effect_kind=act.effect_kind, amount=480, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] DRAIN LIFE NOVA on {tname} — run out of the red pool! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] DRAIN LIFE NOVA on {tname} — run out of the red pool! {cost_note}')
         elif act.key == 'soak':
             soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
             self.telegraphs.spawn(
@@ -2229,14 +2293,14 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 on_soak_fail=self._soak_punish_callback('Darth Nihilus', bpos[0], bpos[1], bpos[2], 560, 2200),
                 label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] VOID BREACH! 2+ players MUST soak the Cyan Anchor or Nihilus heals +2200! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] VOID BREACH! 2+ players MUST soak the Cyan Anchor or Nihilus heals +2200! {cost_note}')
         else:
             self.telegraphs.spawn(
                 self.telegraphs.next_id('nih_ring'),
                 'ring', bpos, act.radius, inner_radius=act.inner_radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
                 effect_kind=act.effect_kind, amount=460, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] FORCE REPULSE RING — stand close inside the safe center (< 4m)! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] FORCE REPULSE RING — stand close inside the safe center (< 4m)! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -2301,7 +2365,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 ppts = self._player_positions(clients, by_id)
                 if not self.phase2_hunger and hp <= int(mhp * 0.50):
                     self.phase2_hunger = True
-                    self.daemon._say('[PHASE 2 — FORCE HUNGER!] Nihilus devours ambient Force energy! Never soak alone!')
+                    fp_say(self.daemon, '[PHASE 2 — FORCE HUNGER!] Nihilus devours ambient Force energy! Never soak alone!')
                 self._run_nihilus_telegraphs(bpos, ppts, now)
             super().tick(by_id, clients, now)
 
@@ -2349,7 +2413,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 did, dtpl, _ = res
                 self.daemon._tune_npc_combat_ai(did, dtpl, tier='champion', hp_override=7200, target_level=50)
                 self.stage1_guards.append(int(did))
-        self.daemon._say('[TRAYUS CORE 1/3] Lv 50 Sith Assassins cloak the approach — surge the Core Conduit or eliminate them!')
+        fp_say(self.daemon, '[TRAYUS CORE 1/3] Lv 50 Sith Assassins cloak the approach — surge the Core Conduit or eliminate them!')
 
     def _surge_conduit(self, actor_name: str):
         if self.stage != 1:
@@ -2362,7 +2426,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             self.daemon._apply_npc_damage(did, 3500)
         self._remove_prop(self.mine_console_id)
         self.mine_console_id = None
-        self.daemon._say(f'[TRAYUS CORE] {actor_name} overloaded the Core Conduit (-3500 shock across Sith Assassins)!')
+        fp_say(self.daemon, f'[TRAYUS CORE] {actor_name} overloaded the Core Conduit (-3500 shock across Sith Assassins)!')
 
     def _start_stage2(self):
         base = self._base()
@@ -2382,7 +2446,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             stuned = self.daemon._tune_npc_combat_ai(self.stage2_overseer_id, tpl, tier='raid_boss', hp_override=22000, player_count=4, target_level=50)
             if stuned and int(stuned) > 0:
                 sion_hp = int(stuned)
-        self.daemon._say(f'[TRAYUS CORE 2/3] DARTH SION, Lord of Pain (Lv 50, {sion_hp} HP) blocks the Core! Dodge Pain Slam cones!')
+        fp_say(self.daemon, f'[TRAYUS CORE 2/3] DARTH SION, Lord of Pain (Lv 50, {sion_hp} HP) blocks the Core! Dodge Pain Slam cones!')
 
     def _start_stage3(self):
         base = self._base()
@@ -2434,7 +2498,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 ward_vulnerable_until=0.0,
                 flashpoint_managed=True,
             )
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[TRAYUS CORE ENDGAME] Darth Traya ({maxhp} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
             )
 
@@ -2462,7 +2526,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             color_kind=act.color_kind, effect_kind=act.effect_kind, amount=490, label=act.name, now=now, cost=act.cost,
         )
         cost_note = f'(cost {act.cost}, {self.sion_cadence.points}/{self.sion_cadence.max_points} pts left)'
-        self.daemon._say(f'[MECHANIC] Darth Sion slams PAIN CLEAVE — get behind him! {cost_note}')
+        fp_say(self.daemon, f'[MECHANIC] Darth Sion slams PAIN CLEAVE — get behind him! {cost_note}')
 
     def _run_traya_telegraphs(self, bpos, ppts, now: float):
         if not ppts:
@@ -2479,7 +2543,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
                 effect_kind=act.effect_kind, amount=520, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] TELEKINETIC SABER STORM beneath {tname} — move! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] TELEKINETIC SABER STORM beneath {tname} — move! {cost_note}')
         else:
             soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.2, float(bpos[1]), float(bpos[2])), clearance=0.6)
             self.telegraphs.spawn(
@@ -2490,7 +2554,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 on_soak_fail=self._soak_punish_callback('Darth Traya', bpos[0], bpos[1], bpos[2], 580, 0),
                 label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] MALACHOR ECHO! 2+ players MUST soak the Cyan Seal to break Force Crush! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] MALACHOR ECHO! 2+ players MUST soak the Cyan Seal to break Force Crush! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -2631,7 +2695,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         mpos = self.daemon._safe_point((base[0] + 0.0, base[1] + 3.7, base[2]), clearance=0.85)
         self.mirror_pos = mpos
         self.mirror_id = self._spawn_term(92, 'mmo_fp_rev_mirror', 'fp_rev_mirror', mpos, 'Shattered Mirror of Revan')
-        self.daemon._say(
+        fp_say(self.daemon, 
             "[SECRET TOMB] The cavern stands silent — NO Revan awaits an idle wanderer. Ignite all 4 Galaxy Echo Beacons & wake the Shattered Mirror!"
         )
 
@@ -2679,11 +2743,11 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             self._remove_prop(pid)
         left = 4 - len(self.lit_beacons)
         if left == 0:
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[ALL 4 ECHOES LIT!] {actor_name} ignited {echo_key} ({via})! Step to the Shattered Mirror Shrine to begin the Twin Polarity Ritual!'
             )
         else:
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[BEACON LIT ({len(self.lit_beacons)}/4)] {actor_name} awakened {echo_key} ({via}) — {left} Echo Beacon(s) remain!'
             )
 
@@ -2702,14 +2766,14 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 gids.append(int(gid))
         if gids:
             self.beacon_guards[echo_key] = gids
-            self.daemon._say(f'[ECHO TRIAL] {actor_name} challenged {echo_key} — defeat both Trial Guardians to light this Beacon!')
+            fp_say(self.daemon, f'[ECHO TRIAL] {actor_name} challenged {echo_key} — defeat both Trial Guardians to light this Beacon!')
         else:
             self._ignite_beacon(echo_key, actor_name, via='Trial')
 
     def _begin_twin_ritual(self, actor_name: str):
         if len(self.lit_beacons) < 4:
             missing = [b[0] for b in self.BEACONS if b[0] not in self.lit_beacons]
-            self.daemon._say(f"[SHATTERED MIRROR] Sealed! Light all 4 Beacons first. Dormant: {', '.join(missing)}.")
+            fp_say(self.daemon, f"[SHATTERED MIRROR] Sealed! Light all 4 Beacons first. Dormant: {', '.join(missing)}.")
             return False
         if self.stage != 1:
             return False
@@ -2735,7 +2799,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         except Exception:
             pass
         self.ritual_resolve_at = time.monotonic() + (dur_ms / 1000.0)
-        self.daemon._say(
+        fp_say(self.daemon, 
             f'[SHATTERED MIRROR RITUAL] {actor_name} struck the Mirror! Stand on BOTH pads for 5.5s: 1+ Hero in WEST CYAN Light + 1+ Hero in EAST RED Dark!'
         )
         return True
@@ -2759,7 +2823,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         d_cnt = self._probe_pad_occupancy(dp, 2.2)
         if l_cnt < 1 or d_cnt < 1:
             self.stage = 1
-            self.daemon._say(
+            fp_say(self.daemon, 
                 f'[MIRROR RITUAL FAILED (Light={l_cnt}/1, Dark={d_cnt}/1)!] Two heroes MUST hold opposite polarity pads simultaneously — interact with the Mirror to retry!'
             )
             return False
@@ -2834,7 +2898,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 custom_text='Darkness and Light torn apart — burn both halves together or be unmade!',
                 sound_entry=11, style=2, duration=4.5,
             )
-        self.daemon._say(
+        fp_say(self.daemon, 
             '[TWIN REVANS — PHASE 1: SPLIT SOUL!] DARTH REVAN (Dark Lord) & REVAN THE PRODIGAL KNIGHT (Light Master) appear! Keep their HP within 20%!'
         )
 
@@ -2907,7 +2971,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 'Both halves of Revan have converged — REVAN REBORN walks in Korriban Secret Tomb!',
                 kind='flashpoint', phase='fighting', key='revan:korriban', name='Revan Reborn',
                 what='both halves of Revan have become one; Revan Reborn walks the sealed tomb on Korriban')
-        self.daemon._say(
+        fp_say(self.daemon, 
             '[PHASE 2 — CONVERGENCE!] REVAN REBORN merges Light & Dark! Shatter his Ward at the Resonance Pylons & survive Dual-Force telegraphs!'
         )
 
@@ -2927,7 +2991,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 pass
             self.daemon._apply_npc_damage(self.boss_id, 3500)
         pol = 'Light' if light else 'Dark'
-        self.daemon._say(f"[REVAN PYLON] {actor_name} harmonized the {pol} Resonance Pylon (-3500 dmg & Force Ward SHATTERED)!")
+        fp_say(self.daemon, f"[REVAN PYLON] {actor_name} harmonized the {pol} Resonance Pylon (-3500 dmg & Force Ward SHATTERED)!")
 
     def _cleanup_all_encounter_entities(self):
         for pid in list(self.beacon_props.values()):
@@ -2976,7 +3040,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
                 effect_kind=act.effect_kind, amount=520, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] DARTH REVAN casts DARK STORM on {tname} — evacuate! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] DARTH REVAN casts DARK STORM on {tname} — evacuate! {cost_note}')
         else:
             soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.0, float(bpos[1]), float(bpos[2])), clearance=0.6)
             self.telegraphs.spawn(
@@ -2988,11 +3052,11 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 self.telegraphs.next_id('twin_light_soak'),
                 'soak', soak_pos, 2.8, dur_ms=act.dur_ms, color_kind='soak',
                 effect_kind='heal', amount=350, min_soak=act.min_soak, strict_multiplayer=act.strict_multiplayer,
-                on_soak_pass=lambda *_a: self.daemon._say('[LIGHT RESONANCE!] Party stabilized the Prodigal Light!'),
+                on_soak_pass=lambda *_a: fp_say(self.daemon, '[LIGHT RESONANCE!] Party stabilized the Prodigal Light!'),
                 on_soak_fail=self._soak_punish_callback('Twin Revans', bpos[0], bpos[1], bpos[2], 540, 0),
                 label='Prodigal Resonance', now=now, cost=1,
             )
-            self.daemon._say(f'[MECHANIC] BLINDING LIGHT SURGE! 2+ players soak Cyan center! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] BLINDING LIGHT SURGE! 2+ players soak Cyan center! {cost_note}')
 
     def _run_reborn_telegraphs(self, bpos, ppts, now: float):
         if not ppts:
@@ -3009,7 +3073,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
                 effect_kind=act.effect_kind, amount=580, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] REVAN FORCE STORM beneath {tname} — evacuate! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] REVAN FORCE STORM beneath {tname} — evacuate! {cost_note}')
         elif act.key == 'reb_arc':
             ang = self._aim_deg(bpos, tpos)
             self.telegraphs.spawn(
@@ -3017,7 +3081,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 'cone', bpos, act.radius, facing_deg=ang, arc_deg=act.arc_deg, dur_ms=act.dur_ms,
                 color_kind=act.color_kind, effect_kind=act.effect_kind, amount=620, label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] REBORN SABER ARC — clear the front cone! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] REBORN SABER ARC — clear the front cone! {cost_note}')
         else:
             soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
             self.telegraphs.spawn(
@@ -3028,7 +3092,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 on_soak_fail=self._soak_punish_callback('Revan Reborn', bpos[0], bpos[1], bpos[2], 650, 2500),
                 label=act.name, now=now, cost=act.cost,
             )
-            self.daemon._say(f'[MECHANIC] UNITY CRUCIBLE! 2+ players soak the Cyan Seal! {cost_note}')
+            fp_say(self.daemon, f'[MECHANIC] UNITY CRUCIBLE! 2+ players soak the Cyan Seal! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         for pid in list(self.pylon_ids):
@@ -3090,7 +3154,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         if role == 'fp_rev_mirror' and self.stage == 1:
             missing = [b[0] for b in self.BEACONS if b[0] not in self.lit_beacons]
             if missing:
-                self.daemon._say(f"[SHATTERED MIRROR] Light all 4 Galaxy Echo Beacons first! Dormant: {', '.join(missing)}.")
+                fp_say(self.daemon, f"[SHATTERED MIRROR] Light all 4 Galaxy Echo Beacons first! Dormant: {', '.join(missing)}.")
                 spec = {
                     'button': 'Shattered Mirror',
                     'title': 'SHATTERED MIRROR SHRINE',
@@ -3153,7 +3217,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             )
         except Exception:
             pass
-        self.daemon._say(
+        fp_say(self.daemon, 
             f'[FRACTURED BALANCE!] Twin HP diverged ({int(d_pct*100)}% vs {int(l_pct*100)}%)! Force Equalization healed {weak_lbl} (+2500) & shocked raid!'
         )
 

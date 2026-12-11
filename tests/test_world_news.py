@@ -245,6 +245,42 @@ class ServerCueTests(unittest.TestCase):
             self.assertEqual(daemon._news().felt_in('tar_m02aa', wall[0]), [])
             self.assertFalse([s for s in host.said if BANNER_RE.search(s)])
 
+    def test_a_player_called_from_elsewhere_is_guided_in_once_they_arrive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock, wall = self._boot(tmp, 'tar_m03aa', level=6)
+            boss = daemon.boss
+            aria = host.clients[0]['guest']
+            aria['position'] = [boss['anchor'][0], boss['anchor'][1] - 40.0, boss['anchor'][2]]   # it is north of her
+            prec = daemon._ensure_player('Aria', mark_dirty=True)
+            prec['news_calls'] = {boss['news_key']: wall[0] - 60.0}     # called in the Upper City a minute ago
+            prec['news_call_at'] = wall[0] - 60.0
+            daemon._news_first_seen, daemon._news_call_due = {}, {}     # the boot tick ran on the real clock
+            for t in (3000.0, 3008.0, 3016.0):          # no 45 s settle and no 4-minute gap for a follow-up
+                daemon._tick_world_cues(t, host.clients)
+            heard = _heard(host)
+            self.assertIn('[Comlink - ', heard)
+            self.assertIn('to the north', heard)
+            self.assertIn('from where you stand', heard)
+            n = heard.count('[Comlink')
+            for t in (3100.0, 3400.0):
+                daemon._tick_world_cues(t, host.clients)
+            self.assertEqual(_heard(host).count('[Comlink'), n)      # once
+
+    def test_a_call_to_a_player_already_there_must_give_the_right_heading(self):
+        item = _item('boss', 'tar_m03aa', phase='awake', name='Swoop Syndicate Enforcer',
+                     what='a Swoop Syndicate Enforcer is roaming the Lower City Streets')
+        self.assertEqual(item['place'], 'Lower City Streets')
+        here = 'to the northeast, across the plaza'
+        fb = news_mod.fallback_call(item, 'Aria', 'Vasce', '', '', here)
+        self.assertIn("it's to the northeast, across the plaza from where you stand", fb)
+        ok = 'Aria, the Swoop Syndicate Enforcer is in the Lower City Streets, north-east of you. Hunters need you.'
+        self.assertEqual(news_mod.accept_call(ok, item, fb, '', (), here), (ok, True))
+        wrong = 'Aria, the Swoop Syndicate Enforcer is in the Lower City Streets; head south. Hunters need you.'
+        self.assertEqual(news_mod.accept_call(wrong, item, fb, '', (), here), (fb, False))
+        none = 'Aria, the Swoop Syndicate Enforcer is in the Lower City Streets. Hunters need you.'
+        self.assertEqual(news_mod.accept_call(none, item, fb, '', (), here), (fb, False))
+        self.assertEqual(news_mod.accept_call(none, item, fb, '', ()), (none, True))   # elsewhere: no heading needed
+
 
 if __name__ == '__main__':
     unittest.main()

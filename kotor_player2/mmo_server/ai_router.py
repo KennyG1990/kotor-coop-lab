@@ -733,6 +733,10 @@ class SandboxAiRouter:
                           else "; it is all on this planet, no ship needed."))
                 if packet.get('first_step'):
                     way += f" The first step is close to them: {packet['first_step']}; name it."
+            here = str(packet.get('here') or '')
+            if here and here != 'right here':
+                way = (f" They are already in {place}: from where they stand it is {here}. You MUST tell them that "
+                       f"direction in a few words, and no other direction.")
             why = {
                 'galaxy_event': "The guards could use every fighter they can get; say so.",
             }.get(packet.get('kind') or '', "You call because they can fight: hunters are heading out to face it, and "

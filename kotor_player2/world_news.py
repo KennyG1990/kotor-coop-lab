@@ -242,14 +242,37 @@ def accept_remark(text: str, item: dict) -> str:
     return s
 
 
-def accept_call(text: str, item: dict, fallback: str, route: str = '', ways=()) -> tuple[str, bool]:
+def accept_call(text: str, item: dict, fallback: str, route: str = '', ways=(), here: str = '') -> tuple[str, bool]:
     """(line, used_model): the model's call when it is clean and names the place, else the written fallback."""
     from . import leads as leads_mod
     s = leads_mod.plain_text(text)[:leads_mod.SPOKEN_MAX]
     if (s and leads_mod.is_clean(s) and _names_place(s, item) and leads_mod.route_in_order(s, route)
-            and names_the_way(s, route) and not warns_off(s) and not leads_mod.invents_a_way(s, ways)):
+            and names_the_way(s, route) and says_heading(s, here) and not warns_off(s)
+            and not leads_mod.invents_a_way(s, ways)):
         return s, True
     return fallback, False
+
+
+_HEADINGS = ('northeast', 'northwest', 'southeast', 'southwest', 'north', 'south', 'east', 'west')
+
+
+def _headings_in(text: str) -> list:
+    low = str(text or '').lower().replace('-', ' ')
+    for a in ('north', 'south'):
+        for b in ('east', 'west'):
+            low = low.replace(f'{a} {b}', f'{a}{b}')
+    words = low.replace(',', ' ').replace('.', ' ').replace(';', ' ').split()
+    return [w for w in words if w in _HEADINGS]
+
+
+def says_heading(text: str, here: str) -> bool:
+    """A call to a player already in the event's zone gives the heading from where they stand, and no other: two
+    blind testers in the right zone walked away from the boss after a local had guessed "southward" (2026-12-11)."""
+    want = _headings_in(here)
+    if not want or here == 'right here':
+        return True
+    got = _headings_in(text)
+    return bool(got) and all(g == want[0] for g in got)
 
 
 WAY_WORDS = ('transit', 'shuttle', 'speeder', 'ship', 'spaceport')
@@ -266,11 +289,15 @@ def names_the_way(text: str, route: str) -> bool:
     return any(w in low for w in needed)
 
 
-def fallback_call(item: dict, player_name: str, contact: str, route: str, first_step: str = '') -> str:
-    """A contact's comlink call about an event in the player's region (used when no model answers)."""
+def fallback_call(item: dict, player_name: str, contact: str, route: str, first_step: str = '',
+                  here: str = '') -> str:
+    """A contact's comlink call about an event in the player's region (used when no model answers). `here` is the
+    way from where the player stands when they are already in the event's zone (area_card.direction_words)."""
     take = f" Take {route}." if route and route != 'right here' else ''
     if take and first_step:
         take = f" Take {route}, from {first_step}."
+    if here and here != 'right here':
+        take = f" You're close: it's {here} from where you stand."
     place = item.get('place')
     if item.get('kind') == 'krayt':
         if item.get('phase') in ('surfaced', 'fighting'):

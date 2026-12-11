@@ -377,7 +377,8 @@ class FightTest(unittest.TestCase):
         self.assertEqual(2, len(fears))
         self.assertEqual('fear:35:30', fears[0][9])
         self.assertEqual({'Hunter0'}, fight.mgr.hunt['fear_immune'])
-        self.assertTrue(any('Frightened: Hunter1' in s for s in fight.daemon.said))
+        self.assertTrue(any('Hunter1 freezes in fear' in s for s in fight.daemon.said))
+        self.assertFalse([s for s in fight.daemon.said if s.startswith('[')])   # #268: no bracketed callouts
         fight.krayt['hp'] = 1  # layer 1 breaks; 2 of 3 left at full is 66.7%, still P1
         fight.step(0.5)
         fight.krayt['hp'] = 20000  # 50000/90000 = 55.6%: phase 2

@@ -1582,6 +1582,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertGreaterEqual(daemon.force_combos_triggered, 1)
             self.assertEqual(host.boss_hp, hp_before_shatter - 350)
             self.assertTrue(any('[WARD SHATTERED!]' in e and 'SHATTERPOINT!' in e for e in daemon.events))
+            # #268: players hear it in plain words; the bracketed lines are the admin's
+            said = [c for c in host.commands if c.startswith('coopsay ')]
+            self.assertFalse([c for c in said if 'WARD SHATTERED' in c or 'BOSS FORCE WARD' in c or 'FORCE COMBO' in c])
+            self.assertTrue(any('shatter' in c and 'Force Ward' in c for c in said))
 
             # Negative: opposing Light vs Dark players (not in party) cannot combo off each other; allied Lightning combo works
             daemon._handle_align_command('Aria', _entry(host, 'Aria'), 'light')

@@ -18,6 +18,7 @@ END_PHASES = news_mod.END_WORDS
 AFTERMATH_SEC = 90.0          # locals say an event is over for this long, then stop talking of it
 CALL_DELAY_SEC = (8.0, 20.0)  # a contact calls this long after the news reaches the player's zone
 CALL_SETTLE_SEC = 45.0        # nobody calls a player in their first moments in a zone
+HERE_SETTLE_SEC = 6.0         # but a contact who already called guides them in soon after they arrive
 EVENT_CALL_GAP_SEC = 240.0    # between two event calls to one player
 TITLES = ('harbor', 'sergeant', 'inspector', 'liaison', 'captain', 'master', 'officer')
 
@@ -49,6 +50,12 @@ class WorldCuesMixin:
             log = self.cue_log = []
         log.append(entry)
         del log[:-80]
+
+    def _callout(self, seen: str, admin: str = '') -> None:
+        """A fight callout (#268): players hear what they see, in plain words; admins also get the raw line."""
+        self._say(seen)
+        if admin:
+            self._log_admin(admin)
 
     def _log_admin(self, text: str) -> None:
         """A raw line for admins (RCON and the server's event list), never sent to players."""
@@ -190,26 +197,32 @@ class WorldCuesMixin:
                 return False                   # nobody sends a player somewhere beyond their reach
         prec = self._ensure_player(pname)
         heard = prec.get('news_calls') if isinstance(prec.get('news_calls'), dict) else {}
-        if item['id'] in heard:
+        here = item.get('zone_id') == self.zone.zone_id and bool(item.get('pos'))
+        key = f"{item['id']}@here" if here else item['id']
+        if key in heard:
             return False
+        # A player who was called about it elsewhere and has now arrived gets a short follow-up saying which way.
+        guide_in = here and item['id'] in heard
         seen = getattr(self, '_news_first_seen', None)
         if seen is None:
             seen = self._news_first_seen = {}
-        if now - seen.setdefault(pname, now) < CALL_SETTLE_SEC:
+        if now - seen.setdefault(pname, now) < (HERE_SETTLE_SEC if guide_in else CALL_SETTLE_SEC):
             return False
         due = getattr(self, '_news_call_due', None)
         if due is None:
             due = self._news_call_due = {}
-        k = (pname, item['id'])
+        k = (pname, key)
         if k not in due:
-            due[k] = now + self.rng.uniform(*CALL_DELAY_SEC)
+            due[k] = now + (self.rng.uniform(2.0, 6.0) if guide_in else self.rng.uniform(*CALL_DELAY_SEC))
             return False
         wall = self._news_clock()
-        if now < due[k] or wall - float(prec.get('news_call_at') or 0.0) < EVENT_CALL_GAP_SEC:
+        if now < due[k] or (not guide_in and wall - float(prec.get('news_call_at') or 0.0) < EVENT_CALL_GAP_SEC):
             return False
         due.pop(k, None)
         prec = self._ensure_player(pname, mark_dirty=True)
-        heard = dict(heard, **{item['id']: round(wall, 1)})
+        heard = dict(heard, **{key: round(wall, 1)})
+        if here:
+            heard.setdefault(item['id'], round(wall, 1))
         prec['news_calls'] = dict(sorted(heard.items(), key=lambda kv: kv[1])[-40:])
         prec['news_call_at'] = round(wall, 1)
         self._send_event_call(pname, client, item)
@@ -219,16 +232,21 @@ class WorldCuesMixin:
         contact = self._event_contact()
         who = short_name(contact) or contact
         route = leads_mod.route_words(self.zone.zone_id, item.get('zone_id'))
+        ppos = (client.get('guest') or {}).get('position')
         first_step = ''
         if hasattr(self, '_first_step_words'):
-            first_step = self._first_step_words(route, (client.get('guest') or {}).get('position'))
-        fallback_line = news_mod.fallback_call(item, pname, who, route, first_step)
+            first_step = self._first_step_words(route, ppos)
+        here = ''
+        if item.get('zone_id') == self.zone.zone_id and item.get('pos') and ppos:
+            from .. import area_card as area_mod
+            here = area_mod.direction_words(ppos, item.get('pos'))
+        fallback_line = news_mod.fallback_call(item, pname, who, route, first_step, here)
         fallback = dict(spoken=fallback_line, source='fallback')
 
-        def _emit(res, pn=pname, ge=client, it=dict(item), fl=fallback_line, rt=route, w=who):
+        def _emit(res, pn=pname, ge=client, it=dict(item), fl=fallback_line, rt=route, w=who, hw=here):
             res = res if isinstance(res, dict) else {}
             ways = self._way_names() if hasattr(self, '_way_names') else ()
-            line, used = news_mod.accept_call(str(res.get('spoken') or ''), it, fl, rt, ways)
+            line, used = news_mod.accept_call(str(res.get('spoken') or ''), it, fl, rt, ways, hw)
             prefix = f"[Comlink - {w}] "
             budget = min(story_mod.CHAT_WIRE_MAX_CHARS - len(prefix),
                          story_mod.CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
@@ -246,7 +264,7 @@ class WorldCuesMixin:
                 and hasattr(router, 'voice_news') and hasattr(router, 'submit_async')):
             packet = dict(mode='call', kind=item['kind'], phase=item['phase'], what=item['what'], place=item['place'],
                           planet=item['planet'], name=item.get('name'), route=route, first_step=first_step,
-                          contact=contact, player=pname)
+                          here=here, contact=contact, player=pname)
             queued, _status = router.submit_async(
                 f"newscall:{pname}:{item['id']}", 'npc:news',
                 lambda p=packet, fb=fallback: router.voice_news(p, fallback=fb), _emit,

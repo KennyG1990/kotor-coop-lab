@@ -129,6 +129,140 @@
           "calls_clean_and_placed": 0
         }
       }
+    },
+    {
+      "stamp": "20261211T105817Z",
+      "rounds": 2,
+      "by_event": {
+        "krayt stirring": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 6,
+          "calls": 2,
+          "calls_by_model": 2,
+          "calls_clean_and_placed": 2,
+          "calls_inventing_a_meeting": 0
+        },
+        "krayt surfaced": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 4,
+          "calls": 2,
+          "calls_by_model": 2,
+          "calls_clean_and_placed": 2,
+          "calls_inventing_a_meeting": 0
+        },
+        "boss roaming": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 4,
+          "calls": 2,
+          "calls_by_model": 2,
+          "calls_clean_and_placed": 2,
+          "calls_inventing_a_meeting": 0
+        },
+        "boss fallen": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 5,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        },
+        "invasion": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 6,
+          "calls": 2,
+          "calls_by_model": 2,
+          "calls_clean_and_placed": 2,
+          "calls_inventing_a_meeting": 0
+        },
+        "territory": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 2,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        },
+        "revan": {
+          "n": 2,
+          "remarks_by_model": 2,
+          "remarks_kept": 6,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        }
+      },
+      "note": "Round 3, after calls were told to invite fighters and to say the way from a first step close to the player.",
+      "calls_naming_an_invented_transit": 2,
+      "calls": [
+        {
+          "event": "krayt stirring",
+          "zone": "tat_m17aa",
+          "line": "[Comlink - Pell] Vessa, the ground's shaking in the Dune Sea. Krayt dragon stirring near the east Local City Transit. Hunters are heading out; we need you.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        },
+        {
+          "event": "krayt surfaced",
+          "zone": "tat_m17aa",
+          "line": "[Comlink - Pell] Vessa, the krayt dragon has surfaced in the Dune Sea. Hunters are heading out; we need you. Take the East Dune Transit eastward now.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": true
+        },
+        {
+          "event": "boss roaming",
+          "zone": "tar_m02aa",
+          "line": "[Comlink - Vasce] Vessa, Swoop Syndicate Enforcer roaming Lower City Streets. Take the local city transit east, close by. Hunters heading out, you could make the difference.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        },
+        {
+          "event": "invasion",
+          "zone": "manm26aa",
+          "line": "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East, fighting the guards. [Comlink - Tavvik] Take the Local City Transit east to Ahto East now; the guards need every fighter they can get.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        },
+        {
+          "event": "krayt stirring",
+          "zone": "tat_m17aa",
+          "line": "[Comlink - Pell] Vessa, the ground's shaking in the Dune Sea. Krayt dragon stirring. Hunters heading out from the East Dune Transit - your skill could turn the tide.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": true
+        },
+        {
+          "event": "krayt surfaced",
+          "zone": "tat_m17aa",
+          "line": "[Comlink - Pell] Local City Transit east, close by. Krayt dragon just surfaced in the Dune Sea. Hunters are heading out; you could make the difference.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        },
+        {
+          "event": "boss roaming",
+          "zone": "tar_m02aa",
+          "line": "[Comlink - Vasce] Vessa, Swoop Syndicate Enforcer is roaming Lower City Streets. Take the Local City Transit east, join the hunters - your skill could turn the tide.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        },
+        {
+          "event": "invasion",
+          "zone": "manm26aa",
+          "line": "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East, fighting the guards. Use every fighter you can get. Take the Local City Transit east to the hub now.",
+          "clean": true,
+          "names_place": true,
+          "invents_a_way": false
+        }
+      ]
     }
   ],
   "final_rows": [
@@ -615,6 +749,7 @@
   "notes": [
     "Round 1 found three faults, fixed before round 2: place names carried menu tags ('Ahto East (GenoHaradan)', 'Raid: The Star Forge (Lv 20)'); callers invented meet-ups and vehicles ('grab a sand skiff, meet me at the ridge'); and the probe scored calls with their '[Comlink - X]' tag, which the clean check rejects (calls_clean_and_placed 0 in round 1 is that probe fault).",
     "Round 2: every remark (63) and call (12) was Player2's own; all calls clean, naming the place, none inventing a meeting.",
-    "After round 2, blind testers showed calls telling players to 'stay clear' or 'keep a low profile'; calls are now asked to invite fighters, and a call that warns players off is replaced by the written one (tests/test_world_news.py)."
+    "After round 2, blind testers showed calls telling players to 'stay clear' or 'keep a low profile'; calls are now asked to invite fighters, and a call that warns players off is replaced by the written one (tests/test_world_news.py).",
+    "Round 3: all 8 calls were worded by Player2, clean and placed, invited the player to fight, and named the way. Two named a transit that does not exist ('East Dune Transit'; the hub's real terminal is the Local City Transit). Fixed after the round: a call or lead naming a transit, shuttle, terminal, kiosk, console or speeder that is not in the zone is refused and the written line is used (leads.invents_a_way)."
   ]
 }

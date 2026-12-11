@@ -95,10 +95,20 @@ In the second finder run, krayt testers felt the tremors and asked a local, who 
 - **Calls get the first step the player can see**, as leads do: "the Local City Transit, to the east, close by". The written call ends with it: "Take local transit to the Dune Sea, from the Local City Transit, to the east, close by."
 - **A call that names a transit or terminal not standing in the zone is refused** (`leads.invents_a_way`). Player2 once said "Take the East Dune Transit", and Tatooine has none. The same check now guards GUIDE-3's lead lines.
 
+### Calls guide you in once you arrive (third slice)
+
+In the fourth finder run, all three boss testers reached the Lower City and none found the Enforcer. A Player2 local in the Upper City had said "take transit southward". One tester read that as a direction and walked 230 m south, away from the boss. The call that reached her in the Lower City said only "get there now". So:
+- **A call to a player already in the event's zone gives the heading from where they stand.** The written call says "You're close: it's to the northeast, across the plaza from where you stand." A Player2 call must give that heading and no other (`world_news.says_heading`); otherwise the written call is used.
+- **A player called from elsewhere gets a short follow-up after arriving**, a few seconds after they enter the zone. It is exempt from the 45 s settle and the four-minute gap between calls, and comes once per event.
+
 ## Limits and open points (first slice)
 
 - **No sounds yet.** The sandbox has no op to play a sound; distant roars and sirens need a new engine op (do-nothing-unless-called), with the smoke and friend-seat checks after it. Filed as #269.
-- **In-fight lines remain.** The krayt's telegraphs ("Poisonous Saliva! Step aside!") and phase lines, a world boss's Force Ward line, and flashpoint mechanic lines (`[SOAK FAILED]`, `[SECRET BOSS SUMMONED!]` and about 30 more in `flashpoint.py`) are fight feedback, not event banners; they stay for now and are filed as #268.
+- **Fight callouts are plain words now (#268).** Players hear what they see, and admins keep the raw bracketed line with its numbers:
+  - **The krayt:** "The krayt rears toward Aria, spitting poisonous saliva. Step aside!" and "A plate of the krayt's hide cracks away: two layers of hide are left."
+  - **A world boss's Force Ward and combos:** "Aria and Lyra strike as one (Shatterpoint) and shatter the Swoop Syndicate Enforcer's Force Ward!"
+  - **Every raid and flashpoint line** passes through `flashpoint.fp_say`. It drops the bracket tags, keeping the meaning where the tag carries it ("Not enough of you stood together: ..."), strips number asides such as "(900 dmg)" and "(cost 2, 1/3 pts left)", and turns shouting into ordinary capitals.
+  - These are written transformations of the old lines, not words from the model. A later pass could give the raid bosses their own barks.
 - **System replies remain.** Loot, death recap, medbay, PvP, crafting and holodeck lines answer a player's own action; they are not event banners.
 - **Admin replies remain.** `[WORLD TIME]` answers only the admin's own `!settime`.
 - **Acceptance 3 (blind testers find a boss from cues alone) is not yet run.**

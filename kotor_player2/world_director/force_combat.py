@@ -72,9 +72,9 @@ class ForceCombatMixin:
             if actor_c is not None:
                 self._grant_xp_and_credits(actor_c, 120, 40)
             ord_label = WARD_BREAKING_ORDNANCE_SPELLS[sid]
-            self._say(
-                f"[WARD SHATTERED!] [ORDNANCE BREACH!] {caster_name}'s {ord_label} shattered {self.boss['name']}'s Force Ward ({burst} dmg)!"
-            )
+            self._callout(
+                f"{caster_name}'s {ord_label} shatters {self.boss['name']}'s Force Ward!",
+                f"[WARD SHATTERED!] [ORDNANCE BREACH!] {caster_name}'s {ord_label} shattered {self.boss['name']}'s Force Ward ({burst} dmg)!")
             return True
         if sid in FORCE_PRIMER_SPELLS:
             self._force_primers[tid] = dict(caster=caster_name, spell_id=sid, kind='force', expires_at=now + 8.0)
@@ -183,12 +183,14 @@ class ForceCombatMixin:
                 pc = self._find_guest_by_name(clients, pname)
                 if pc:
                     self._grant_xp_and_credits(pc, 120, 40)
+        together = f"{primer_name} and {det_name} strike as one ({str(combo_label).title()})"
         if ward_broken:
-            self._say(
-                f"[WARD SHATTERED!] [FORCE COMBO: {combo_label}] {primer_name} + {det_name} broke {self.boss['name']}'s Force Ward ({burst} dmg)!"
-            )
+            self._callout(
+                f"{together} and shatter {self.boss['name']}'s Force Ward!",
+                f"[WARD SHATTERED!] [FORCE COMBO: {combo_label}] {primer_name} + {det_name} broke {self.boss['name']}'s Force Ward ({burst} dmg)!")
         else:
-            self._say(f"[FORCE COMBO: {combo_label}] {primer_name} + {det_name} unleashed {burst} resonance damage!")
+            self._callout(f"{together}!",
+                          f"[FORCE COMBO: {combo_label}] {primer_name} + {det_name} unleashed {burst} resonance damage!")
         return True
 
     def _has_combat_entities(self) -> bool:

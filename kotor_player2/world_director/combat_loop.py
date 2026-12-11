@@ -632,10 +632,11 @@ class CombatLoopMixin:
                                 self._sandbox_op('vfx', 1011, int(bid))
                             except RuntimeError:
                                 pass
-                            self._say(
+                            self._callout(
+                                f"{self.boss['name']} wraps itself in a shimmering Force Ward. Two fighters striking "
+                                f"together with the Force or tech, or an ion, sonic or thermal grenade, can break it.",
                                 f"[BOSS FORCE WARD!] {self.boss['name']} raises an impenetrable Force Ward — "
-                                f"shatter it with a 2-Player Force/Tech Combo or Ion/Sonic/Thermal Grenades!"
-                            )
+                                f"shatter it with a 2-Player Force/Tech Combo or Ion/Sonic/Thermal Grenades!")
                             self._send_npc_bark(
                                 int(bid),
                                 self.boss.get('tpl'),
