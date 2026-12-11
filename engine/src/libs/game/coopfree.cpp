@@ -28,6 +28,7 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/forms.h"
+#include "reone/game/d20/gearcheck.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/damage.h"
@@ -5900,6 +5901,26 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             }
         }
         out["immunities"] = std::move(immunities);
+        // GEARCHECK-1: two crafted immunity kinds count at most; the rest are dormant.
+        auto immunityName = [](ImmunityType type) -> boost::json::value {
+            for (const auto &[name, known] : gearCheckImmunities()) {
+                if (known == type) {
+                    return boost::json::value(name);
+                }
+            }
+            return boost::json::value(static_cast<int>(type));
+        };
+        std::vector<ImmunityType> dormantTypes;
+        boost::json::array craftedActive;
+        for (auto type : creature->craftedImmunities(&dormantTypes)) {
+            craftedActive.push_back(immunityName(type));
+        }
+        boost::json::array craftedDormant;
+        for (auto type : dormantTypes) {
+            craftedDormant.push_back(immunityName(type));
+        }
+        out["crafted_immunities"] = std::move(craftedActive);
+        out["dormant_immunities"] = std::move(craftedDormant);
         static const std::pair<const char *, DamageType> kTypes[] {
             {"physical", DamageType::Physical}, {"acid", DamageType::Acid}, {"cold", DamageType::Cold},
             {"electrical", DamageType::Electrical}, {"fire", DamageType::Fire}, {"sonic", DamageType::Sonic},
@@ -6240,6 +6261,14 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     return "coopsandbox forge_item: " + perr;
                 }
                 customProps.push_back(entry);
+            }
+            // GEARCHECK-1: a crafted item carries two immunities at most; a third could never be active.
+            int immunities = static_cast<int>(std::count_if(customProps.begin(), customProps.end(), [](const Item::PropertyEntry &p) {
+                return static_cast<ItemProperty>(p.propertyName) == ItemProperty::Immunity;
+            }));
+            if (immunities > gearcheck::kMaxImmunitiesPerCraftedItem) {
+                return "coopsandbox forge_item: a crafted item carries at most " +
+                       std::to_string(gearcheck::kMaxImmunitiesPerCraftedItem) + " immunities";
             }
         }
 

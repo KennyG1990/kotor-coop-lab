@@ -923,6 +923,8 @@ public:
     bool hasEffectImmunity(
         ImmunityType immunityType,
         const Creature *creator = nullptr) const;
+    /** GEARCHECK-1: the crafted immunity kinds that count (two at most), and those left dormant. */
+    std::vector<ImmunityType> craftedImmunities(std::vector<ImmunityType> *dormant = nullptr) const;
     int getAbilityEffectModifier(Ability ability) const;
     int getEffectiveAbilityScore(Ability ability) const;
     int getEffectiveAbilityModifier(Ability ability) const;

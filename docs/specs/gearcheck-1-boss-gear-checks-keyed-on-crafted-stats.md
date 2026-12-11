@@ -119,6 +119,19 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
   - within reach of forged save bonuses, planet sets and implants.
 - **Each boss names its checks** in one table, so the ladder is data, not code.
 
+### Two crafted immunities at most (Ken's ruling, 2026-12-11)
+
+> Make it so you can only have a maximum of two immunities from crafted items
+
+- **The cap is per character:** a character benefits from at most **two kinds of immunity from crafted items**, counted across everything they wear.
+- **Duplicates don't count twice:** two items that both give Mind immunity still count as one kind.
+- **Which two count:** the first two kinds in equipment-slot order are active. Any further crafted immunity is **dormant**: it is still on the item, but does nothing until another crafted immunity is taken off.
+- **The forge** refuses to put a third immunity on one item.
+- **Other sources are not capped:** immunity from Force powers, feats and vanilla items doesn't count toward the two.
+- **Effect on the design:** a group cannot cover every check alone. Each player brings at most two wards, so a tier III fight (three checks) or tier IV fight (four checks) needs players to split the wards between them, or the group to plan who survives which check.
+- **Engine:** `Creature::hasEffectImmunity` applies the cap, so every check, area effect and poison or fear effect obeys it.
+- **`gear_profile`** reports `crafted_immunities` (active) and `dormant_immunities`.
+
 ### New crafted wards (SW5e-inspired numbers, no SW5e text)
 
 New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
@@ -175,6 +188,7 @@ Each new essence drops only from the tier below's bosses (proposal 4a), or comes
 - **Starter gear loses:** in a hidden game, a group in starter kits dies to the first check of every tier.
 - **The right gear survives:** the same group with the crafted wards survives the checks.
 - **Each check reads exactly its stat:** a Mind-immune player still dies to a Toxin check without the Antitoxin Filter.
+- **Two crafted immunities at most:** a player wearing three crafted immunity kinds is protected by the first two in slot order only. Taking one off wakes the dormant one.
 - **Retail and vendor items never pass a check,** even with the same property (proposal 2a).
 - **Warnings come first:** every check has a world cue and a telegraph before it lands, and the admin log shows who was protected.
 - **No commands:** players learn what a fight needs without a command.

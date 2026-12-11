@@ -20,6 +20,7 @@
 #include "reone/game/object/creature.h"
 
 #include "reone/game/d20/forms.h"
+#include "reone/game/d20/gearcheck.h"
 #include "reone/game/d20/k2feats.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/tacticalabilities.h"
@@ -4425,6 +4426,7 @@ Alignment Creature::alignment() const {
 
 bool Creature::hasEffectImmunity(
     ImmunityType immunityType, const Creature *creator) const {
+    std::optional<bool> craftedCounts; // worked out only when a crafted ward is met
     for (const EffectInstance *appliedPtr : flatEffects()) {
         const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
@@ -4433,10 +4435,58 @@ bool Creature::hasEffectImmunity(
         if (applied.type() == EffectType::Immunity &&
             applied.integerParameter(0) == static_cast<int>(immunityType) &&
             applied.appliesVersus(creator)) {
+            // GEARCHECK-1: a crafted item's immunity counts only if it is one
+            // of the two crafted kinds that are active.
+            if (applied.durationType() == DurationType::Equipped) {
+                auto item = std::dynamic_pointer_cast<Item>(applied.boundCreator());
+                if (item && item->hasCraftMetadata()) {
+                    if (!craftedCounts) {
+                        auto active = craftedImmunities();
+                        craftedCounts = std::find(active.begin(), active.end(), immunityType) != active.end();
+                    }
+                    if (!*craftedCounts) {
+                        continue;
+                    }
+                }
+            }
             return true;
         }
     }
     return false;
+}
+
+std::vector<ImmunityType> Creature::craftedImmunities(std::vector<ImmunityType> *dormant) const {
+    std::vector<std::vector<int>> perItem;
+    std::set<const Item *> seen;
+    for (const auto &[slot, item] : _equipment) {
+        if (!item || !seen.insert(item.get()).second || !item->hasCraftMetadata() ||
+            !equippedItemPropertiesAreActive(slot)) {
+            continue;
+        }
+        std::vector<int> kinds;
+        for (const Item::PropertyEntry &property : item->properties()) {
+            if (item->isPropertyActive(property) &&
+                static_cast<ItemProperty>(property.propertyName) == ItemProperty::Immunity) {
+                kinds.push_back(static_cast<int>(property.subtype));
+            }
+        }
+        if (!kinds.empty()) {
+            perItem.push_back(std::move(kinds));
+        }
+    }
+    std::vector<int> dormantKinds;
+    auto activeKinds = gearcheck::selectCraftedImmunities(perItem, gearcheck::kMaxCraftedImmunities,
+                                                          dormant ? &dormantKinds : nullptr);
+    std::vector<ImmunityType> active;
+    for (int kind : activeKinds) {
+        active.push_back(static_cast<ImmunityType>(kind));
+    }
+    if (dormant) {
+        for (int kind : dormantKinds) {
+            dormant->push_back(static_cast<ImmunityType>(kind));
+        }
+    }
+    return active;
 }
 
 int Creature::getAbilityEffectModifier(Ability ability) const {
