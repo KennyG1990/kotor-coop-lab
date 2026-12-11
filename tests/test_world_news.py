@@ -93,6 +93,19 @@ class ReachTests(unittest.TestCase):
         self.assertIsNone(news_mod.sound_for(_item('boss', 'tar_m03aa', 'awake'), 'heavy'))
         self.assertLessEqual(len(news_mod.ROAR_SOUND), 16)
 
+    def test_a_city_under_invasion_sounds_its_alarm_while_raiders_fight(self):
+        raid = news_mod.make_item('galaxy_event', 'tar_m02aa', phase='fighting', what='raiders landed', now=0.0,
+                                  key='invasion:raiders:1', pos=(1.0, 2.0, 0.0))
+        self.assertEqual(news_mod.sound_for(raid, 'heavy'), (news_mod.SIREN_SOUND, 90))
+        self.assertEqual(news_mod.sound_for(raid, 'light'), (news_mod.SIREN_SOUND, 45))
+        self.assertIsNone(news_mod.sound_for(raid, ''))
+        done = dict(raid, phase='over')
+        self.assertIsNone(news_mod.sound_for(done, 'heavy'))
+        other = news_mod.make_item('galaxy_event', 'tar_m02aa', phase='fighting', what='a duel', now=0.0,
+                                   key='duel:1')
+        self.assertIsNone(news_mod.sound_for(other, 'heavy'))
+        self.assertLessEqual(len(news_mod.SIREN_SOUND), 16)
+
     def test_a_boss_is_felt_by_its_footfalls_closer_is_harder(self):
         b = _item('boss', 'tar_m03aa', 'awake', pos=(100.0, 100.0, 0.0), name='Swoop Syndicate Enforcer')
         self.assertEqual(news_mod.tremor_for(b, 'tar_m03aa', (110.0, 100.0, 0.0)), 'heavy')

@@ -34,6 +34,8 @@ SHAKE_REACH_M = 30.0        # the engine shakes cameras within this distance of 
 ROAR_SOUND = 'c_kraytdrg_bat1'
 ROAR_LOUDNESS = {'heavy': 100, 'light': 40}
 SOUND_REACH_M = 4.0         # played at the player's feet: the one feeling the tremor hears it, and whoever stands by
+SIREN_SOUND = 'mgs_alarm'    # a city's alarm while raiders fight in it (stock in both games)
+SIREN_LOUDNESS = {'heavy': 90, 'light': 45}
 
 PRIORITY = {'krayt': 90, 'boss': 80, 'flashpoint': 70, 'galaxy_event': 60, 'rift': 55, 'conquest': 40}
 DEFAULT_TTL = {'krayt': 1800.0, 'boss': 1800.0, 'flashpoint': 1200.0, 'galaxy_event': 900.0, 'rift': 900.0,
@@ -146,11 +148,23 @@ def tremor_for(item: dict, zone_id: str, player_pos=None) -> str:
     return 'light' if d <= FOOTFALL_LIGHT_M else ''
 
 
+def is_invasion(item: dict) -> bool:
+    """An invasion's news (mmo_events posts it as a galaxy event keyed `invasion:...`)."""
+    return bool(item) and item.get('kind') == 'galaxy_event' and str(item.get('id') or '').startswith('invasion:')
+
+
 def sound_for(item: dict, how: str):
-    """(resref, loudness percent) heard with a tremor of strength `how` from item, or None."""
-    if not item or how not in ROAR_LOUDNESS or item.get('kind') != 'krayt':
+    """(resref, loudness percent) heard with a tremor of strength `how` from item, or None.
+
+    The krayt roars. A city under invasion sounds its alarm while the raiders fight: loud close to them, fainter
+    farther off, so the sound leads a player to the fight."""
+    if not item or how not in ROAR_LOUDNESS:
         return None
-    return ROAR_SOUND, ROAR_LOUDNESS[how]
+    if item.get('kind') == 'krayt':
+        return ROAR_SOUND, ROAR_LOUDNESS[how]
+    if is_invasion(item) and item.get('phase') == 'fighting':
+        return SIREN_SOUND, SIREN_LOUDNESS[how]
+    return None
 
 
 def lead_item(items, zone_id: str):

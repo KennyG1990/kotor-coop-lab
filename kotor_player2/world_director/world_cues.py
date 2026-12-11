@@ -165,8 +165,8 @@ class WorldCuesMixin:
                              sound[1])
         except RuntimeError:
             return False
-        self._cue_log(kind='roar', player=pname, sound=sound[0], loudness=sound[1], id=item.get('id'),
-                      zone=self.zone.zone_id)
+        self._cue_log(kind='siren' if sound[0] == news_mod.SIREN_SOUND else 'roar', player=pname, sound=sound[0],
+                      loudness=sound[1], id=item.get('id'), zone=self.zone.zone_id)
         return True
 
     def _news_remark(self, speaker: dict) -> str:
