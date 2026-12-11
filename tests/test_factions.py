@@ -120,12 +120,9 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertEqual(daemon.hidden_spawns, {})
             self.assertTrue(any('Hidden Beks' in e for e in daemon.events))
 
-            # Negative Lore Gate check: instant `!join beks` refuses membership cleanly
-            daemon._join_faction(host.clients[0], 'beks')
             daemon.step()
             prec = daemon.players['Kael']
             self.assertNotIn('hidden_beks', prec['affiliations'])
-            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
 
             # Positive Lore Induction via HQ Leader Gadon Thek -> kill challenger -> loot proof -> turn in!
             gadon = next(l for l in host.legends if 'Gadon' in l['name'])
@@ -153,13 +150,12 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertIn('hidden_beks:1', prec['unlocked_perks'])
             self.assertTrue(any(84 in p['feats'] for p in host.perks))
 
-            # Negative check: Rival conflict prevents joining or starting Black Vulkars while in Hidden Beks
-            daemon._join_faction(host.clients[0], 'vulkars')
+            # Negative check: Rival conflict prevents starting Black Vulkars while in Hidden Beks
+            blk_vulkar = daemon._start_faction_induction(host.clients[0], 'black_vulkars')
+            self.assertEqual(blk_vulkar.get('reason'), 'rival_conflict')
             daemon.step()
             self.assertNotIn('black_vulkars', prec['affiliations'])
             self.assertTrue(any('RIVAL CONFLICT' in e for e in daemon.events))
-            blk_vulkar = daemon._start_faction_induction(host.clients[0], 'black_vulkars')
-            self.assertEqual(blk_vulkar.get('reason'), 'rival_conflict')
 
             # Negative check: Hidden Quest still blocked at 100 < 200 rep
             daemon._handle_hidden_quest(host.clients[0], '')
@@ -234,8 +230,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             daemon.initialize_world()
             daemon.step()
 
-            # Negative check: Lv 1 rejected from !join jedi_order and from HQ induction
-            daemon._join_faction(host.clients[0], 'jedi_order')
+            # Negative check: Lv 1 rejected from HQ induction
             daemon.step()
             self.assertNotIn('jedi_order', daemon.players['Kael']['affiliations'])
             lv1_ind = daemon._start_faction_induction(host.clients[0], 'jedi_order')
@@ -311,13 +306,12 @@ class FactionAdversarialTests(unittest.TestCase):
             self.assertTrue(exch['joined'])
             self.assertIn('the_exchange', daemon.players['Aria']['affiliations'])
 
-            # Attempting !jedi, HQ Jedi induction, or direct trial request MUST be blocked cleanly
-            daemon._join_faction(host.clients[0], 'jedi_order')
+            # HQ Jedi induction or a direct trial request MUST be blocked cleanly
+            self.assertEqual(daemon._start_faction_induction(host.clients[0], 'jedi_order').get('reason'), 'rival_conflict')
             daemon.step()
             self.assertNotIn('Aria', daemon.trials)
             self.assertNotIn('jedi_order', daemon.players['Aria']['affiliations'])
             self.assertTrue(any('[RIVAL CONFLICT]' in line for line in daemon.events))
-            self.assertEqual(daemon._start_faction_induction(host.clients[0], 'jedi_order').get('reason'), 'rival_conflict')
 
             # Direct _handle_trial_request also refuses rival conflict
             res = daemon._handle_trial_request(host.clients[0], 'jedi')
@@ -340,8 +334,6 @@ class FactionAdversarialTests(unittest.TestCase):
             self.assertTrue(any('coopsandbox open_doors' in c for c in host.commands))
             self.assertTrue(any('Field Marshal Cassus' == r['name'] for r in daemon.hub_legends.values()))
 
-            # Negative Lore Gate check: instant chat !join mandalorians never works
-            daemon._join_faction(host.clients[0], 'mandalorians')
             daemon.step()
             self.assertNotIn('mandalorians', daemon.players['Cander']['affiliations'])
 

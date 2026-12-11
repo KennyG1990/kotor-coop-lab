@@ -305,15 +305,9 @@ class ConquestDaemonAndUiIntegrationTests(unittest.TestCase):
             un_acts[0]()
             self.assertEqual(d3._ensure_player('Unaligned').get('affiliations', []), [])
 
-            # Chat !conquest push distance check when beacon pos is far away
-            d3.zone_conquest_beacon['pos'] = (60.0, 60.0, 0.0)
-            h3.chats.clear()
-            d3._handle_conquest_command('BekHero', clients[1], 'push')
-            self.assertTrue(any('move closer' in c.lower() for c in h3.chats), h3.chats)
-
-            # Move beacon close -> push succeeds
+            # Clicking the Control Beacon and pushing succeeds
             d3.zone_conquest_beacon['pos'] = (16.0, 10.0, 0.0)
-            d3._handle_conquest_command('BekHero', clients[1], 'push')
+            conquest_mod.apply_daemon_beacon_push(d3, int(clients[1]['id']), 'BekHero', clients[1])
             snap = d3.conquest_mgr.get_territory('tar_m03aa')
             self.assertEqual(snap['challenger'], 'hidden_beks')
             self.assertGreater(snap['progress'], 0.0)

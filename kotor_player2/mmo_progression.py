@@ -441,67 +441,6 @@ class ProgressionAndQuestsMixin:
                 return factions_mod.FACTION_BY_ID[fid]
         return None
 
-    def _join_faction(self, guest_entry, raw_faction: str, *, via_hq_leader: bool = False):
-        g = guest_entry.get('guest') or {}
-        gname = g.get('name') or guest_entry.get('name')
-        prec = self._ensure_player(gname, mark_dirty=True)
-        spec = factions_mod.resolve_faction(raw_faction)
-        if spec is None and not str(raw_faction or '').strip():
-            spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
-        if spec is None:
-            names = ', '.join(f.faction_id for f in factions_mod.FACTIONS)
-            self._say(f"{gname}: unknown faction '{raw_faction}'. Options: {names}")
-            return dict(joined=False, reason='unknown_faction')
-
-        affs = list(prec.get('affiliations') or [])
-        if spec.faction_id in affs:
-            rep = int((prec.get('reputation') or {}).get(spec.faction_id, 0))
-            _, rtitle = factions_mod.rank_for_reputation(spec, rep)
-            self._say(f"{gname}: already a {rtitle} of {spec.name} ({rep} rep).")
-            return dict(joined=True, already=True, faction=spec.faction_id, rank=rtitle, rep=rep)
-
-        conflicts = factions_mod.check_join_conflicts(spec, affs)
-        if conflicts:
-            rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
-            self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec.name} while allied with {rnames}.")
-            return dict(joined=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
-
-        if spec.faction_id == 'mandalorians' and prec.get('awakened'):
-            self._say(f"{gname}: Force-awakened characters cannot swear into the Mandalorian Clans.")
-            return dict(joined=False, reason='force_locked_out')
-
-        if spec.trial_required:
-            if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
-                self._say(f"{gname}: committed non-Force {prec.get('rank') or prec.get('class_key')} builds cannot awaken to the Force.")
-                return dict(joined=False, reason='nonforce_locked')
-            lvl = self._effective_level(guest_entry)
-            req_lvl = int(self.config.jedi_unlock_level)
-            if lvl < req_lvl:
-                self._say(
-                    f"{gname}: you are Level {lvl}. Earn Level {req_lvl} before seeking {spec.name} induction at {factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)}."
-                )
-                return dict(joined=False, reason='level_too_low', level=lvl, required=req_lvl)
-
-        if not via_hq_leader:
-            active_ind = next(
-                (
-                    q for q in (prec.get('active_dynamic_quests') or ())
-                    if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == spec.faction_id
-                ),
-                None,
-            )
-            hq_zid = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
-            if active_ind is not None:
-                st = dq_mod.current_stage(active_ind) or {}
-                self._say(
-                    f"[INDUCTION IN PROGRESS] {gname}: '{active_ind['title']}' — {st.get('label') or 'Active'} (HQ: {hq_zid})."
-                )
-                return dict(joined=False, reason='in_induction', faction=spec.faction_id, qid=active_ind.get('qid'), hq_zone=hq_zid)
-            self._say(factions_mod.format_faction_lore_lead(spec, galaxy_mode=self.config.galaxy_mode))
-            return dict(joined=False, reason='lore_gate_required', faction=spec.faction_id, hq_zone=hq_zid)
-
-        return self._start_faction_induction(guest_entry, spec.faction_id)
-
     def _start_faction_induction(self, guest_entry, faction_id: str) -> dict:
         g = guest_entry.get('guest') or {}
         gname = g.get('name') or guest_entry.get('name')

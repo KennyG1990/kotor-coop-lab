@@ -318,12 +318,9 @@ class AllTwelveLoreFactionInductionTests(unittest.TestCase):
                 daemon, host = _make_zone_daemon(Path(tmp), fspec.hq_zone, level=8)
                 guest = host.clients[0]
 
-                # Instant !join MUST fail with [LORE GATE]
-                daemon._join_faction(guest, fspec.faction_id)
                 daemon.step()
                 prec = daemon._ensure_player('Aria')
                 self.assertNotIn(fspec.faction_id, prec['affiliations'], fspec.faction_id)
-                self.assertTrue(any('[LORE GATE]' in line for line in daemon.events), fspec.faction_id)
 
                 # Start induction through HQ Leader
                 res = daemon._start_faction_induction(guest, fspec.faction_id)

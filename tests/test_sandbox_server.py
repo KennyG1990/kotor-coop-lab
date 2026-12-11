@@ -556,18 +556,17 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             after_cg = len([c for c in host.commands if c.startswith('containergive ')])
             self.assertEqual(before_cg, after_cg)
 
-            # 2. Level-8 & Lore Gate negative checks: Lv 1 Kael sends `!jedi` -> refused!
-            daemon._join_faction(_entry(host, 'Kael'), 'jedi_order')
+            # 2. Level gate: Lv 1 Kael cannot begin the Jedi trials
+            lv1 = daemon._start_faction_induction(_entry(host, 'Kael'), 'jedi_order')
+            self.assertEqual(lv1.get('reason'), 'level_too_low')
             daemon.step()
             self.assertFalse(daemon.players['Kael']['awakened'])
-            self.assertTrue(any('Earn Level 8' in e or 'LORE GATE' in e for e in daemon.events))
+            self.assertTrue(any('Earn Level 8' in e for e in daemon.events))
 
-            # 3. Promote Kael to Lv 8 -> !jedi enforces [LORE GATE], while Jedi Enclave HQ (danm13) Lore Induction completes Awakening
+            # 3. Promote Kael to Lv 8; the Jedi Enclave HQ (danm13) Lore Induction completes Awakening
             host.clients[0]['guest']['xp'] = 28000
             host.clients[0]['guest']['level'] = 8
-            daemon._join_faction(_entry(host, 'Kael'), 'jedi_order')
             daemon.step()
-            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
             self.assertFalse(daemon.players['Kael']['awakened'])
 
             # Arrive at Jedi Enclave HQ (danm13) to undertake Master Vandar's Three Trials
@@ -1170,8 +1169,7 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             host_b.clients = [vex_guest]
             shard_b.step()
 
-            # On Shard B, instant !join enforces Lore Gate; completing HQ Leader Lore Induction grants hidden_beks
-            shard_b._join_faction(vex_guest, 'hidden beks')
+            # On Shard B, completing HQ Leader Lore Induction grants hidden_beks
             shard_b.step()
             self.assertNotIn('hidden_beks', shard_b.players['Vex']['affiliations'])
             shard_b._complete_faction_induction(vex_guest, shard_b._default_player_faction(shard_b.players['Vex'], 'hidden_beks'), shard_b.players['Vex'])
@@ -1248,10 +1246,8 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             self.assertTrue(any(c.startswith('coopsandbox move ') and '9999' in c for c in hub_host.commands))
             self.assertTrue(any('[REST]' in line for line in hub_daemon.events), f'events={hub_daemon.events[-5:]}')
 
-            # !jedi instant chat command enforces Lore Gate; direct trial champion spawned -> !abandon cleans it up
-            daemon._join_faction(_entry(host, 'Aria'), 'jedi_order')
+            # A direct trial champion spawns; abandoning the quest cleans it up
             daemon.step()
-            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
             tr1 = daemon._handle_trial_request(aria, 'jedi')
             self.assertTrue(tr1.get('accepted'))
             self.assertIn('Aria', daemon.trials)

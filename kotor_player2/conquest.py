@@ -46,7 +46,6 @@ RALLY_WARRANT_COOLDOWN_SEC = 900.0
 RALLY_WARRANT_BONUS_MULT = 1.20
 
 PLC_CONQUEST_BEACON = 53            # PLC_InfoTerm (K1+K2 slim upright pylon)
-BEACON_CLICK_RANGE_M = 20.0         # max chat-push distance from beacon
 
 OCCUPYING_PATROL_ROSTERS: dict[str, dict[str, tuple[str, ...]]] = {
     'jedi_order': {'k1': ('n_jedimemm', 'n_jedimemf'), 'k2': ('n_jedimemm', 'n_jedimemf')},
