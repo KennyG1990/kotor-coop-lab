@@ -7,7 +7,7 @@ status: In Progress
 labels: enhancement, ux, immersion, quests, multiplayer, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/factions.py, kotor-coop/kotor_player2/dynamic_quests.py, kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/mmo_comlink.py, kotor-coop/kotor_player2/mmo_progression.py; Ken's requests, 2026-12-10 (#246)
 commits: (this branch, see #265)
-validation: validation/2026-12-11-guide3-hidden-game-leads.json, validation/2026-12-11-guide3-player2-lead-wording.json
+validation: validation/2026-12-11-guide3-hidden-game-leads.json, validation/2026-12-11-guide3-player2-lead-wording.json, validation/2026-12-11-guide3-blind-player2-testers.json
 ---
 
 # [GUIDE-3] Leads That Come to You
@@ -124,6 +124,15 @@ Rules:
   - `message` for a messenger.
   - `where` for each active contract: its real place and the way there. Brokers had been inventing places, such as "an old moisture farm east of the Dune Sea".
 - **Comlink:** its faction-leads screen opens on "Messages received", which replays the leads. It then lists faction bases by place name, with no zone ids.
+- **Arriving and being met** (after blind runs 4 and 5):
+  - **The one a lead named calls the player over** (`_due_welcomes`, `_welcome`), once, 10–14 s after the player arrives in their zone and only if the player has not spoken to them yet. The call is a chat line by name, saying where the speaker stands from the player, plus an overhead bark.
+  - The words come from Player2 (`voice_lead`, mode `welcome`). They are used only if they are clean and name both the player and the speaker; otherwise the written line is used (`leads.welcome_fallback`).
+  - **A leader the lead named invites them in.** When the player came because of a lead and may join, the leader's `INDUCTION AUTHORITY` block tells them to welcome the player, invite them to join in their first words, and propose `start_induction` when the player agrees or asks how (`ailive_compiler._build_induction`).
+- **The way there** (after blind runs 2 and 3):
+  - Every spaceport hub has a **Local City Transit** kiosk next to its shuttle terminal (`hubs.py`).
+  - A lead names the first step the player can see, with a direction (`_first_step_words`).
+  - Place names drop menu tags such as "(GenoHaradan)" (`world_news.place_of`).
+  - Spoken lines are normalised to plain ASCII punctuation (`leads.plain_text`).
 
 ### Tools
 
@@ -168,18 +177,30 @@ Full suite: 2,349 passed, 6 skipped. The only failures are the 3 known CRLF test
   - A datapad was written as if by the buying faction.
   - "Take your ship" was said when no ship was needed.
 
-### Blind Player2 testers (acceptance 3)
+### Blind Player2 testers (acceptance 3): not yet met
 
-Running at the time of the first commit; results follow on #265.
+`tools/guide3_lead_testers.py` sets three fresh Player2 testers loose at level 3, one per hub: Tessa on Tatooine, Brakk on Manaan and Imri on Taris. Each gets 40 turns, and every run is repeated with leads off as a control. Findings are recorded per run in `validation/2026-12-11-guide3-blind-player2-testers.json`.
 
-**The first run, before the fixes above,** found two faults:
-- **The envoy's line was buried.** It came 11 s after arrival, among four greeter and broker lines, and was not followed.
-- **The broker invented directions.** One tester walked east into the edge of the hub for 30 turns.
+| Run | Leads delivered (Player2 words) | Found work | Reached the faction's base | Joined a faction | Control (no leads): joined |
+|---|---|---|---|---|---|
+| 1 | 3 (3) | 2 of 3 | 0 | 0 | 0 of 3 |
+| 2 | 3 (3) | 3 of 3 | 0 | 0 | 0 of 3 |
+| 3 | 3 (2) | 3 of 3 | 0 | 0 | 0 of 3 |
+| 4 | 3 (3) | 3 of 3 | 1 (Tessa) | 0 | 0 of 3 |
+| 5 | 3 (3) | 3 of 3 | 1 (Tessa) | 0 | not run |
 
-Both are fixed. The job board's out-of-reach contracts and zone ids in its rows are filed as #267.
+Every tester found paid work within 3 turns (about 20 s of play), with or without leads. No tester has yet joined a faction. What each run taught, and what changed:
+- **Run 1.** The envoy's line came 11 s after arrival, buried among four greeter and broker lines; the broker invented directions, and one tester walked into the hub's edge for 30 turns. Leads now wait until the greeter has spoken, and the broker is given the area card.
+- **Runs 2 and 3.** Testers were told "take local transit" and walked the hub looking for it. Every spaceport now has a **Local City Transit** kiosk next to the shuttle terminal, and a lead names the first step the player can see ("the Local City Transit, to the east, close by").
+- **Run 4.** Tessa followed the envoy on the Local City Transit to the Hunting Lodge and spoke to Fazil, who sent her to the job board instead of inviting her in. A leader the lead named now opens by inviting the player to join, and proposes the induction when they agree.
+- **Run 5.** Tessa reached the Lodge again but walked past Fazil to the job board and never spoke to him. The one a lead names now **calls the player over** 10–14 s after they arrive: a line by name, worded by Player2, and an overhead bark. Run 6 tests this.
+- **Brakk (runs 4 and 5)** walked 40 m at a time with 12 m of sight and ended far from the hub, then spent 30 turns turning back at the walls. That is a limit of the emulated world (see below), not of the lead.
+- **Imri** chose a bounty over the lead in every run. That is a player's choice, and acceptable.
 
 ## Limits and open points
 
+- **The job board offers out-of-reach contracts to new players**, marked dangerous, and shows zone ids in some rows: #267.
+- **Brokers still invent landmarks** when asked for detail, such as "the cracked stone mound west of the ridge". GUIDE-2's area card covers placed things, not open ground.
 - **Datapads are not items for guests.** A guest reads the datapad on the spot (chat plus a journal entry). A real inventory item for guests would need a new engine op; the custom `coopnote` datapad item is host and Free Mode only.
 - **The comlink is not yet a call log.** It shows the messages received, but the rest of the comlink is still its old menus (28 screens). Turning it into a device that receives calls is left for a later spec.
 - **Blind testers run in an emulated world.** Walking is straight-line with no walls, the sight radius is 12 m, and there is no combat. So contracts cannot be finished there, and levels do not rise during a run. The NPCs, menus, travel and lines are the real server code and the real model.

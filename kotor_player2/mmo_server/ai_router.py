@@ -635,7 +635,21 @@ class SandboxAiRouter:
                     else "; it is all on this planet, no ship needed.")
             if packet.get('first_step'):
                 way += f" The first step is right here: {packet['first_step']}; name it, and invent no other landmark."
-        if kind == 'work':
+        names_rule = (f"Name {t.get('npc_name') if kind not in ('work',) else 'the job board'} and "
+                      f"{place if kind not in ('work', 'notice') else (packet.get('notice_place') or 'the job board')} "
+                      f"exactly as given.")
+        if packet.get('mode') == 'welcome':
+            want = ('you have something for them' if kind == 'rank'
+                    else f"you want them to join the {c.get('faction')}")
+            seen = (f" From where they stand, you are {packet['where']}." if packet.get('where')
+                    and packet['where'] != 'right here' else '')
+            role = (f"YOU are {who} of the {c.get('faction')}, at {place}. {player} has just walked in because "
+                    f"{c.get('name')} sent word for them, and they have not seen you yet.{seen} Call out to them by "
+                    f"name, say who you are, and ask them over: {want}.")
+            ask = f"{pl.get('name')} has just walked in. Call out to them."
+            names_rule = (f"Say {pl.get('name')} and your own name, {str(t.get('npc_name') or '').split(',')[0]}; "
+                          f"name no other person or place.")
+        elif kind == 'work':
             role = (f"YOU are {c.get('name')}, a runner for {who} at the job board in {packet.get('zone_label')}. "
                     f"You walk up to {player}, a newcomer who has not taken any work yet. Tell them paying work is "
                     f"posted for them at the job board, which is {packet.get('where') or 'close by'}, and that "
@@ -668,9 +682,8 @@ class SandboxAiRouter:
         sys_prompt = (
             f"ROLEPLAY in Star Wars KotOR. {role}\n"
             f"RULES: first-person spoken words only, no narration, no *actions*, no name prefix, two or three short "
-            f"sentences, under 220 characters in all. Name {t.get('npc_name') if kind not in ('work',) else 'the job board'} and "
-            f"{place if kind not in ('work', 'notice') else (packet.get('notice_place') or 'the job board')} exactly as "
-            f"given. Never mention commands, menus, buttons, keys, the journal, or anything outside the story. "
+            f"sentences, under 220 characters in all. {names_rule} "
+            f"Never mention commands, menus, buttons, keys, the journal, or anything outside the story. "
             f"`npc_bark` is at most 6 spoken words, or empty."
         )
         allowed, cap_reason = self.allow_llm_call('npc')
@@ -718,8 +731,13 @@ class SandboxAiRouter:
                 way = (f" The way there from where they stand: {route}. Say it in a few words"
                        + ("; the ship is THEIR ship, never yours." if 'ship' in route
                           else "; it is all on this planet, no ship needed."))
+            why = {
+                'galaxy_event': "The guards could use every fighter they can get; say so.",
+            }.get(packet.get('kind') or '', "You call because they can fight: hunters are heading out to face it, and "
+                                            "someone like them could make the difference; say so plainly.")
             role = (f"YOU are {packet.get('contact')}, someone {packet.get('player')} knows on {planet or 'this world'}, "
-                    f"calling them over a comlink because of news nearby. {facts}{way}")
+                    f"calling them over a comlink because of news nearby. {facts}{way} {why} Never tell them to stay "
+                    f"away, hide or keep a low profile.")
             rules = (f"first-person spoken words only, no narration, no *actions*, no name prefix, two or three short "
                      f"sentences, under 220 characters in all. Name {place} exactly as given. You are NOT there and NOT "
                      f"going: you are passing on what you heard. Never ask them to meet you, never name a vehicle, "

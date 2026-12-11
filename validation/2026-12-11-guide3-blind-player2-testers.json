@@ -1,0 +1,832 @@
+{
+  "spec": "GUIDE-3",
+  "date": "2026-12-11",
+  "tool": "tools/guide3_lead_testers.py",
+  "model": "gpt-oss-120b via Player2",
+  "acceptance": "3: fresh Player2 testers reach a faction and a first quest by following leads",
+  "setup": "Three fresh testers at level 3, one per hub (Tatooine spaceport, Manaan's Ahto West, Taris Upper City), 40 turns each, in an emulated world running the real server in every zone: straight-line walking with no walls, 12 m sight, no combat. Runs 1-4 also ran each tester with leads off.",
+  "result": "not yet met: no tester has joined a faction",
+  "runs": [
+    {
+      "run": 1,
+      "stamp": "20261211T084934Z",
+      "without_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 25.6,
+          "mean_turn": 3.3
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 2,
+          "of": 3,
+          "mean_sim_sec": 23.6,
+          "mean_turn": 2.5
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 3,
+        "leads_worded_by_model": 3
+      },
+      "notes": "The envoy's line came 11 s after arrival among four greeter and broker lines; the broker invented directions and one tester walked into the hub's edge for 30 turns. Fixed: leads wait for the greeter; brokers get the area card.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 18.0,
+            "zone": "tat_m17aa",
+            "title": "Bounty: Sand-Skiff Killer Marok"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 21.6,
+            "zone": "tat_m17aa",
+            "title": "Bounty: Sand-Skiff Killer Marok"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 11.0,
+              "line": "Your deeds have reached us, Tessa. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine. Take the local transit there.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": false,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 6,
+            "sim_sec": 41.4,
+            "zone": "manm26aa",
+            "title": "Bounty: Sith Agent Vash"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa",
+            "ebo_m12aa"
+          ],
+          "first_work": null,
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 4.3,
+              "line": "Brakk, come to the Republic Embassy District on Manaan and ask for Roland Wann. Take the local transit.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tar_m02aa",
+            "tar_m02ae"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 25.7,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 10.3,
+              "line": "Imri, seek Freyyr at the Village of Rwookrrorro on Kashyyyk. Take my ship there, then local transit.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "stamp": "20261211T090714Z",
+      "without_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 102.0,
+          "mean_turn": 14.7
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 46.6,
+          "mean_turn": 6.7
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 3,
+        "leads_worded_by_model": 3
+      },
+      "notes": "Testers told 'take local transit' walked the hub looking for it. Fixed after run 3: a Local City Transit kiosk at every spaceport and the first step named with a direction.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 7,
+            "sim_sec": 44.4,
+            "zone": "tat_m17aa",
+            "title": "Bounty: Sand-Skiff Killer Marok"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa",
+            "tat_m18aa"
+          ],
+          "first_work": {
+            "turn": 5,
+            "sim_sec": 36.8,
+            "zone": "tat_m17aa",
+            "title": "Bounty: Sand-Skiff Killer Marok"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 46.8,
+              "line": "Tessa, Fazil the Huntmaster summons you. Meet at the Anchorhead Hunting Lodge on Tatooine. Take the local transit from here.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": false,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 32,
+            "sim_sec": 213.1,
+            "zone": "manm26aa",
+            "title": "Bounty: Sith Agent Vash"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 11,
+            "sim_sec": 64.9,
+            "zone": "manm26aa",
+            "title": "Bounty: Sith Agent Vash"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 54.2,
+              "line": "Brakk, meet Roland Wann at the Republic Embassy District on Manaan via local transit.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tar_m02aa",
+            "ebo_m12aa",
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 5,
+            "sim_sec": 48.6,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 4,
+            "sim_sec": 38.0,
+            "zone": "tar_m02aa",
+            "title": "Mediate: Bek Rider Jax vs Vulkar Broker Tal"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 48.0,
+              "line": "Take your ship to Kashyyyk, then local transit to the Village of Rwookrrorro. Ask for Chieftain Freyyr.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "stamp": "20261211T094308Z",
+      "without_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 21.9,
+          "mean_turn": 3.7
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 23.6,
+          "mean_turn": 3.3
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 3,
+        "leads_worded_by_model": 2
+      },
+      "notes": "As run 2; one envoy line fell back to the written words.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tat_m17aa",
+            "tat_m17ad"
+          ],
+          "first_work": {
+            "turn": 6,
+            "sim_sec": 31.7,
+            "zone": "tat_m17aa",
+            "title": "Trial of Iron: Apex Pack on Tatooine"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 5,
+            "sim_sec": 36.9,
+            "zone": "tat_m17aa",
+            "title": "Repair: GNK Moisture Relay"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 47.6,
+              "line": "Tessa, your skill caught our eye. Join the Hunters' Lodge; steady work, pay, and allies at your back. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge, Tatooine, via local transit.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": false,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 16.7,
+            "zone": "manm26aa",
+            "title": "Repair: Ahto Harbor Sorter"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 16.7,
+            "zone": "manm26aa",
+            "title": "Repair: Ahto Harbor Sorter"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "fallback",
+              "at_sim_sec": 59.1,
+              "line": "You're Brakk? Roland Wann sent me. The Republic Fleet Command wants you with us: work, pay, people at your back. Find Roland Wann at the Republic Embassy District on Manaan. Take local transit to Republic Embassy District.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa",
+            "ebo_m12aa",
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 49.6,
+              "line": "Imri, I am Pell, envoy of Freyyr. Join the Wookiee Resistance; we offer work, pay, and allies. Travel on your ship to Kashyyyk, then to the Village of Rwookrrorro and ask for Freyyr.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "stamp": "20261211T101455Z",
+      "without_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 20.3,
+          "mean_turn": 3.0
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 22.1,
+          "mean_turn": 3.0
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 3,
+        "leads_worded_by_model": 3
+      },
+      "notes": "Tessa followed the envoy on the Local City Transit to the Hunting Lodge and spoke to Fazil, who sent her to the job board. Fixed: the leader a lead named invites the player in. Brakk walked 40 m strides with 12 m sight and spent 30 turns at the walls (emulation limit). Imri chose a bounty.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 22.7,
+            "zone": "tat_m17aa",
+            "title": "Repair: GNK Moisture Relay"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa",
+            "tat_m17ad",
+            "tat_m18aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 28.0,
+            "zone": "tat_m17aa",
+            "title": "Mediate: Czerka Agent Krel vs Water Guild Elder"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "followed",
+              "source": "player2",
+              "at_sim_sec": 46.0,
+              "line": "Tessa, Fazil the Huntmaster wants you in the Hunters' Lodge - steady work, pay, and allies. Meet us at the Anchorhead Hunting Lodge, ask for Fazil. Take the local city transit east across the plaza.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": false,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 4,
+            "sim_sec": 20.9,
+            "zone": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 4,
+            "sim_sec": 20.9,
+            "zone": "manm26aa",
+            "title": "Repair: Ahto Harbor Sorter"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 49.5,
+              "line": "Brakk, the Republic needs you - join us for work, pay, and allies. Meet Roland Wann at the Republic Embassy District on Manaan. Take the Local City Transit northwest, a fair walk away.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": false,
+          "zones_visited": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": []
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa",
+            "tar_m03aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 55.5,
+              "line": "Imri, I am Pell, envoy of Freyyr. Join the Wookiee Resistance; work, pay, allies await. Meet us at the Ebon Hawk Docking Terminal, then travel to Village of Rwookrrorro on Kashyyyk.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "stamp": "20261211T103802Z",
+      "without_leads": {
+        "runs": 0,
+        "work": {
+          "found": 0,
+          "of": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction": {
+          "found": 0,
+          "of": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 18.5,
+          "mean_turn": 2.7
+        },
+        "faction": {
+          "found": 0,
+          "of": 3,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 3,
+        "leads_worded_by_model": 3
+      },
+      "notes": "With-leads only. Tessa reached the Lodge again and walked past Fazil to the job board. Fixed: the one a lead names calls the player over 10-14 s after arrival.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa",
+            "tat_m17ad",
+            "tat_m20aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tat_m17aa",
+            "title": "Mediate: Czerka Agent Krel vs Water Guild Elder"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "arrived",
+              "source": "player2",
+              "at_sim_sec": 47.0,
+              "line": "Tessa, I'm Sollo of the Hunters' Lodge. Fazil the Huntmaster wants you at the Anchorhead Hunting Lodge, Tatooine. Take the Eastwind Transit east to the Lodge.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa"
+          ],
+          "first_work": {
+            "turn": 4,
+            "sim_sec": 20.9,
+            "zone": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 45.2,
+              "line": "Brakk, I'm Ivra, envoy of Roland Wann. The Republic Fleet wants you - steady work, pay, support. Take the local city transit east to the Republic Embassy District on Manaan.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 2,
+            "sim_sec": 17.3,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 54.9,
+              "line": "Imri, I am Ivra, envoy of Freyyr. Join the Wookiee Resistance; work, pay, allies await. Go to the Ebon Hawk Docking Terminal north across the plaza, then to Village of Rwookrrorro on Kashyyyk.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

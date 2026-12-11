@@ -95,15 +95,28 @@ class WorldEventsMixin:
             capture_at=0.0,
             cooldown_until=0.0,
         )
-        self._say(
-            f"[HOLOCRON RIFT] An Ancient Holocron Rift erupted at ({safe_pos[0]:.0f}, {safe_pos[1]:.0f})! "
-            f"Clear Relic Sentinels, claim the Holocron and hold it for {self.config.rift_hold_sec}s (+50% payout)!"
-        )
+        self.relic_rift['news_key'] = f'rift:{self.zone.zone_id}:{int(time.time())}'
+        self._rift_news(
+            'awake', f"an ancient holocron rift has opened; Relic Sentinels guard the holocron, and whoever holds it "
+                     f"for {self.config.rift_hold_sec} seconds keeps its power",
+            admin_line=(f"[HOLOCRON RIFT] An Ancient Holocron Rift erupted at ({safe_pos[0]:.0f}, {safe_pos[1]:.0f})! "
+                        f"Clear Relic Sentinels, claim the Holocron and hold it for {self.config.rift_hold_sec}s "
+                        f"(+50% payout)!"))
         return self.relic_rift
+
+    def _rift_news(self, phase: str, what: str, *, admin_line: str = '') -> None:
+        """A holocron rift is news (GUIDE-4): the ground shakes near it and locals talk of it; admins see the raw line."""
+        rift = self.relic_rift or {}
+        if not hasattr(self, 'world_event') or not rift.get('news_key'):
+            if admin_line and hasattr(self, '_log_admin'):
+                self._log_admin(admin_line)
+            return
+        self.world_event('rift', phase=phase, what=what, key=rift['news_key'], name='the holocron rift',
+                         pos=rift.get('pos'), admin_line=admin_line)
 
     def _handle_rift_command(self, speaker, guest, arg, now):
         if self._zone_is_safe() or self.zone.kind in ('hq', 'sanctuary', 'cantina'):
-            self._say(f"{speaker}: Holocron Rifts only form in contested wilderness zones, not {self.zone.label}.")
+            self._say_private(speaker, guest, f"Holocron rifts only open in contested wilds, not in {self.zone.label}.")
             return
         gpos = (guest.get('guest') or {}).get('position') or self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
         if self.relic_rift and self.relic_rift.get('active'):
@@ -113,36 +126,40 @@ class WorldEventsMixin:
             guards_left = len(self.relic_rift.get('guards') or {})
             if carrier:
                 eta = max(0, int(round(float(self.relic_rift.get('capture_at') or 0.0) - now)))
-                self._say(f"[HOLOCRON RIFT] Carrier: {carrier} | {eta}s to capture | {rdist:.0f}m {rdir}.")
+                self._say_private(speaker, guest, f"{carrier} holds the holocron, {eta} seconds from keeping it; "
+                                                  f"the rift is {rdist:.0f} m {rdir}.")
             else:
-                self._say(f"[HOLOCRON RIFT] Unclaimed ({guards_left} Sentinels defending) — {rdist:.0f}m {rdir} — claim it up close!")
+                guarded = (f"{guards_left} Relic Sentinels still guard it" if guards_left
+                           else "nothing guards it now")
+                self._say_private(speaker, guest, f"The holocron lies unclaimed and {guarded}; the rift is "
+                                                  f"{rdist:.0f} m {rdir}. Claim it up close.")
             return
         cd_until = float((self.relic_rift or {}).get('cooldown_until') or 0.0)
         if cd_until > now:
-            self._say(f"{speaker}: next Holocron Rift stabilizes in {int(math.ceil(cd_until - now))}s.")
+            self._say_private(speaker, guest, f"The next holocron rift settles in {int(math.ceil(cd_until - now))} seconds.")
             return
         self._spawn_relic_rift(now)
 
     def _handle_claim_command(self, speaker, guest, now):
         if not self.relic_rift or not self.relic_rift.get('active'):
-            self._say(f"{speaker}: no active Holocron Rift here.")
+            self._say_private(speaker, guest, "No holocron rift is open here.")
             return
         g = guest.get('guest') or {}
         if int(g.get('hp') or 0) <= 0 or speaker in self._downed_players:
-            self._say(f"{speaker}: downed players cannot claim the Holocron Relic!")
+            self._say_private(speaker, guest, "You are down; you cannot claim the holocron until you are back on your feet.")
             return
         gpos = g.get('position') or [0.0, 0.0, 0.0]
         rpos = self.relic_rift['pos']
         if math.dist(gpos[:2], rpos[:2]) > 10.0:
-            self._say(f"{speaker}: move within 10m of the Holocron Rift to claim it.")
+            self._say_private(speaker, guest, "Get within 10 m of the holocron rift to claim it.")
             return
         cur_carrier = self.relic_rift.get('carrier')
         if cur_carrier == speaker:
             eta = max(0, int(round(float(self.relic_rift.get('capture_at') or 0.0) - now)))
-            self._say(f"{speaker}: already holding the Holocron ({eta}s remaining)!")
+            self._say_private(speaker, guest, f"You already hold the holocron: {eta} seconds to go.")
             return
         if cur_carrier:
-            self._say(f"{speaker}: {cur_carrier} holds the Holocron — defeat them in PvP to force a drop!")
+            self._say_private(speaker, guest, f"{cur_carrier} holds the holocron; beat them in a fight to make them drop it.")
             return
         cid = guest.get('id')
         tref = str(int(cid)) if cid is not None else speaker
@@ -154,9 +171,13 @@ class WorldEventsMixin:
             self._sandbox_op('vfx', 1011, tref)
         except RuntimeError:
             pass
-        self._say(
-            f"[HOLOCRON CLAIMED!] {speaker} seized the Relic ({self.config.rift_hold_sec}s hold timer started — flagged FFA PvP)!"
-        )
+        self._rift_news(
+            'awake', f"{speaker} has seized the holocron and must hold it for {self.config.rift_hold_sec} seconds; "
+                     f"anyone may fight them for it",
+            admin_line=(f"[HOLOCRON CLAIMED!] {speaker} seized the Relic ({self.config.rift_hold_sec}s hold timer "
+                        f"started — flagged FFA PvP)!"))
+        self._say_private(speaker, guest, f"You hold the holocron. Keep it {self.config.rift_hold_sec} seconds; "
+                                          f"until then anyone may fight you for it.")
 
     def _tick_relic_rift(self, now, clients, by_id):
         rift = self.relic_rift
@@ -187,7 +208,10 @@ class WorldEventsMixin:
                     self._sandbox_op('pvp', 'ffa', tref, 0)
                 except RuntimeError:
                     pass
-            self._say(f"[HOLOCRON DROPPED!] {carrier} fell — the Holocron is loose at ({drop_pos[0]:.0f}, {drop_pos[1]:.0f})!")
+            self._rift_news(
+                'awake', f"{carrier} fell and the holocron lies loose where they dropped it",
+                admin_line=(f"[HOLOCRON DROPPED!] {carrier} fell — the Holocron is loose at "
+                            f"({drop_pos[0]:.0f}, {drop_pos[1]:.0f})!"))
             return
         if now >= float(rift.get('capture_at') or 0.0):
             # +50% Rift capture reward shared with nearby party members + crystal
@@ -229,13 +253,18 @@ class WorldEventsMixin:
                 prec = self._ensure_player(rname, mark_dirty=True)
                 for fid in (prec.get('affiliations') or ()):
                     factions_mod.award_reputation(prec, fid, 75)
-                if self.grant_revan_echo(rname, 'rift'):
+                echo = self.grant_revan_echo(rname, 'rift')
+                if echo:
                     echo_unlocked.append(rname)
+                share = 'You anchored the holocron' if rname == carrier else f'You stood with {carrier} as they anchored the holocron'
+                self._say_private(rname, rec_c, f"{share}: 900 XP, 600 credits, 75 reputation and {loot_label}."
+                                                + (" A Revan echo answers you from the rift." if echo else ''))
             self._save_players()
             extra = f" [REVAN ECHO: rift unlocked for {', '.join(echo_unlocked)}!]" if echo_unlocked else ''
-            self._say(
-                f"[HOLOCRON CAPTURED!] {carrier} anchored the Relic (+900 XP, +600cr, +75 rep, {loot_label})!{extra}"
-            )
+            self._rift_news(
+                'over', f"{carrier} has taken the holocron and the rift has closed",
+                admin_line=f"[HOLOCRON CAPTURED!] {carrier} anchored the Relic (+900 XP, +600cr, +75 rep, {loot_label})!{extra}")
+            rift['news_key'] = ''
 
     def grant_revan_echo(self, player_name: str, echo_key: str) -> bool:
         key = str(echo_key or '').strip().lower()

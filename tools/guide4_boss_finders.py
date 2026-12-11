@@ -118,6 +118,14 @@ class FinderRun(g3.Run):
     def take_heard(self):
         lines = self.heard.new(self.daemon) + self.felt
         self.felt = []
+        # Emulation runs no fights, so a holodeck opponent never appears here; in the game it does, plainly as a
+        # hologram. Say what the player would see, instead of leaving them waiting for a duel that cannot start.
+        for ln in list(lines):
+            if ln.startswith('[HOLODECK] Initiated '):
+                foe = ln[len('[HOLODECK] Initiated '):].split(' (')[0]
+                seen = f'A holographic {foe} flickers up beside the terminal: a practice hologram, nothing real at stake.'
+                if seen not in lines:
+                    lines.append(seen)
         return lines
 
     def visible(self):

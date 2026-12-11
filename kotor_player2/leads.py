@@ -270,7 +270,8 @@ def route_words(from_zone_id: str, to_zone_id: str) -> str:
     there = sandbox_mod.ZONE_BY_ID.get(str(to_zone_id or '').lower())
     if there is None:
         return ''
-    short = there.label.split(' \u2014 ')[-1].split(' - ')[-1].strip()
+    from . import world_news as news_mod
+    short = news_mod.place_of(there.zone_id) or there.label.split(' \u2014 ')[-1].split(' - ')[-1].strip()
     if here is not None and here.zone_id == there.zone_id:
         return 'right here'
     if here is not None and here.planet == there.planet:
@@ -548,9 +549,40 @@ def route_in_order(text: str, route: str) -> bool:
     return (way.find(steps[0]) < way.find(steps[1])) == (said[0] < said[1])
 
 
+def plain_text(text: str) -> str:
+    """A model's line in the game's own typography: KotOR's fonts and chat are ASCII (dashes, quotes, ellipses)."""
+    from . import story_director as story_mod
+    return ' '.join(str(text or '').translate(story_mod._ASCII_TYPO_TRANS).split())
+
+
+WELCOME_DELAY = (10.0, 14.0)   # after arriving where a lead sent them: after the greeter has spoken, before they wander
+
+
+def welcome_fallback(lead: dict, player_name: str, where: str = '') -> str:
+    """The person a lead named calls the player over as they arrive. Blind testers reached the Hunting Lodge and walked
+    straight past Fazil to the job board (2026-12-11): arriving was not enough to meet him."""
+    c, t = lead.get('contact') or {}, lead.get('target') or {}
+    me = _first(t.get('npc_name')) or 'me'
+    sent = _first(c.get('name'))
+    here = f", {where}" if where and where != 'right here' else ''
+    why = 'I have something for you.' if lead.get('kind') == 'rank' else 'Come and talk with me.'
+    said = f" {sent} said you'd come." if sent and sent != me else ''
+    return f"{player_name}! Over here: I'm {me}{here}.{said} {why}"
+
+
+def accept_welcome(text: str, lead: dict, player_name: str, fallback: str) -> tuple[str, bool]:
+    """(line, used_model): the model's call-over when it is clean and names the player and the one calling."""
+    s = plain_text(text)[:SPOKEN_MAX]
+    me = (_first((lead.get('target') or {}).get('npc_name')).split() or [''])[0].lower()
+    low = s.lower()
+    if s and is_clean(s) and str(player_name or '').lower() in low and (not me or me in low):
+        return s, True
+    return fallback[:SPOKEN_MAX + 60], False
+
+
 def accept_line(text: str, lead: dict, fallback: str) -> tuple[str, bool]:
     """(line, used_model): the model's words when they point true, otherwise the written fallback."""
-    s = ' '.join(str(text or '').split())[:SPOKEN_MAX]
+    s = plain_text(text)[:SPOKEN_MAX]
     if s and points_to(s, lead) and route_in_order(s, lead.get('route')):
         return s, True
     return fallback[:SPOKEN_MAX + 60], False

@@ -1,0 +1,312 @@
+{
+  "spec": "GUIDE-4",
+  "date": "2026-12-11",
+  "tool": "tools/guide4_hidden_check.py",
+  "model": "gpt-oss-120b via Player2",
+  "run": "20261211T103257Z",
+  "zone": "tar_m02aa",
+  "passed": 8,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Event lines reach only the admin event list, never the player chat",
+      "passed": true,
+      "detail": {
+        "admin": [
+          "[WORLD EVENT] The Exchange seized the Lower City Streets from the Vulkars",
+          "[KRAYT HUNT] Tremors in the Dune Sea: the krayt surfaces in ~6 min."
+        ],
+        "chat_banners": []
+      }
+    },
+    {
+      "name": "A world boss near the player is news, and Player2 words what locals say about it",
+      "passed": true,
+      "detail": {
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "kept": [
+          "Heard the Enforcer's in Upper City South - finally some action!",
+          "The Swoop Syndicate Enforcer is in Upper City South, stay alert."
+        ]
+      }
+    },
+    {
+      "name": "The world tick shakes the player hard within 45 m of the boss (visualeffects row 6002)",
+      "passed": true,
+      "detail": {
+        "tremors": [
+          {
+            "kind": "tremor",
+            "player": "Newcomer",
+            "row": 6002,
+            "id": "boss:check",
+            "zone": "tar_m02aa"
+          }
+        ],
+        "boss_m": 25.0
+      }
+    },
+    {
+      "name": "The shake shows on the player's own screen (the whole view moves; still frames do not)",
+      "passed": true,
+      "detail": {
+        "still": [
+          {
+            "dx": 0,
+            "dy": 0,
+            "diff_at_best": 2.933,
+            "diff_unshifted": 2.933,
+            "gain": 0.0,
+            "moved": false
+          },
+          {
+            "dx": 0,
+            "dy": 0,
+            "diff_at_best": 2.369,
+            "diff_unshifted": 2.369,
+            "gain": 0.0,
+            "moved": false
+          },
+          {
+            "dx": 0,
+            "dy": 0,
+            "diff_at_best": 2.195,
+            "diff_unshifted": 2.195,
+            "gain": 0.0,
+            "moved": false
+          }
+        ],
+        "shaken": [
+          {
+            "dx": -3,
+            "dy": 0,
+            "diff_at_best": 11.496,
+            "diff_unshifted": 16.606,
+            "gain": 0.308,
+            "moved": true
+          },
+          {
+            "dx": -3,
+            "dy": -1,
+            "diff_at_best": 10.409,
+            "diff_unshifted": 18.622,
+            "gain": 0.441,
+            "moved": true
+          },
+          {
+            "dx": 1,
+            "dy": 2,
+            "diff_at_best": 10.027,
+            "diff_unshifted": 16.756,
+            "gain": 0.402,
+            "moved": true
+          }
+        ],
+        "frames": [
+          "guide4-still-0.png",
+          "guide4-still-1.png",
+          "guide4-still-2.png",
+          "guide4-shake-0.png",
+          "guide4-shake-1.png",
+          "guide4-shake-2.png",
+          "guide4-after.png"
+        ]
+      }
+    },
+    {
+      "name": "A local says something about it overhead",
+      "passed": true,
+      "detail": {
+        "ambient": [
+          {
+            "kind": "ambient",
+            "zone": "tar_m02aa",
+            "speaker": "Sergeant Orlen Vasce",
+            "line": "Swoop Syndicate Enforcer was seen to the east. Watch yourself."
+          }
+        ]
+      }
+    },
+    {
+      "name": "Asked what is going on, a local answers from the news",
+      "passed": true,
+      "detail": {
+        "greeter": "Sergeant Orlen Vasce",
+        "reply": "[Sergeant Orlen Vasce] The Swoop Syndicate Enforcer's been prowling the east, keeping folks on edge.",
+        "fact": "What people are talking about: Swoop Syndicate Enforcer is roaming Upper City South (here, to the east, a short walk of where you stand)."
+      }
+    },
+    {
+      "name": "A contact's comlink call reaches the player's chat, worded by Player2, naming the place",
+      "passed": true,
+      "detail": {
+        "call": {
+          "kind": "call",
+          "player": "Newcomer",
+          "id": "boss:check",
+          "zone": "tar_m02aa",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "line": "[Comlink - Vasce] Newcomer, word on the street is a Swoop Syndicate Enforcer is roaming Upper City South. Stay sharp, keep a low profile."
+        },
+        "chat": [
+          "Server: [Comlink - Vasce] Newcomer, word on the street is a Swoop Syndicate Enforcer is roaming Upper City South. Stay sharp, keep a low profile."
+        ]
+      }
+    },
+    {
+      "name": "When the boss falls, talk of it stops after the aftermath",
+      "passed": true,
+      "detail": {
+        "during": "What people are talking about: Swoop Syndicate Enforcer was brought down in Upper City South (here, to the east, a short walk of where you stand).",
+        "after": "What people are talking about: the Exchange took control of the Lower City Streets from the Vulkars (at Lower City Streets; way there: local transit to Lower City Streets).",
+        "remark_after": "The Exchange has control of Lower City Streets; the Vulkars are gone."
+      }
+    }
+  ],
+  "evidence": {
+    "cue_log": [
+      {
+        "kind": "news",
+        "at": 1796985197.27,
+        "id": "conquest:check",
+        "phase": "active",
+        "zone": "tar_m03aa",
+        "what": "the Exchange took control of the Lower City Streets from the Vulkars"
+      },
+      {
+        "kind": "news",
+        "at": 1796985197.27,
+        "id": "krayt:check",
+        "phase": "stirring",
+        "zone": "tat_m18aa",
+        "what": "something enormous is moving deep under the Dune Sea"
+      },
+      {
+        "kind": "remarks",
+        "id": "conquest:check",
+        "phase": "active",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "kept": 2,
+        "lines": [
+          "Finally! Lower City Streets are ours now, the Exchange will bring order!",
+          "The Exchange has control of Lower City Streets; the Vulkars are gone."
+        ]
+      },
+      {
+        "kind": "remarks",
+        "id": "krayt:check",
+        "phase": "stirring",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "kept": 3,
+        "lines": [
+          "I heard the Dune Sea's shifting - something huge is stirring beneath!",
+          "Did you see the tremors? A krayt dragon must be waking in the Dune Sea!",
+          "The Dune Sea's rumble is just a krayt moving, nothing to worry about."
+        ]
+      },
+      {
+        "kind": "news",
+        "at": 1796985203.47,
+        "id": "boss:check",
+        "phase": "awake",
+        "zone": "tar_m02aa",
+        "what": "Swoop Syndicate Enforcer is roaming Upper City South"
+      },
+      {
+        "kind": "remarks",
+        "id": "boss:check",
+        "phase": "awake",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "kept": 2,
+        "lines": [
+          "Heard the Enforcer's in Upper City South - finally some action!",
+          "The Swoop Syndicate Enforcer is in Upper City South, stay alert."
+        ]
+      },
+      {
+        "kind": "tremor",
+        "player": "Newcomer",
+        "row": 6002,
+        "id": "boss:check",
+        "zone": "tar_m02aa"
+      },
+      {
+        "kind": "tremor",
+        "player": "Newcomer",
+        "row": 6002,
+        "id": "boss:check",
+        "zone": "tar_m02aa"
+      },
+      {
+        "kind": "tremor",
+        "player": "Newcomer",
+        "row": 6002,
+        "id": "boss:check",
+        "zone": "tar_m02aa"
+      },
+      {
+        "kind": "remark",
+        "id": "boss:check",
+        "zone": "tar_m02aa",
+        "speaker": "Sergeant Orlen Vasce",
+        "line": "Swoop Syndicate Enforcer was seen to the east. Watch yourself.",
+        "source": "fallback"
+      },
+      {
+        "kind": "call",
+        "player": "Newcomer",
+        "id": "boss:check",
+        "zone": "tar_m02aa",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Comlink - Vasce] Newcomer, word on the street is a Swoop Syndicate Enforcer is roaming Upper City South. Stay sharp, keep a low profile."
+      },
+      {
+        "kind": "news",
+        "at": 1796985240.66,
+        "id": "boss:check",
+        "phase": "fallen",
+        "zone": "tar_m02aa",
+        "what": "Swoop Syndicate Enforcer was brought down in Upper City South"
+      },
+      {
+        "kind": "remark",
+        "id": "conquest:check",
+        "zone": "tar_m02aa",
+        "speaker": "Sergeant Orlen Vasce",
+        "line": "The Exchange has control of Lower City Streets; the Vulkars are gone.",
+        "source": "model"
+      }
+    ],
+    "admin_events": [
+      "[ARRIVAL] Newcomer outfitted with Soldier starter gear (7 items equipped/in bag).",
+      "[WORLD EVENT] The Exchange seized the Lower City Streets from the Vulkars",
+      "[KRAYT HUNT] Tremors in the Dune Sea: the krayt surfaces in ~6 min.",
+      "[Sergeant Orlen Vasce] The Swoop Syndicate Enforcer's been prowling the east, keeping folks on edge."
+    ],
+    "router_telemetry": {
+      "attempted": 7,
+      "executed": 7,
+      "fallback": 0,
+      "capped": 0,
+      "errors": 0,
+      "council_executed": 0,
+      "council_fallback": 0,
+      "npc_calls_last_hour": 7,
+      "council_calls_last_hour": 0,
+      "max_llm_calls_per_hour": 60,
+      "council_max_llm_calls_per_hour": 12,
+      "skip_reasons": {}
+    }
+  },
+  "notes": [
+    "The shake check compares whole-view offsets of frames from the joined client: still frames line up at no offset; frames taken ~0.15 s after the tremor op line up only when shifted 2-6 px.",
+    "The overhead remark is checked on the server (the npc_bark op was sent, guide_log); it did not show in the captured frame, which was taken after its 3.5 s on screen.",
+    "A first run failed 2 checks: the check stopped waiting for remarks as soon as the krayt's arrived (a fault in the check), and a plain pixel difference could not tell the shake from idle animation. Both checks were rewritten; the server code did not change between runs."
+  ]
+}

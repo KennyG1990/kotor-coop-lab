@@ -82,7 +82,16 @@ def _need_can_induct(ctx: dict) -> tuple[bool, str]:
 
 def _build_induction(ctx: dict) -> str:
     ind = ctx.get('induction_status') or {}
-    return f"INDUCTION AUTHORITY: status={ind.get('status', 'unknown')} ({ind.get('detail', '')[:120]})."
+    line = f"INDUCTION AUTHORITY: status={ind.get('status', 'unknown')} ({ind.get('detail', '')[:120]})."
+    if ind.get('status') == 'eligible':
+        if (ctx.get('player') or {}).get('came_because'):
+            # GUIDE-3 blind testers reached the leader a lead named, said they were "ready for work", and were sent to
+            # the job board: the person who sent for them never asked them to join.
+            line += (" They came because your people sent for them: in your first words welcome them and invite them "
+                     "to join; if they agree or ask how, propose start_induction now.")
+        else:
+            line += " You take recruits: if they ask about joining or belonging, invite them; if they agree, propose start_induction."
+    return line
 
 
 def _need_can_adjust_tariff(ctx: dict) -> tuple[bool, str]:

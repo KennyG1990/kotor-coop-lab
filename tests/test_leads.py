@@ -522,9 +522,59 @@ class ServerLeadTests(unittest.TestCase):
             self.assertEqual(lead['status'], 'followed')
             prompt = compiler_mod.compile_npc_prompt(dossier, max_chars=2200)['system_prompt']
             self.assertIn('called them over the comlink', prompt)
+            if dossier['induction_status'].get('status') == 'eligible':
+                # The leader who sent for them opens with the invitation (blind run 4: Fazil only pointed at the board).
+                self.assertIn('invite them to join', prompt)
             out = daemon._start_faction_induction(host.clients[0], 'hunters_lodge')
             self.assertTrue(out.get('started'), out)
             self.assertEqual(lead['status'], 'done')
+
+    def _arrive_at_the_lodge(self, tmp, router=None):
+        daemon, host, clock = _boot(Path(tmp), 'tat_m17ad', level=5, router=router)
+        prec = daemon._ensure_player('Aria')
+        spec = factions_mod.FACTION_BY_ID['hunters_lodge']
+        lead = leads_mod.record(prec, leads_mod.recruit_lead(daemon.rng, clock[0], prec, spec, 'k1', key='level:5',
+                                                             form='call', level=5, reason='r'))
+        daemon._leads_on_arrival('Aria', host.clients[0])
+        return daemon, host, clock, lead, daemon.hub_legends[lead['target']['npc_tag']]
+
+    def test_the_one_a_lead_named_calls_the_player_over_once_after_they_arrive(self):
+        # Blind run 5 (2026-12-11): Tessa reached the Lodge and walked past Fazil to the job board.
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock, lead, npc = self._arrive_at_the_lodge(tmp)
+            self.assertEqual(lead['status'], 'arrived')
+            _tick(daemon, clock, advance=5.0)
+            self.assertNotIn('Over here', _heard(host))                       # not over the greeter's welcome
+            _tick(daemon, clock, advance=leads_mod.WELCOME_DELAY[1])
+            first = npc['name'].split(',')[0].split()[0]
+            self.assertIn(f"[{lead['target']['npc_name']}] Aria! Over here: I'm", _heard(host))
+            self.assertIn(first, _heard(host))
+            self.assertTrue(any(c.startswith(f"coopsandbox npc_bark {npc['id']} ") and 'Aria' in c for c in host.commands))
+            self.assertEqual(lead['welcome_source'], 'fallback')
+            said = len(_said_to_aria(host))
+            _tick(daemon, clock, advance=60.0)
+            self.assertEqual(len(_said_to_aria(host)), said)                   # once
+
+    def test_player2_words_the_call_over_and_it_must_name_both(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            router = _LiveRouter(spoken="Aria! Fazil here, over by the trophy wall. Come, the Lodge wants you.")
+            daemon, host, clock, lead, npc = self._arrive_at_the_lodge(tmp, router=router)
+            _tick(daemon, clock, advance=leads_mod.WELCOME_DELAY[1] + 1.0)
+            welcome = [p for p in router.packets if p.get('mode') == 'welcome']
+            self.assertEqual(len(welcome), 1)
+            self.assertEqual(lead['target']['npc_name'], 'Fazil the Huntmaster')
+            self.assertEqual(lead['welcome_source'], 'player2')
+            self.assertIn('trophy wall', _heard(host))
+            line, used = leads_mod.accept_welcome('Hey you! Over here.', lead, 'Aria', 'fb')
+            self.assertEqual((line, used), ('fb', False))                      # names nobody: the written line
+
+    def test_no_call_over_once_the_player_has_spoken_with_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock, lead, npc = self._arrive_at_the_lodge(tmp)
+            story_mod.build_npc_ground_truth_dossier(daemon, npc, 'Aria', host.clients[0], 'Hello.')
+            self.assertEqual(lead['status'], 'followed')
+            _tick(daemon, clock, advance=leads_mod.WELCOME_DELAY[1] + 1.0)
+            self.assertNotIn('Over here', _heard(host))
 
     def test_rank_up_brings_a_call_naming_the_quartermaster(self):
         with tempfile.TemporaryDirectory() as tmp:

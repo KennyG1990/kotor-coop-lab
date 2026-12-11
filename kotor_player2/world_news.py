@@ -236,7 +236,7 @@ def _names_place(text: str, item: dict) -> bool:
 def accept_remark(text: str, item: dict) -> str:
     """A model's remark is used only if it is clean, short and names the place; otherwise ''."""
     from . import leads as leads_mod
-    s = ' '.join(str(text or '').split())
+    s = leads_mod.plain_text(text)
     if not s or len(s) > BARK_MAX or not leads_mod.is_clean(s) or not _names_place(s, item):
         return ''
     return s
@@ -245,8 +245,9 @@ def accept_remark(text: str, item: dict) -> str:
 def accept_call(text: str, item: dict, fallback: str, route: str = '') -> tuple[str, bool]:
     """(line, used_model): the model's call when it is clean and names the place, else the written fallback."""
     from . import leads as leads_mod
-    s = ' '.join(str(text or '').split())[:leads_mod.SPOKEN_MAX]
-    if s and leads_mod.is_clean(s) and _names_place(s, item) and leads_mod.route_in_order(s, route):
+    s = leads_mod.plain_text(text)[:leads_mod.SPOKEN_MAX]
+    if (s and leads_mod.is_clean(s) and _names_place(s, item) and leads_mod.route_in_order(s, route)
+            and not warns_off(s)):
         return s, True
     return fallback, False
 
@@ -260,8 +261,18 @@ def fallback_call(item: dict, player_name: str, contact: str, route: str) -> str
             return f"{player_name}, {contact} here. The krayt has surfaced in the {place}. Hunters are out.{take}"
         return f"{player_name}, {contact} here. The krayt is stirring under the {place}. Hunters are gathering.{take}"
     if item.get('kind') == 'boss':
-        return f"{player_name}, {contact}. {item.get('name') or 'Something big'} is loose at {place}.{take}"
-    return f"{player_name}, {contact}. Word from {place}: {item.get('what')}.{take}"
+        return (f"{player_name}, {contact}. {item.get('name') or 'Something big'} is loose at {place}. Fighters are "
+                f"heading out; you could help.{take}")
+    return f"{player_name}, {contact}. Word from {place}: {item.get('what')}. They could use you.{take}"
+
+
+WARN_OFF = ('stay clear', 'stay away', 'keep away', 'avoid', 'low profile', 'stay hidden', 'lie low', 'keep your head down')
+
+
+def warns_off(text: str) -> bool:
+    """A call that tells the player to keep away defeats its purpose: it is there to bring fighters in."""
+    low = str(text or '').lower()
+    return any(w in low for w in WARN_OFF)
 
 
 class WorldNews:

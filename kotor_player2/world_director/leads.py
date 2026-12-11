@@ -73,6 +73,8 @@ class LeadsMixin:
         st['next_tick'] = now_mono + LEAD_TICK_SEC
         now = self._lead_clock()
         self._walk_off_messengers(now)
+        if st.get('welcomes'):
+            self._due_welcomes(now, clients)
         if getattr(self.zone, 'kind', '') in NO_LEAD_KINDS:
             return
         for c in clients or ():
@@ -443,12 +445,92 @@ class LeadsMixin:
                 leads_mod.set_status(lead, 'withdrawn', now, note=f"{t.get('npc_name')} is not here, and no one will say where they went.")
             elif lead.get('status') == 'open':
                 leads_mod.set_status(lead, 'arrived', now)
+                if not lead.get('welcomed_at'):
+                    st.setdefault('welcomes', {})[lead['id']] = dict(
+                        pname=pname, due=now + self.rng.uniform(*leads_mod.WELCOME_DELAY))
             changed += 1
             self._push_lead_journal(pname, guest, lead, notify=False)
         if changed:
             self._dirty_players.add(pname)
             self._save_players()
         return changed
+
+    def _due_welcomes(self, now: float, clients) -> None:
+        """The person a lead named calls the player over, once, a little after they arrive (GUIDE-3)."""
+        st = self._lead_state()
+        here = {((c.get('guest') or {}).get('name') or c.get('name')): c for c in clients or ()}
+        for lid, w in list(st['welcomes'].items()):
+            if now < float(w.get('due') or 0.0):
+                continue
+            st['welcomes'].pop(lid, None)
+            guest = here.get(w.get('pname'))
+            if guest is None:
+                continue                        # they left again
+            prec = self._ensure_player(w['pname'], mark_dirty=True)
+            lead = leads_mod.find(prec, lid)
+            if lead is None or lead.get('status') != 'arrived' or lead.get('welcomed_at'):
+                continue                        # they already spoke with them, or were already called over
+            npc = (getattr(self, 'hub_legends', None) or {}).get((lead.get('target') or {}).get('npc_tag'))
+            if not isinstance(npc, dict) or int(npc.get('id') or 0) <= 0:
+                continue
+            self._welcome(w['pname'], guest, prec, lead, npc, now)
+
+    def _welcome(self, pname, guest, prec, lead, npc, now):
+        lead['welcomed_at'] = now
+        self._dirty_players.add(pname)
+        ppos = (guest.get('guest') or {}).get('position')
+        where = area_mod.direction_words(ppos, npc.get('pos')) if ppos and npc.get('pos') else ''
+        fallback_line = leads_mod.welcome_fallback(lead, pname, where)
+        fallback = dict(spoken=fallback_line, npc_bark='', source='fallback')
+        router = getattr(self, 'ai_router', None)
+        if (router is not None and getattr(router, 'has_live_backend', lambda: False)()
+                and hasattr(router, 'voice_lead') and hasattr(router, 'submit_async')):
+            packet = dict(self._lead_packet(pname, guest, prec, lead), mode='welcome', where=where)
+            queued, _status = router.submit_async(
+                f"welcome:{pname}:{lead['id']}", 'npc:lead',
+                lambda p=packet, fb=fallback: router.voice_lead(p, fallback=fb),
+                lambda res, pn=pname, ge=guest, lid=lead['id'], fl=fallback_line, n=npc: self._emit_welcome(pn, ge, lid, res, fl, n),
+                fallback=fallback,
+                timeout_sec=28.0,
+                bypass_cooldown=True,
+            )
+            if queued:
+                return
+        self._emit_welcome(pname, guest, lead['id'], fallback, fallback_line, npc)
+
+    def _emit_welcome(self, pname, guest, lead_id, res, fallback_line, npc):
+        res = res if isinstance(res, dict) else {}
+        prec = self._ensure_player(pname, mark_dirty=True)
+        lead = leads_mod.find(prec, lead_id)
+        if lead is None:
+            return
+        name = str((lead.get('target') or {}).get('npc_name') or npc.get('name') or '')
+        spoken = story_mod._clean_spoken_dialogue(str(res.get('spoken') or ''), name)
+        line, used_model = leads_mod.accept_welcome(spoken, lead, pname, fallback_line)
+        lead['welcome_line'] = line
+        lead['welcome_source'] = (str(res.get('source') or 'model') if used_model else 'fallback')
+        if spoken and not used_model:
+            lead['rejected_welcome_line'] = spoken[:200]
+        self._dirty_players.add(pname)
+        self._save_players()
+        prefix = f"[{name}] "
+        budget = min(story_mod.CHAT_WIRE_MAX_CHARS - len(prefix), story_mod.CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
+        said = []
+        for part in leads_mod.split_for_chat(line, budget):
+            body = story_mod._clip_chat(part, story_mod.CHAT_WIRE_MAX_CHARS - len(prefix),
+                                        story_mod.CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
+            self._say_private(pname, guest, prefix + body)
+            said.append(prefix + body)
+        bark = ' '.join(str(res.get('npc_bark') or '').split())[:72] if used_model else ''
+        if not (bark and leads_mod.is_clean(bark)):
+            bark = f"{pname}! Over here!"
+        try:
+            self._sandbox_op('npc_bark', int(npc['id']), -1, 0, '3.5', bark)
+        except RuntimeError:
+            pass
+        self._lead_log(kind='welcome', player=pname, id=lead_id, npc=name, source=lead['welcome_source'],
+                       model=str(res.get('model') or '') if used_model else '', line=' '.join(said), bark=bark,
+                       at=round(self._lead_clock(), 2))
 
     def _lead_note_for_npc(self, pname: str, npc_rec: dict, guest: dict | None = None) -> str:
         """Called when a player talks to someone: if a lead named them, they know why the player came."""

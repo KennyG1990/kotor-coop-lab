@@ -1,0 +1,620 @@
+{
+  "spec": "GUIDE-4",
+  "date": "2026-12-11",
+  "tool": "tools/guide4_news_voice_probe.py",
+  "model": "gpt-oss-120b via Player2",
+  "rounds": [
+    {
+      "stamp": "20261211T101637Z",
+      "by_event": {
+        "krayt stirring": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 0
+        },
+        "krayt surfaced": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 8,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 0
+        },
+        "boss roaming": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 7,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 0
+        },
+        "boss fallen": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 8,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 0
+        },
+        "invasion": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 6,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 0
+        },
+        "territory": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 4,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        },
+        "revan": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 4,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        }
+      }
+    },
+    {
+      "stamp": "20261211T102247Z",
+      "by_event": {
+        "krayt stirring": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 3,
+          "calls_inventing_a_meeting": 0
+        },
+        "krayt surfaced": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 3,
+          "calls_inventing_a_meeting": 0
+        },
+        "boss roaming": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 3,
+          "calls_inventing_a_meeting": 0
+        },
+        "boss fallen": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        },
+        "invasion": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 3,
+          "calls_by_model": 3,
+          "calls_clean_and_placed": 3,
+          "calls_inventing_a_meeting": 0
+        },
+        "territory": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        },
+        "revan": {
+          "n": 3,
+          "remarks_by_model": 3,
+          "remarks_kept": 9,
+          "calls": 0,
+          "calls_by_model": 0,
+          "calls_clean_and_placed": 0
+        }
+      }
+    }
+  ],
+  "final_rows": [
+    {
+      "round": 0,
+      "event": "krayt stirring",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "The Dune Sea's trembling—something big's moving beneath the sand!",
+        "Did you feel that? A krayt dragon's stirring in the Dune Sea!",
+        "Ground shakes again in the Dune Sea; it's just the krayt waking up."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Sand's been shaking all day. A krayt is waking in the Dune Sea.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the Dune Sea's ground's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_said": [
+        "[Pell Dorrin] Welcome, Vessa. West: Master Crafting Workbench, Job Board, Fixer Grell. Southwest: Anchorhead Equipment Factor, Combat Holodeck Terminal. North: Master Vandar's",
+        "[Comlink - Pell] Vessa, the Dune Sea's ground's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet."
+      ],
+      "call_words": "Welcome, Vessa. West: Master Crafting Workbench, Job Board, Fixer Grell. Southwest: Anchorhead Equipment Factor, Combat Holodeck Terminal. North: Master Vandar's Vessa, the Dune Sea's ground's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 0,
+      "event": "krayt surfaced",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear? The krayt dragon's risen in the Dune Sea!",
+        "I’m worried—those beasts don’t stay buried for long in the Dune Sea.",
+        "Just another day, the krayt dragon surfaced again over the Dune Sea."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Krayt broke the surface in the Dune Sea. I'm staying put.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous.",
+      "call_said": [
+        "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous."
+      ],
+      "call_words": "Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 0,
+      "event": "boss roaming",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see that Enforcer prowling Lower City Streets? Stay hidden.",
+        "Finally, the Swoop Syndicate Enforcer is in Lower City Streets!",
+        "The Enforcer's patrol route runs through Lower City Streets today."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Heard Swoop Syndicate Enforcer is loose at Lower City Streets.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the area now.",
+      "call_said": [
+        "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the area now."
+      ],
+      "call_words": "Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the area now.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 0,
+      "event": "boss fallen",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see the Enforcer fall in Lower City Streets? I'm scared!",
+        "Heard the Swoop Syndicate Enforcer got taken down on Lower City Streets!",
+        "The Enforcer's down in Lower City Streets—no surprise, they were sloppy."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Swoop Syndicate Enforcer is down."
+    },
+    {
+      "round": 0,
+      "event": "invasion",
+      "zone": "manm26aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Ahto East, the Sith raiders are tearing through the streets!",
+        "Did you see Ahto East's guards clash with the Sith? Amazing!",
+        "Ahto East, the battle's just begun, stay out of the way."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Trouble at Ahto East, they say.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East and are clashing with the guards. They're moving in from GenoHaradan. Stay alert.",
+      "call_said": [
+        "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East and are clashing with the guards. They're moving in from GenoHaradan. Stay alert."
+      ],
+      "call_words": "Vessa, Sith raiders have landed at Ahto East and are clashing with the guards. They're moving in from GenoHaradan. Stay alert.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 0,
+      "event": "territory",
+      "zone": "tat_m17aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear the Exchange moved in on Lower City Streets? I'm scared.",
+        "Finally, the Exchange took Lower City Streets—time for real change!",
+        "The Exchange now controls Lower City Streets, the Vulkars are gone."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Trouble at Lower City Streets, they say."
+    },
+    {
+      "round": 0,
+      "event": "revan",
+      "zone": "manm26aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "I heard Darth Revan's silhouette on the Forge—this can't be good.",
+        "Did you see Revan on the Star Forge? Imagine the power!",
+        "Darth Revan was spotted aboard the Star Forge, that's all."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Trouble at Star Forge, they say."
+    },
+    {
+      "round": 1,
+      "event": "krayt stirring",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "The Dune Sea's trembling—something big's moving beneath the sand!",
+        "Did you feel that? A krayt dragon's stirring in the Dune Sea!",
+        "Ground shakes again in the Dune Sea; it's just the krayt waking up."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Feel that? Something huge is moving under the Dune Sea.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_said": [
+        "[Comlink - Pell] Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet."
+      ],
+      "call_words": "Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 1,
+      "event": "krayt surfaced",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear? The krayt dragon's risen in the Dune Sea!",
+        "I’m worried—those beasts don’t stay buried for long in the Dune Sea.",
+        "Just another day, the krayt dragon surfaced again over the Dune Sea."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "The krayt's up in the Dune Sea. Hunters are heading out.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear if you can.",
+      "call_said": [
+        "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear if you can."
+      ],
+      "call_words": "Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear if you can.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 1,
+      "event": "boss roaming",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see that Enforcer prowling the Lower City Streets? Stay hidden.",
+        "The Swoop Enforcer's in Lower City Streets—let's make a name!",
+        "The Enforcer's patrolling Lower City Streets, keep to the shadows."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Hunters came back from Lower City Streets shaken.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now.",
+      "call_said": [
+        "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now."
+      ],
+      "call_words": "Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 1,
+      "event": "boss fallen",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see that Enforcer fall in Lower City Streets? We’re not safe.",
+        "He finally got taken down on Lower City Streets—cheers to the locals!",
+        "The Swoop Syndicate Enforcer was brought down in Lower City Streets."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Swoop Syndicate Enforcer is down."
+    },
+    {
+      "round": 1,
+      "event": "invasion",
+      "zone": "manm26aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see the Sith raiders at Ahto East? The guards are overwhelmed!",
+        "Finally some action in Ahto East—Sith raiders are tearing through!",
+        "Ahto East's market is closed; the Sith raid continues."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Ahto East?",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East, clashing with the guards. They're coming in from GenoHaradan via local transit. Stay alert.",
+      "call_said": [
+        "[Harbor Liaison Tavvik] Welcome, Vessa. West: Master Crafting Workbench; Southwest: Ahto Equipment Broker; North: Master Vandar's Envoy.",
+        "[Comlink - Tavvik] Vessa, Sith raiders have landed at Ahto East, clashing with the guards. They're coming in from GenoHaradan via local transit. Stay alert."
+      ],
+      "call_words": "Welcome, Vessa. West: Master Crafting Workbench; Southwest: Ahto Equipment Broker; North: Master Vandar's Envoy. Vessa, Sith raiders have landed at Ahto East, clashing with the guards. They're coming in from GenoHaradan via local transit. Stay alert.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 1,
+      "event": "territory",
+      "zone": "tat_m17aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear the Exchange moved in on Lower City Streets? I'm scared.",
+        "Finally, the Exchange took Lower City Streets—time for real change!",
+        "The Exchange now controls Lower City Streets, the Vulkars are gone."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Lower City Streets?"
+    },
+    {
+      "round": 1,
+      "event": "revan",
+      "zone": "manm26aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "I heard Darth Revan's silhouette on the Star Forge—this can't end well.",
+        "Did you see Revan on the Star Forge? Imagine the power we could harness!",
+        "Darth Revan was spotted aboard the Star Forge, that's all there is."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Star Forge?"
+    },
+    {
+      "round": 2,
+      "event": "krayt stirring",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "The Dune Sea's trembling—something's moving beneath the sand!",
+        "Did you feel that? A krayt dragon's roar must be shaking the Dune Sea!",
+        "Ground's shaking again in the Dune Sea, just another day out here."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Sand's been shaking all day. A krayt is waking in the Dune Sea.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_said": [
+        "[Comlink - Pell] Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet."
+      ],
+      "call_words": "Vessa, the Dune Sea's shaking—something's stirring beneath the sands. A krayt dragon's moving, but it hasn't surfaced yet.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 2,
+      "event": "krayt surfaced",
+      "zone": "tat_m17aa",
+      "reach": "near",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear? The krayt dragon's risen in the Dune Sea!",
+        "I’m worried—those beasts don’t stay buried for long in the Dune Sea.",
+        "Just another day, the krayt dragon surfaced again over the Dune Sea."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Krayt broke the surface in the Dune Sea. I'm staying put.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous.",
+      "call_said": [
+        "[Comlink - Pell] Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous."
+      ],
+      "call_words": "Vessa, the krayt dragon's surfaced in the Dune Sea. It's stirring up sandstorms. Stay clear, it's dangerous.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 2,
+      "event": "boss roaming",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see that Enforcer prowling Lower City Streets? Stay hidden.",
+        "Finally, the Swoop Syndicate Enforcer is in Lower City Streets!",
+        "The Enforcer's patrol route runs through Lower City Streets today."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Hunters came back from Lower City Streets shaken.",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now.",
+      "call_said": [
+        "[Comlink - Vasce] Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now."
+      ],
+      "call_words": "Vessa, a Swoop Syndicate Enforcer is roaming the Lower City Streets. Stay alert, it's moving through the lower districts now.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 2,
+      "event": "boss fallen",
+      "zone": "tar_m02aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you see the Enforcer fall in Lower City Streets? It's scary.",
+        "Finally! The Swoop Syndicate Enforcer's down in Lower City Streets!",
+        "Enforcer collapsed in Lower City Streets, police cordoned the area."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Swoop Syndicate Enforcer is down."
+    },
+    {
+      "round": 2,
+      "event": "invasion",
+      "zone": "manm26aa",
+      "reach": "planet",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Ahto East's streets are burning, the Sith raiders are tearing through!",
+        "Did you see the lightsabers flash in Ahto East? What a show!",
+        "Ahto East guards are holding the line, but the Sith aren't backing down."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Ahto East?",
+      "call_source": "player2",
+      "call_model": "gpt-oss-120b",
+      "call_line": "[Comlink - Tavvik] Vessa, Sith raiders have touched down at Ahto East, clashing with the guards. They're pushing forward, the situation's heating up.",
+      "call_said": [
+        "[Comlink - Tavvik] Vessa, Sith raiders have touched down at Ahto East, clashing with the guards. They're pushing forward, the situation's heating up."
+      ],
+      "call_words": "Vessa, Sith raiders have touched down at Ahto East, clashing with the guards. They're pushing forward, the situation's heating up.",
+      "call_clean": true,
+      "call_names_place": true,
+      "call_invents_meeting": false
+    },
+    {
+      "round": 2,
+      "event": "territory",
+      "zone": "tat_m17aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "Did you hear the Exchange moved in on Lower City Streets? I'm scared.",
+        "Finally, the Exchange took Lower City Streets—time for real change!",
+        "The Exchange now controls Lower City Streets, the Vulkars are gone."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Lower City Streets?"
+    },
+    {
+      "round": 2,
+      "event": "revan",
+      "zone": "manm26aa",
+      "reach": "galaxy",
+      "remark_source": "player2",
+      "remark_model": "gpt-oss-120b",
+      "remarks_kept": [
+        "I heard Darth Revan's silhouette on the Star Forge—this can't end well.",
+        "Did you see Revan on the Star Forge? Imagine the power!",
+        "Darth Revan was spotted aboard the Star Forge, that's all."
+      ],
+      "remarks_kept_n": 3,
+      "remarks_all_clean": true,
+      "remarks_all_short": true,
+      "fallback_remark": "Did you hear what's going on at Star Forge?"
+    }
+  ],
+  "notes": [
+    "Round 1 found three faults, fixed before round 2: place names carried menu tags ('Ahto East (GenoHaradan)', 'Raid: The Star Forge (Lv 20)'); callers invented meet-ups and vehicles ('grab a sand skiff, meet me at the ridge'); and the probe scored calls with their '[Comlink - X]' tag, which the clean check rejects (calls_clean_and_placed 0 in round 1 is that probe fault).",
+    "Round 2: every remark (63) and call (12) was Player2's own; all calls clean, naming the place, none inventing a meeting.",
+    "After round 2, blind testers showed calls telling players to 'stay clear' or 'keep a low profile'; calls are now asked to invite fighters, and a call that warns players off is replaced by the written one (tests/test_world_news.py)."
+  ]
+}

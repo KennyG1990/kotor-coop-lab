@@ -80,10 +80,18 @@ Server admins still see the raw event lines through RCON.
 - **World bosses** (`world_director/world_events.py`, `combat_loop.py`): a spawn is news with the boss's position, refreshed about once a minute while it lives; a surge or a new fight phase is "fighting"; its fall is "fallen". Each hero is told privately what they took, instead of a zone-wide loot banner.
 - **Invasions** (`mmo_events.py`): landing, reinforcements and the commander are "fighting" news at the landing point; the end is "over" or "withdrawn". Participants are told privately where the salvage cache is; the cache's loot line is private.
 - **Revan** (`flashpoint.py`) and **territory** (`conquest.py`): galaxy-wide news with plain facts; a rally warrant is local news.
+- **Holocron rifts** (`world_director/world_events.py`, second slice): an opening, a claim and a drop are news at the rift; a capture is "over". The one who claims it is told the rules privately, and each hero is told privately what they took. Asking after the rift, and a refused claim, are answered to that player alone in plain words.
+
+### Calls invite fighters (second slice)
+
+Blind testers in the first finder run heard Player2 calls such as "Stay clear, it's dangerous" and "Stay hidden", and never went. A call exists to bring fighters in, so:
+- The call prompt now says the contact calls because the player can fight: hunters are heading out, and the player could make the difference. It must never tell them to stay away or hide.
+- A call that still warns the player off (`world_news.warns_off`) is replaced by the written one, which now says fighters are heading out and the player could help.
 
 ## Limits and open points (first slice)
 
-- **No sounds yet.** The sandbox has no op to play a sound; distant roars and sirens need a new engine op (do-nothing-unless-called), with the smoke and friend-seat checks after it.
-- **In-fight lines remain.** The krayt's telegraphs ("Poisonous Saliva! Step aside!") and phase lines are fight feedback, not event banners; they stay for now.
+- **No sounds yet.** The sandbox has no op to play a sound; distant roars and sirens need a new engine op (do-nothing-unless-called), with the smoke and friend-seat checks after it. Filed as #269.
+- **In-fight lines remain.** The krayt's telegraphs ("Poisonous Saliva! Step aside!") and phase lines, a world boss's Force Ward line, and flashpoint mechanic lines (`[SOAK FAILED]`, `[SECRET BOSS SUMMONED!]` and about 30 more in `flashpoint.py`) are fight feedback, not event banners; they stay for now and are filed as #268.
+- **System replies remain.** Loot, death recap, medbay, PvP, crafting and holodeck lines answer a player's own action; they are not event banners.
 - **Admin replies remain.** `[WORLD TIME]` answers only the admin's own `!settime`.
 - **Acceptance 3 (blind testers find a boss from cues alone) is not yet run.**

@@ -36,6 +36,18 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(news_mod.place_of('raid_star_forge'), 'Star Forge')
         self.assertEqual(news_mod.place_of('tar_m03aa'), 'Lower City Streets')
 
+    def test_a_call_that_warns_the_player_off_is_not_used(self):
+        # Player2 calls said "stay clear" and "keep a low profile"; blind testers then never went (2026-12-11).
+        item = news_mod.make_item('boss', 'tar_m03aa', phase='awake', what='x', now=0.0, key='k', name='Enforcer')
+        fb = news_mod.fallback_call(item, 'Aria', 'Vasce', 'local transit to Lower City Streets')
+        line, used = news_mod.accept_call("Aria, the Enforcer is roaming the Lower City Streets. Stay clear of it.",
+                                          item, fb)
+        self.assertFalse(used)
+        self.assertIn('you could help', line)
+        line, used = news_mod.accept_call("Aria, the Enforcer is roaming the Lower City Streets. Hunters are heading "
+                                          "out; you could tip it.", item, fb)
+        self.assertTrue(used)
+
     def test_the_krayt_shakes_its_zone_and_its_neighbours_and_nobody_off_world(self):
         k = _item()
         self.assertEqual(news_mod.tremor_for(k, 'tat_m18aa'), 'heavy')

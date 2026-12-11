@@ -1485,13 +1485,15 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertTrue(daemon.relic_rift['active'])
             self.assertGreaterEqual(len(daemon.relic_rift['guards']), 2)
             rpos = daemon.relic_rift['pos']
+            opened = daemon._news().items[daemon.relic_rift['news_key']]   # GUIDE-4: news at its place, not a banner
+            self.assertEqual((opened['kind'], opened['phase'], opened['pos'][:2]), ('rift', 'awake', list(rpos[:2])))
 
             # Negative: far away claim rejected
             host.clients[0]['guest']['position'] = [rpos[0] + 25.0, rpos[1], 0.0]
             daemon._handle_claim_command('Aria', _entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertIsNone(daemon.relic_rift['carrier'])
-            self.assertTrue(any('within 10m' in e for e in daemon.events))
+            self.assertTrue(any('within 10 m' in text for _who, text in host.direct_messages))
 
             # Negative: downed player cannot claim even nearby
             host.clients[0]['guest']['position'] = [rpos[0] + 1.0, rpos[1], 0.0]
@@ -1499,7 +1501,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             daemon._handle_claim_command('Aria', _entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertIsNone(daemon.relic_rift['carrier'])
-            self.assertTrue(any('downed players cannot claim' in e for e in daemon.events))
+            self.assertTrue(any('cannot claim the holocron' in text for _who, text in host.direct_messages))
 
             # Living player claims Holocron -> FFA PvP flagged + VFX glow
             host.clients[0]['guest']['hp'] = 80
@@ -1515,7 +1517,9 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             t_now = _time.monotonic() + 2.0
             daemon._update_combat_and_spawns(host.state('netstatus'), host.state('dumpstate 1000'), t_now)
             self.assertIsNone(daemon.relic_rift['carrier'])
-            self.assertTrue(any('[HOLOCRON DROPPED!]' in e for e in daemon.events))
+            self.assertTrue(any('[HOLOCRON DROPPED!]' in e for e in daemon.events))   # the admin's raw line
+            rift_news = daemon._news().items[daemon.relic_rift['news_key']]
+            self.assertIn('Aria fell and the holocron lies loose', rift_news['what'])
             self.assertIn('coopsandbox pvp ffa 7 0', host.commands)
 
             # Lyra claims & holds for rift_hold_sec -> +50% XP/credits + Mantle of the Force crystal
@@ -1531,7 +1535,11 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertFalse(daemon.relic_rift['active'])
             self.assertGreaterEqual(daemon.players['Lyra']['xp_granted'] - lyra_xp_before, 900)
             self.assertIn('g_w_sbrcrstl18', host.granted_by_who.get('8', []))
-            self.assertTrue(any('[HOLOCRON CAPTURED!]' in e for e in daemon.events))
+            self.assertTrue(any('[HOLOCRON CAPTURED!]' in e for e in daemon.events))  # the admin's raw line
+            # GUIDE-4: no rift banner reaches players' chat; the heroes are told privately what they took.
+            self.assertFalse([c for c in host.commands if c.startswith('coopsay') and 'HOLOCRON' in c.upper()])
+            self.assertTrue(any(who == '8' and 'You anchored the holocron' in text
+                                for who, text in host.direct_messages))
 
             # 2. Cross-Player Force Resonance Combos & Boss Force Ward
             boss_id = int(daemon.boss['id'])
