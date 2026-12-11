@@ -1313,18 +1313,18 @@ class HolodeckPracticeManager:
                 daemon._sandbox_op('set_practice', mid, 1)
             except Exception:
                 pass
-            if hasattr(daemon, '_tune_npc_combat_ai'):
-                try:
-                    daemon._tune_npc_combat_ai(
-                        mid,
-                        hp_val=int(spec['hp']),
-                        fp_pool=int(spec.get('fp') or 0),
-                        ai_profile=str(spec.get('ai_profile') or 'sith'),
-                        target_level=max(10, int(self.session.get('party_level') or 15)),
-                        dmg_mult=float(spec.get('dmg_mult') or 0.75),
-                    )
-                except Exception:
-                    pass
+            # #276: the spawn sets HP; tune_npc sets the rest. A boss gets RAID-3's Legendary Resistance, as in a raid.
+            from . import flashpoint as fp_mod   # flashpoint imports this module
+            try:
+                daemon._sandbox_op(
+                    'tune_npc', mid, '-', int(spec.get('fp') or 0) or '-',
+                    self.HOLO_AI_PROFILES.get(str(spec.get('ai_profile') or ''), 'default'), '-', '-',
+                    min(50, max(10, int(self.session.get('party_level') or 15))),
+                    f"{float(spec.get('dmg_mult') or 0.75):.3f}", '-', '-',
+                    fp_mod.LEGENDARY_RESIST_PER_ATTEMPT if spec.get('is_boss') else '-',
+                )
+            except Exception:
+                pass
             max_hp = max(1, int((res or {}).get('maxhp') or spec['hp']))
             cur_hp = max(1, int((res or {}).get('hp') or max_hp))
             mpos = (float((res or {}).get('x') or sx), float((res or {}).get('y') or sy), float((res or {}).get('z') or sz))
@@ -1617,6 +1617,9 @@ class HolodeckPracticeManager:
 
     # Practice damage per holodeck legendary action (RAID-3); the cadence decides when, these say how hard.
     HOLO_ACTION_AMOUNTS = {'holo_nova': 45, 'holo_cleave': 40, 'holo_ring': 50}
+    # #276: the presets' AI names, as the engine's tactical profiles (tune_npc rejects any other name).
+    HOLO_AI_PROFILES = {'boss_malak': 'force_boss', 'boss_revan': 'force_boss', 'sith': 'force_adept',
+                        'ranged': 'skirmisher', 'droid': 'default'}
 
     def _run_boss_cadence(self, daemon, clients_by_gid: dict[int, dict], now: float) -> None:
         """RAID-3: boss projections act on the shared legendary cadence, as raid bosses do. One 3-point pool per 9 s

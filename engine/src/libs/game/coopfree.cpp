@@ -3469,7 +3469,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "tune_npc") {
         if (args.size() < 5) {
-            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-] [target_level|-] [dmg_mult|-] [ab_bonus|-] [ac_bonus|-]";
+            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-] [target_level|-] [dmg_mult|-] [ab_bonus|-] [ac_bonus|-] [legendary_resist|-]";
         }
         int objIdInt = 0;
         if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
@@ -3549,7 +3549,11 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             profLower != "default" && profLower != "0" && !profLower.empty() && profLower != "-") {
             return "coopsandbox tune_npc: invalid ai_profile";
         }
-        creature->setTacticalAIProfile(profile);
+        // '-' keeps the current profile, as it keeps every other field: a
+        // boss heal or a Legendary Resistance refill must not reset its AI.
+        if (profLower != "-") {
+            creature->setTacticalAIProfile(profile);
+        }
 
         auto &services = _game.services().game;
         boost::json::array spellsAdded;
@@ -3665,7 +3669,17 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             }
             creature->setMmoDefenseBonus(acBonus);
         }
+        // RAID-3: Legendary Resistance charges for this attempt, 0..5. Sent
+        // again at each attempt, which refills them.
+        if (args.size() >= 12 && !args[11].empty() && args[11] != "-") {
+            int resist = 0;
+            if (!parseInt(args[11], resist) || resist < 0 || resist > 5) {
+                return "coopsandbox tune_npc: invalid legendary_resist (0..5)";
+            }
+            creature->setLegendaryResistance(resist);
+        }
         out["ok"] = true;
+        out["legendaryResist"] = creature->legendaryResistanceLeft();
         out["id"] = creature->id();
         out["attackBonusTuned"] = creature->mmoAttackBonus();
         out["defenseBonusTuned"] = creature->mmoDefenseBonus();
@@ -3875,6 +3889,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["min_one_hp"] = creature->isMinOneHP();
         out["attackBonusTuned"] = creature->mmoAttackBonus();
         out["defenseBonusTuned"] = creature->mmoDefenseBonus();
+        out["legendaryResist"] = creature->legendaryResistanceLeft();
+        out["legendaryResistUsed"] = creature->legendaryResistanceUsed();
+        out["debilitated"] = creature->isDebilitated();   // stunned, or held by combat (RAID-3 evidence)
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["rounds"] = st.roundCount;
         out["force_casts"] = st.totalForceCasts;

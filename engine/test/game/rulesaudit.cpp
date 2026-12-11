@@ -258,6 +258,43 @@ TEST_F(RulesTest, saving_throw_roll_is_d20_plus_the_save_against_the_difficulty_
     EXPECT_FALSE(c->rollSavingThrow(kFort, 23)); // 20 + 2 never reaches 23
 }
 
+// RAID-3 Legendary Resistance
+
+TEST_F(RulesTest, legendary_resistance_turns_failed_saves_against_enemies_into_successes) {
+    auto boss = creature({{0, 1}}); // fort 2: DC 23 always fails
+    auto foe = creature();
+    auto ally = creature();
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([&foe](const Creature &source, const Creature &) { return &source == foe.get(); }));
+    boss->setLegendaryResistance(3);
+    EXPECT_FALSE(boss->rollSavingThrowVersus(kFort, 23, SavingThrowType::All, ally.get())) << "never against an ally";
+    EXPECT_FALSE(boss->rollSavingThrowVersus(kFort, 23, SavingThrowType::All, nullptr)) << "never without a source";
+    EXPECT_EQ(3, boss->legendaryResistanceLeft());
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(boss->rollSavingThrowVersus(kFort, 23, SavingThrowType::All, foe.get()));
+    }
+    EXPECT_EQ(0, boss->legendaryResistanceLeft());
+    EXPECT_EQ(3, boss->legendaryResistanceUsed());
+    EXPECT_FALSE(boss->rollSavingThrowVersus(kFort, 23, SavingThrowType::All, foe.get())) << "the fourth failure stands";
+    EXPECT_TRUE(boss->rollSavingThrowVersus(kFort, 3, SavingThrowType::All, foe.get())) << "a save it makes costs nothing";
+    EXPECT_EQ(3, boss->legendaryResistanceUsed());
+    boss->setLegendaryResistance(3);
+    EXPECT_EQ(3, boss->legendaryResistanceLeft()) << "the next attempt refills them";
+    EXPECT_EQ(0, boss->legendaryResistanceUsed());
+}
+
+TEST_F(RulesTest, an_untuned_creature_has_no_legendary_resistance) {
+    auto c = creature({{0, 1}});
+    auto foe = creature();
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Return(true));
+    EXPECT_EQ(0, c->legendaryResistanceLeft());
+    EXPECT_FALSE(c->rollSavingThrowVersus(kFort, 23, SavingThrowType::All, foe.get()));
+    EXPECT_EQ(0, c->legendaryResistanceUsed());
+    c->setLegendaryResistance(9);
+    EXPECT_EQ(5, c->legendaryResistanceLeft()) << "at most 5";
+}
+
 // Armour class
 
 TEST_F(RulesTest, dodge_bonuses_add_up_across_sources_but_one_spell_counts_once) {

@@ -712,7 +712,8 @@ void AttackBuffer::resolveMeleeSpecialAttack(
     int difficultyClass =
         attacker.attributes().getAggregateLevel() +
         attacker.getEffectiveAbilityModifier(Ability::Strength);
-    if (!targetCreature->rollFortitudeSave(difficultyClass)) {
+    // Versus the attacker, so a tuned boss's Legendary Resistance (RAID-3) can answer it.
+    if (!targetCreature->rollSavingThrowVersus(1, difficultyClass, SavingThrowType::All, &attacker)) {
         _attacks.front().stunTarget = true;
     }
 }

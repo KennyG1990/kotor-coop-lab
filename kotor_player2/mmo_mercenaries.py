@@ -621,7 +621,7 @@ class MercenaryManager:
             spells_arg = ','.join(str(s) for s in spec.spells) if spec.spells else '-'
             feats_arg = ','.join(str(f) for f in all_feats) if all_feats else '-'
             if ac_bonus > 0:
-                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', ac_bonus)
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', '-', ac_bonus)
             else:
                 daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
             try:
@@ -1097,7 +1097,7 @@ class MercenaryManager:
             spells_arg = ','.join(str(s) for s in spec.spells) if spec.spells else '-'
             feats_arg = ','.join(str(f) for f in all_feats) if all_feats else '-'
             if ac_bonus > 0:
-                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', ac_bonus)
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', '-', ac_bonus)
             else:
                 daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
             try:

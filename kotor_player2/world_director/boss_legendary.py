@@ -13,6 +13,8 @@ every 9 s, min(3, engaged players) evenly spaced chances, and no cost-2+ action 
 - **Not here:** the Dune Sea krayt (`mmo_krayt.manages_zone`), whose hunt runs its own kit (EVENT-2), and bosses a
   flashpoint manages.
 - **Lethal gear checks win:** no cost-2+ action starts while a GEARCHECK-1 check telegraph is live.
+- **Legendary Resistance:** each fight starts with `flashpoint.LEGENDARY_RESIST_PER_ATTEMPT` charges, refilled when a
+  fight starts after the last one broke off (a wipe, or everyone walked away).
 """
 from __future__ import annotations
 
@@ -107,6 +109,8 @@ class WorldBossLegendary:
                 self.cadence.reset(initial_delay=FIRST_ACTION_DELAY_SEC)   # the fight broke off
             self._engaged = False
             return None
+        if not self._engaged and boss.get('id') is not None:
+            fp_mod.grant_legendary_resistance(self.daemon, boss['id'])   # a new attempt
         self._engaged = True
         heavy_live = self.telegraphs.has_heavy_telegraph(now) or bool(getattr(check_telegraphs, 'active', None))
         act = self.cadence.tick(now, len(engaged), heavy_live=heavy_live)

@@ -115,4 +115,28 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
       players, 7 actions in 3 cycles, at most 2 a cycle and 3 points, every action marked and resolved, both
       players hit (600 to 448 and 410 HP; 152 and 190 damage at zone level 38)
       (`validation/2026-12-11-raid3-world-boss-legendary-hidden.json`, 7/7). The first run found #275.
-- **Phase 2 Remaining (C++):** C++ `coopfree.cpp` (`aoe_resolve push` via `stepWalkmeshPath`, `aoe_resolve shocked`, `tune_npc` trailing `legendary_resist`), `creature.cpp` Legendary Resistance counter (3 per attempt before `COND-1` diminishing returns, never on friendly/unflagged NPCs), and live 2-client hidden-game world-boss verification.
+  - **Legendary Resistance (engine):** `Creature::spendLegendaryResistance`, consulted by `rollSavingThrowVersus`
+    when a save fails.
+    - A charge turns the failure into a success. It is spent only against an enemy source (`reputes.getIsEnemy`), never
+      for a missing source, the creature itself or an ally. A creature with no charges, the default, never resists.
+    - Script saves (`FortitudeSave`, `ReflexSave`, `WillSave`) name the caster when `oSaveVersus` is left out, so Force
+      powers count. Weapon on-hit saves (`onhit.cpp`) and the stunning melee attack (`attack.cpp`) now roll versus
+      the attacker, so they count too.
+    - The combat log says "<name> resists (legendary, n left)".
+    - `tune_npc` takes a trailing `[legendary_resist|-]` (0..5) after `[ac_bonus|-]`. Sending it refills the charges
+      and resets the spent count. `tune_npc` and `npc_status` report `legendaryResist`, `npc_status` also reports
+      `legendaryResistUsed`, and `debilitated` (stunned).
+    - `tune_npc`'s `-` AI profile now keeps the current profile, as `-` keeps every other field. Before this, a raid
+      boss heal (`tune_npc <id> +N - - - -`) reset the boss's AI to the default.
+    - It applies before COND-1's diminishing returns; COND-1 (#190) is not built yet.
+  - **Who gets it (Python):** `flashpoint.grant_legendary_resistance` sends `LEGENDARY_RESIST_PER_ATTEMPT` (3) with
+    every other `tune_npc` field `-`.
+    - Raid bosses get it in `_tune_layered_boss`. Each attempt respawns the boss, so a wipe refills it.
+    - World bosses get it when a fight starts, and again after a fight breaks off.
+    - Holodeck boss projections get it with their tuning, which never applied before (#276).
+  - **Found on the way:** #276 (holodeck projections were never tuned) and #277 (droid plating's defence bonus went to
+    attack), both fixed.
+- **Phase 2 Remaining:**
+  - `aoe_resolve shocked` waits on COND-1 (#190).
+  - Push: `knockbackCreature` tests the walk against door walkmeshes, and a closed door's walkmesh is enabled. A hidden
+    test beside a closed door is still to do.

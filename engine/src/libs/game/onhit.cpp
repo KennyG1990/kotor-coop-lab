@@ -124,7 +124,8 @@ void applyOnHitProperties(Game &game, ServicesView &services, Creature &attacker
         if (roll.chance < 100 && randomInt(0, 99) >= roll.chance) {
             continue;
         }
-        if (rule->save != 0 && target.rollSavingThrow(rule->save, roll.saveDC, rule->saveType)) {
+        // Versus the attacker, so a tuned boss's Legendary Resistance (RAID-3) can answer it.
+        if (rule->save != 0 && target.rollSavingThrowVersus(rule->save, roll.saveDC, rule->saveType, &attacker)) {
             continue;
         }
         float duration = static_cast<float>(roll.durationRounds) * kRoundSeconds;

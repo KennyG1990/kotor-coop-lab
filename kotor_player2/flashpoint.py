@@ -109,6 +109,22 @@ LEGENDARY_DEFAULT_DUR_MS = 3200
 LEGENDARY_HEAVY_COST_THRESHOLD = 2
 LEGENDARY_SHAPES = frozenset({'circle', 'cone', 'ring', 'soak', 'ring_soak', 'teleport'})
 LEGENDARY_EFFECTS = frozenset({'damage', 'heal', 'stun', 'push', 'shocked', 'move'})
+# SW5e's 3 a day become 3 per encounter attempt: a failed save against a player's power or gadget succeeds instead.
+LEGENDARY_RESIST_PER_ATTEMPT = 3
+
+
+def grant_legendary_resistance(daemon, boss_id, charges: int = LEGENDARY_RESIST_PER_ATTEMPT):
+    """RAID-3: fill a boss's Legendary Resistance for this attempt (tune_npc's 11th argument, every other field '-').
+
+    Returns the charges the engine reports, or None from an engine without them (it ignores the argument).
+    """
+    try:
+        res = daemon._sandbox_op('tune_npc', int(boss_id), *(['-'] * 9), int(charges))
+    except Exception:
+        return None
+    if isinstance(res, dict) and 'legendaryResist' in res:
+        return int(res['legendaryResist'])
+    return None
 
 
 def validate_push_distance(push_m: float) -> float:
@@ -753,6 +769,7 @@ class FlashpointEncounterManager:
                 kw['hp_override'] = min(int(target_hp), HP_LAYER_CAP)
                 tuned = self.daemon._tune_npc_combat_ai(bid, tpl, **kw)
                 maxhp = int(tuned) if (tuned and int(tuned) > 0) else kw['hp_override']
+        grant_legendary_resistance(self.daemon, bid)   # RAID-3: each attempt respawns the boss, so a wipe refills them
         return maxhp
 
     def _hp_layer_state(self, bid):

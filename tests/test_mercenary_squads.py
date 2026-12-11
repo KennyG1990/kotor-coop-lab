@@ -273,8 +273,11 @@ class DroidProtocolTests(unittest.TestCase):
 
             tune_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox tune_npc '))
             parts = tune_cmd.split()
-            # coopsandbox tune_npc <mid> <hp> <fp> <prof> <spells> <feats> <lvl> <dmg_mult> [ac_bonus]
-            self.assertEqual(parts[-1], '2')
+            # coopsandbox tune_npc <mid> <hp> <fp> <prof> <spells> <feats> <lvl> <dmg_mult> <ab_bonus> <ac_bonus>
+            # #277: plating is defence, so ab_bonus stays '-' and ac_bonus is the 10th argument.
+            self.assertEqual(len(parts), 12)
+            self.assertEqual(parts[10], '-')
+            self.assertEqual(parts[11], '2')
             feats = set(parts[7].split(','))
             self.assertIn('125', feats)
             self.assertEqual(feats, {'29', '30', '125'})

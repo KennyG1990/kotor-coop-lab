@@ -5439,7 +5439,26 @@ bool Creature::rollSavingThrowVersus(
         (_faction == Faction::Player || _puppet)) {
         modifier += 4 + (_attributes.getAggregateLevel() / 4);
     }
-    return rollSaveD20(*this, savingThrow) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
+    if (rollSaveD20(*this, savingThrow) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass) {
+        return true;
+    }
+    return spendLegendaryResistance(savingThrow, versus);
+}
+
+bool Creature::spendLegendaryResistance(int savingThrow, const Creature *versus) const {
+    if (_legendaryResistLeft <= 0 || !versus || versus == this ||
+        !_services.game.reputes.getIsEnemy(*versus, *this)) {
+        return false;
+    }
+    --_legendaryResistLeft;
+    ++_legendaryResistUsed;
+    const char *kind = savingThrow == 1 ? "Fortitude" : savingThrow == 2 ? "Reflex" : "Will";
+    const std::string line = name() + " resists (legendary, " + std::to_string(_legendaryResistLeft) + " left)";
+    info(line + ": a failed " + kind + " save");
+    if (auto *coop = _game.coop(); coop && coop->isHost() && coop->freeMode()) {
+        coop->hostSendCombatLog(this, nullptr, line);
+    }
+    return true;
 }
 
 bool Creature::wieldsLightsaber() const {

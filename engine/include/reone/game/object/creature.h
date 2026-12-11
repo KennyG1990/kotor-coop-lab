@@ -704,6 +704,15 @@ public:
     void setMmoAttackBonus(int bonus) { _mmoAttackBonus = std::clamp(bonus, 0, 20); }
     int mmoDefenseBonus() const { return _mmoDefenseBonus; }
     void setMmoDefenseBonus(int bonus) { _mmoDefenseBonus = std::clamp(bonus, 0, 20); }
+    // RAID-3 Legendary Resistance: a tuned boss turns a failed save against an
+    // enemy's effect into a success, spending one charge (coopsandbox
+    // tune_npc legendary_resist, 0..5). Zero, the default, never applies.
+    int legendaryResistanceLeft() const { return _legendaryResistLeft; }
+    int legendaryResistanceUsed() const { return _legendaryResistUsed; }
+    void setLegendaryResistance(int charges) {
+        _legendaryResistLeft = std::clamp(charges, 0, 5);
+        _legendaryResistUsed = 0;
+    }
     tactical::TacticalCombatState &tacticalState() { return _tacticalState; }
     const tactical::TacticalCombatState &tacticalState() const { return _tacticalState; }
 
@@ -970,6 +979,10 @@ public:
     /// A save against a Force power (or anything) cast by `versus`, whose
     /// active form can lower it (Force Mastery).
     bool rollSavingThrowVersus(int savingThrow, int difficultyClass, SavingThrowType savingThrowType, const Creature *versus) const;
+    /// RAID-3: spends a Legendary Resistance charge on a failed save against
+    /// an enemy `versus`, so the save succeeds. Nothing is spent, and false is
+    /// returned, with no charge left or for a missing or friendly source.
+    bool spendLegendaryResistance(int savingThrow, const Creature *versus) const;
     bool rollFortitudeSave(
         int difficultyClass,
         SavingThrowType savingThrowType = SavingThrowType::All) const;
@@ -1347,6 +1360,9 @@ private:
     float _mmoDamageMultiplier {1.0f};
     int _mmoAttackBonus {0};
     int _mmoDefenseBonus {0};
+    // Spent from the const save rolls (rollSavingThrowVersus).
+    mutable int _legendaryResistLeft {0};
+    mutable int _legendaryResistUsed {0};
     tactical::TacticalCombatState _tacticalState;
     float _autoCombatIdle {0.0f};
     // Cancel Combat's hold, see isCombatHeld.
