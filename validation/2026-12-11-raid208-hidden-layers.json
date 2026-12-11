@@ -195,11 +195,163 @@
         },
         "engine_has_min_one_hp": false
       }
+    },
+    {
+      "label": "on the newly staged engine (main at 4787900, sha256 c47c4ba0...)",
+      "run": "20261211T115918Z",
+      "passed": 4,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "The boss is held as layers under the engine cap",
+          "passed": true,
+          "detail": {
+            "boss": "Darth Nihilus (Lv 50)",
+            "designed_hp": 50000,
+            "layers": {
+              "boss_id": 292,
+              "total": 2,
+              "left": 2,
+              "layer_hp": 25650
+            },
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": true
+            },
+            "engine_hp": 25650,
+            "engine_maxhp": 25650
+          }
+        },
+        {
+          "name": "A blow bigger than a layer leaves the boss standing, and the host refills it",
+          "passed": true,
+          "detail": {
+            "layer": 1,
+            "before": 25650,
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": false
+            },
+            "after_blow": {
+              "hp": 25650,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 25650,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          }
+        },
+        {
+          "name": "On the last layer the boss falls and the raid moves on",
+          "passed": true,
+          "detail": {
+            "layer": 2,
+            "before": 25650,
+            "status": {
+              "hp": 0,
+              "maxhp": 25650,
+              "dead": true,
+              "min_one_hp": false
+            },
+            "after_blow": {
+              "hp": 0,
+              "dead": true
+            },
+            "after_tick": {
+              "hp": 0,
+              "dead": true
+            },
+            "layers_left": 1,
+            "stage": 4
+          }
+        },
+        {
+          "name": "Admins see each layer break",
+          "passed": true,
+          "detail": [
+            "[RAID LAYER] Darth Nihilus (Lv 50): a layer broke, 1 of 2 left (25650 HP each)."
+          ]
+        }
+      ],
+      "evidence": {
+        "start": {
+          "boss": "Darth Nihilus (Lv 50)",
+          "designed_hp": 50000,
+          "layers": {
+            "boss_id": 292,
+            "total": 2,
+            "left": 2,
+            "layer_hp": 25650
+          },
+          "status": {
+            "hp": 25650,
+            "maxhp": 25650,
+            "dead": false,
+            "min_one_hp": true
+          },
+          "engine_hp": 25650,
+          "engine_maxhp": 25650
+        },
+        "engine_has_min_one_hp": true,
+        "rounds": [
+          {
+            "layer": 1,
+            "before": 25650,
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": false
+            },
+            "after_blow": {
+              "hp": 25650,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 25650,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          },
+          {
+            "layer": 2,
+            "before": 25650,
+            "status": {
+              "hp": 0,
+              "maxhp": 25650,
+              "dead": true,
+              "min_one_hp": false
+            },
+            "after_blow": {
+              "hp": 0,
+              "dead": true
+            },
+            "after_tick": {
+              "hp": 0,
+              "dead": true
+            },
+            "layers_left": 1,
+            "stage": 4
+          }
+        ],
+        "admin_lines": [
+          "[RAID LAYER] Darth Nihilus (Lv 50): a layer broke, 1 of 2 left (25650 HP each)."
+        ]
+      }
     }
   ],
   "notes": [
     "Run 1 forced layers on the staged engine. A 99,999 blow left Darth Nihilus at 1 HP, and the host refilled him for the second layer (sethp works). On the last layer the same blow left him at 1 HP again, because this engine build has no min_one_hp op: npc_status returns no min_one_hp field. The first layer only held because the retail template keeps him at 1 HP.",
     "Fix: a boss is only layered when the engine answers min_one_hp. An older engine keeps one bar at the cap, as before #208. Run 2 confirms this on the staged engine: one bar of 30,650 HP (the engine adds about 650 at level 50).",
-    "Full layered play, including the last layer falling, needs an engine built from 498e787 or later staged in play/fork. The krayt hunt's hide layers (EVENT-2) need the same build."
-  ]
+    "Run 3, on the new build: the boss is held as two layers of 25,650. A 99,999 blow leaves him standing and the host refills him. On the last layer the same blow kills him and the raid moves to stage 4. The admin list shows the layer break. 4 of 4."
+  ],
+  "engine_after": "play/fork restaged 2026-12-11T11:56:55Z from main at 4787900 (engine/ unchanged on main up to 3a8bedb). Engine C++ tests 4220 passed, 13 skipped. Friend-seat check 9/9; smoke free 32/32 and story 24/24."
 }
