@@ -61,6 +61,37 @@ A long rest (COMBAT-2) removes 1 level, as in SW5e. **Flag for Ken:** level 6 co
 
 **Network and UI.** The host decides every condition. Guests see the existing effects, plus floating text such as "Slowed 2", "Shocked" or "Exhausted 3". There are no new HUD widgets or hotkeys. The companion is not steered: the game AI handles its conditions.
 
+## Progress
+
+- **Slice 1: slowed levels and Shocked (VERIFIED, 885d70f).**
+  - **Slowed:** each source is a `MovementSpeedDecreaseEffect` carrying 1-4 levels, with its own duration.
+    - `Creature::slowedLevel()` adds them, up to 4.
+    - The speed factor takes SW5e's flat cut (0.5, 0.833 or 1.0 of base) off the boosted speed. A vanilla percentage
+      slow then scales what is left, so a vanilla 50% slow plus level 1 gives a quarter speed rather than a stop.
+    - Level 4 roots: `Area::moveCreature` refuses a factor of 0.
+    - On-hit Slow and Suppressing Fire are 1 level each.
+  - **Shocked:** a timed host-side condition.
+    - `reactionReady()` is false while it lasts.
+    - An instant ability (`executeCustomAbility` succeeding) sets an attack-round debt. The next round's
+      `addPhysicalAttacks` plays it as one forced miss with no damage and no procs.
+    - The debt ends with the condition.
+  - **Applying them:** plot-flagged and dead creatures take neither.
+    - `coopsandbox condition <who|id> <slowed|shocked> <levels|-> <seconds>` applies them.
+    - `npc_status` reports `slowedLevel`, `shocked` and `speedFactor`.
+    - `aoe_resolve` takes `shocked[:sec]` (or the seconds as the trailing argument, like push) and
+      `slowed:<levels>[:sec]`. RAID-3 telegraphs send a shocked action's seconds.
+    - The combat log says "<name> is slowed (n)" and "<name> is shocked".
+  - **Evidence:**
+    - 5 engine tests in `test/game/c08effects.cpp`.
+    - Hidden check `tools/cond1_slowed_shocked_hidden_check.py`
+      (`validation/2026-12-11-cond1-slowed-shocked-hidden.json`, 9/9):
+      - A thug walking 2.5 s covered 3.5 m unslowed, 1.82 m at level 1 and 0 m at level 4. It was back at level 1
+        when the 3-level source ran out.
+      - `aoe_resolve ... shocked 5` refused the player's reaction for 5 s.
+      - `slowed:2:4` gave the player 2 levels for 4 s.
+    - Friend-seat 9/9, smoke free 32/32, story 24/24.
+- **Next:** crowd-control diminishing returns, then exhaustion, then repeat saves.
+
 ## Acceptance Criteria
 
 - Slowed levels stack to 4, root at 4, and drop as each source expires. A boosted creature is slowed by SW5e's flat amounts.

@@ -1,0 +1,167 @@
+{
+  "spec": "COND-1 (#190) slice 1",
+  "feature": "slowed levels and Shocked",
+  "date": "20261211",
+  "tool": "tools/cond1_slowed_shocked_hidden_check.py",
+  "run": "20261211T235716Z",
+  "zone": "tar_m02aa (combined)",
+  "passed": 9,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "An unslowed thug walks a clear lane (at least 2 m in 2.5 s)",
+      "passed": true,
+      "detail": {
+        "direction_deg": 135.0,
+        "unslowed_m": 3.5
+      }
+    },
+    {
+      "name": "At 1 slowed level the thug covers about half the ground (-15 ft of 30)",
+      "passed": true,
+      "detail": {
+        "applied": true,
+        "level": 1,
+        "factor": 0.5,
+        "walked_m": 1.82,
+        "ratio": 0.52
+      }
+    },
+    {
+      "name": "At 4 slowed levels the thug is rooted",
+      "passed": true,
+      "detail": {
+        "level": 4,
+        "factor": 0.0,
+        "walked_m": 0.0
+      }
+    },
+    {
+      "name": "When the 3-level source runs out the thug is back at 1 level",
+      "passed": true,
+      "detail": {
+        "level": 1,
+        "factor": 0.5
+      }
+    },
+    {
+      "name": "aoe_resolve shocked shocks the player, and their reaction is refused while it lasts",
+      "passed": true,
+      "detail": {
+        "ready_before": true,
+        "hit": [
+          "Zapped"
+        ],
+        "shocked": true,
+        "ready_during": false,
+        "used_during": false
+      }
+    },
+    {
+      "name": "The player's combat log says \"<name> is shocked\"",
+      "passed": true,
+      "detail": [
+        {
+          "channel": "combat",
+          "text": "Zapped is shocked"
+        }
+      ]
+    },
+    {
+      "name": "After 5 s the shock is over and the reaction is ready again",
+      "passed": true,
+      "detail": {
+        "shocked": false,
+        "ready": true
+      }
+    },
+    {
+      "name": "aoe_resolve slowed:2:4 gives the player 2 levels for 4 s",
+      "passed": true,
+      "detail": {
+        "hit": [
+          "Zapped"
+        ],
+        "level": 2,
+        "factor": 0.1666666865348816,
+        "level_after": 0
+      }
+    },
+    {
+      "name": "A frame of the shocked player was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2717635,
+        "mean_rgb": [
+          53.8,
+          72.0,
+          67.4
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "lane": {
+      "direction_deg": 135.0,
+      "unslowed_m": 3.5
+    },
+    "slowed_1": {
+      "applied": true,
+      "level": 1,
+      "factor": 0.5,
+      "walked_m": 1.82,
+      "ratio": 0.52
+    },
+    "slowed_4": {
+      "level": 4,
+      "factor": 0.0,
+      "walked_m": 0.0
+    },
+    "after_short_source": {
+      "level": 1,
+      "factor": 0.5
+    },
+    "shocked": {
+      "ready_before": true,
+      "hit": [
+        "Zapped"
+      ],
+      "shocked": true,
+      "ready_during": false,
+      "used_during": false
+    },
+    "shocked_log": [
+      {
+        "channel": "combat",
+        "text": "Zapped is shocked"
+      }
+    ],
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2717635,
+      "mean_rgb": [
+        53.8,
+        72.0,
+        67.4
+      ]
+    },
+    "shock_over": {
+      "shocked": false,
+      "ready": true
+    },
+    "player_slowed": {
+      "hit": [
+        "Zapped"
+      ],
+      "level": 2,
+      "factor": 0.1666666865348816,
+      "level_after": 0
+    }
+  },
+  "frames": [
+    "cond1-shocked.png"
+  ]
+}
