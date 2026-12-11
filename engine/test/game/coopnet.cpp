@@ -42,6 +42,7 @@
 #include "reone/game/effect.h"
 #include "reone/game/effect/damageresistance.h"
 #include "reone/game/effect/immunity.h"
+#include "reone/game/effect/forceresistanceincrease.h"
 #include "reone/game/effect/stunned.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopchat.h"
@@ -8702,6 +8703,21 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_EQ(460, alice->currentHitPoints());
     EXPECT_NE("", aoe("circle", 3.0f, "check:telepathy"));
     EXPECT_NE("", aoe("circle", 3.0f, "check"));
+
+    // The Void check: Force resistance of at least the DC, from crafted gear or a non-item source.
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:force_resistance:22"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    EXPECT_EQ(0u, out.at("protected").as_array().size());
+    EXPECT_NE("", aoe("circle", 3.0f, "check:force_resistance"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:force_resistance:0"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:force_resistance:abc"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:mind:22"));
+    alice->applyEffect(std::make_shared<ForceResistanceIncreaseEffect>(25), DurationType::Temporary, 60.0f);
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:force_resistance:22"));
+    EXPECT_EQ(1u, out.at("protected").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:force_resistance:30"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    EXPECT_EQ(460, alice->currentHitPoints());
 
     // (A non-item immunity, as a Force power gives, passes a check; only items must be crafted.)
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Permanent);

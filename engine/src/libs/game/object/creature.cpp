@@ -4455,6 +4455,31 @@ bool Creature::hasEffectImmunity(
     return false;
 }
 
+int Creature::gearCheckForceResistance() const {
+    int best = 0;
+    int decrease = 0;
+    for (const EffectInstance &applied : effects()) {
+        if (!applied.hasLiveRuntimeSource()) {
+            continue;
+        }
+        bool retail = false;
+        if (applied.durationType() == DurationType::Equipped) {
+            auto item = std::dynamic_pointer_cast<Item>(applied.boundCreator());
+            retail = item && !item->hasCraftMetadata();
+        }
+        forEachPayload(applied.effect, applied.id, [&](Effect &payload) {
+            if (auto *increase = dynamic_cast<ForceResistanceIncreaseEffect *>(&payload)) {
+                if (!retail) {
+                    best = std::max(best, increase->value());
+                }
+            } else if (auto *lower = dynamic_cast<ForceResistanceDecreaseEffect *>(&payload)) {
+                decrease += std::max(0, lower->value());
+            }
+        });
+    }
+    return std::max(0, best - decrease);
+}
+
 bool Creature::passesGearCheck(ImmunityType immunityType) const {
     std::optional<bool> craftedCounts;
     for (const EffectInstance *appliedPtr : flatEffects()) {

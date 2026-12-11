@@ -74,7 +74,7 @@ def test_mind_shatter_is_warned_25_s_in_and_kills_only_the_unwarded():
     assert 'The scream shatters the minds of Hero3 and Hero4.' in said
     assert 'Hero1 and Hero2 hold firm.' in said
     assert not [m for m in d.messages if m.startswith('[CHECK]')]     # raw lines are for admins only
-    assert fp_mod.TRAYA_MIND_EVERY_SEC[0] <= tr.next_mind_at - 225.5 <= fp_mod.TRAYA_MIND_EVERY_SEC[1]
+    assert fp_mod.TRAYA_MIND_EVERY_SEC[0] <= tr.mind_check.next_at - 225.5 <= fp_mod.TRAYA_MIND_EVERY_SEC[1]
 
 
 def test_no_mind_shatter_with_checks_off():

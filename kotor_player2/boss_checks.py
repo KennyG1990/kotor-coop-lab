@@ -12,7 +12,10 @@ Ken's decisions (2026-12-11), recorded in docs/specs/gearcheck-1-boss-gear-check
 A check is one `aoe_resolve` over the fight area with `check:<immunity>` (plus `damage` when protected players
 should feel it). This module reads the answer and kills the unprotected through the `kill` op.
 
-Stasis, Precision, Void, Element and Resolve checks come with their wards in later slices.
+A Void check reads Force resistance instead of an immunity: `check:force_resistance:<dc>` passes players whose
+Force resistance from crafted gear or a non-item source reaches the DC.
+
+Stasis, Precision, Element and Resolve checks come with their wards in later slices.
 """
 from __future__ import annotations
 
@@ -28,18 +31,23 @@ class CheckKind:
     ward: str       # the crafting essence that answers it
     ward_name: str  # how players hear the ward named
     threat: str     # how the world names the threat, in plain words
+    dc: int = 0     # a threshold check (Void: Force resistance) passes at this value or more; 0 for an immunity
 
 
 CHECK_KINDS: dict[str, CheckKind] = {
     'mind': CheckKind('mind', 'mind', 'mind_ward', 'a mind ward', 'a will that breaks minds'),
     'toxin': CheckKind('toxin', 'poison', 'antitoxin_filter', 'an antitoxin filter', 'venom'),
     'terror': CheckKind('terror', 'fear', 'steadfast_core', 'a steadfast core', 'terror'),
+    'void': CheckKind('void', 'force_resistance', 'void_weave', 'a void-warded weave', 'a hunger for the Force',
+                      dc=22),
 }
 
 # Which checks each boss runs (the ladder is data, not code). Tier III: the krayt, Darth Traya (Trayus).
 BOSS_CHECKS: dict[str, dict] = {
     'krayt': dict(tier=3, checks=('terror', 'toxin')),
     'traya': dict(tier=3, checks=('mind',)),
+    'nihilus': dict(tier=3, checks=('void',)),
+    'sion': dict(tier=3, checks=('void',)),
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
@@ -49,6 +57,7 @@ WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     'antitoxin_filter': 30,
     'steadfast_core': 30,
     'mind_ward': 30,        # Darth Traya (tier III) checks minds
+    'void_weave': 30,       # Darth Nihilus (tier III) checks the Force
 }
 WARD_DROP_CHANCE = 0.35
 
@@ -66,8 +75,10 @@ def check_kind(key: str) -> CheckKind:
 
 
 def check_effect(key: str, *, damage_protected: bool = False) -> str:
-    """The `aoe_resolve` effect for a check: `check:<immunity>`, with `damage+` when protected players take a hit."""
-    word = check_kind(key).immunity
+    """The `aoe_resolve` effect for a check: `check:<immunity>` (or `check:<stat>:<dc>` for a threshold check), with
+    `damage+` when protected players take a hit."""
+    kind = check_kind(key)
+    word = f'{kind.immunity}:{kind.dc}' if kind.dc else kind.immunity
     return f'damage+check:{word}' if damage_protected else f'check:{word}'
 
 

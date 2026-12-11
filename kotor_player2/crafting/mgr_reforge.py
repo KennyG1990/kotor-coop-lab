@@ -27,6 +27,7 @@ from .rules_cosmetics import (
     validate_cosmetic_pair,
 )
 from .rules_crystals import (
+    with_essence_props,
     _format_graded_saber_with_grade,
     check_essence_fit_cap,
     essence_properties,
@@ -348,7 +349,7 @@ class ReforgeMixin:
                 )
                 if not ok_fit:
                     return False, f'{pname}: {fit_err} - inputs & credits preserved.', None
-                combined = list(core_props) + list(to_add) + feat_tail + ion_tail
+                combined = with_essence_props(core_props, to_add) + feat_tail + ion_tail
                 if len(combined) > 6:
                     return False, f'{pname}: {ess_spec["name"]} exceeds 6-property engine cap - inputs & credits preserved.', None
                 new_props = combined

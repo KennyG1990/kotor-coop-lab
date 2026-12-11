@@ -2811,10 +2811,16 @@ std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> 
             ok = fields.size() >= 2 && fields.size() <= 3 &&
                  number(1, 0.0f, 1.0f, 99.0f, part.first) && number(2, 30.0f, 1.0f, 60.0f, part.second);
         } else if (part.kind == "check") {
-            // GEARCHECK-1: applies nothing; reports who is protected by the named immunity.
-            ok = fields.size() == 2 && gearCheckImmunities().count(boost::trim_copy(fields[1])) > 0;
+            // GEARCHECK-1: applies nothing; reports who is protected by the named immunity,
+            // or (check:force_resistance:<dc>, the Void check) by Force resistance of at least dc.
+            auto word = fields.size() >= 2 ? boost::trim_copy(fields[1]) : std::string();
+            if (word == "force_resistance") {
+                ok = fields.size() == 3 && number(2, 0.0f, 1.0f, 99.0f, part.first);
+            } else {
+                ok = fields.size() == 2 && gearCheckImmunities().count(word) > 0;
+            }
             if (ok) {
-                part.word = boost::trim_copy(fields[1]);
+                part.word = word;
             }
         } else if (tokens.size() == 1 && fields.size() == 1) {
             continue; // an unknown single word does nothing, as before
@@ -5903,14 +5909,24 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                         continue;
                     }
                     // Only crafted gear passes (GEARCHECK-1 decision 2). A player whose
-                    // only immunity comes from a retail item is unprotected, and named
+                    // only protection comes from a retail item is unprotected, and named
                     // in "uncrafted" so the host can say why.
-                    auto immunity = gearCheckImmunities().at(part.word);
-                    if (creature->passesGearCheck(immunity)) {
+                    bool passes = false;
+                    bool retailOnly = false;
+                    if (part.word == "force_resistance") {
+                        const int dc = static_cast<int>(part.first);
+                        passes = creature->gearCheckForceResistance() >= dc;
+                        retailOnly = !passes && creature->getForceResistance() >= dc;
+                    } else {
+                        auto immunity = gearCheckImmunities().at(part.word);
+                        passes = creature->passesGearCheck(immunity);
+                        retailOnly = !passes && creature->hasEffectImmunity(immunity);
+                    }
+                    if (passes) {
                         protectedNames.push_back(boost::json::value(client.name));
                     } else {
                         unprotectedNames.push_back(boost::json::value(client.name));
-                        if (creature->hasEffectImmunity(immunity)) {
+                        if (retailOnly) {
                             uncraftedNames.push_back(boost::json::value(client.name));
                         }
                     }
@@ -6050,6 +6066,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["damage_resistance"] = std::move(resistance);
         out["damage_reduction"] = reduction;
         out["force_resistance"] = creature->getForceResistance();
+        // GEARCHECK-1 Void check: Force resistance from crafted gear and non-item sources only.
+        out["check_force_resistance"] = creature->gearCheckForceResistance();
         out["dead"] = creature->isDead();
         return "";
     }

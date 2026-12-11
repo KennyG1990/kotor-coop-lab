@@ -84,6 +84,9 @@ def check_essence_fit_cap(
     for p in candidates:
         pk = p.get('kind')
         psub = p.get('subtype')
+        if _replaces_weaker(base_props, p):
+            to_add.append(p)
+            continue
         if pk in non_stack and any(bp.get('kind') == pk for bp in (base_props or ())):
             continue
         if any(bp.get('kind') == pk and bp.get('subtype') == psub for bp in (base_props or ())):
@@ -101,13 +104,36 @@ def check_essence_fit_cap(
         )
 
     cur_len = len(base_props or ())
-    if (cur_len + len(to_add)) > int(max_props):
+    new_slots = sum(1 for p in to_add if not _replaces_weaker(base_props, p))
+    if (cur_len + new_slots) > int(max_props):
         return (
             False,
-            f"{ess['name']} needs {len(to_add)} property slot(s) ({cur_len} + {len(to_add)} > {max_props} max)",
+            f"{ess['name']} needs {new_slots} property slot(s) ({cur_len} + {new_slots} > {max_props} max)",
             [],
         )
     return True, '', to_add
+
+
+def _replaces_weaker(base_props, prop: dict) -> bool:
+    """Force resistance does not stack (the engine counts the best one), so an essence's stronger value replaces the
+    item's own: a Void-Warded Weave's 22 over a masterwork robe's 18 (GEARCHECK-1 Void check)."""
+    if prop.get('kind') != 'force_resistance':
+        return False
+    own = [int(bp.get('value') or 0) for bp in (base_props or ()) if bp.get('kind') == 'force_resistance']
+    return bool(own) and int(prop.get('value') or 0) > max(own)
+
+
+def with_essence_props(base_props, to_add) -> list[dict]:
+    """The item's properties with an essence's added: a stronger Force resistance takes the place of the weaker."""
+    out = list(base_props or ())
+    for p in to_add or ():
+        if _replaces_weaker(out, p):
+            at = next(i for i, bp in enumerate(out) if bp.get('kind') == 'force_resistance')
+            out = [bp for i, bp in enumerate(out) if i == at or bp.get('kind') != 'force_resistance']
+            out[at] = p
+        else:
+            out.append(p)
+    return out
 
 
 def format_graded_saber_name(

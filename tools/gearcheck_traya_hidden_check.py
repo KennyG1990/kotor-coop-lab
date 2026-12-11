@@ -184,7 +184,7 @@ def main():
               any('only a mind ward holds' in s for s in said), [s for s in said if 'mind' in s.lower()][:3])
 
         # Bring the scream now rather than waiting 25 s, then let it land.
-        fp.next_mind_at = 0.0
+        fp.mind_check.next_at = 0.0
         warned_at = None
         end = time.monotonic() + 20.0
         while time.monotonic() < end:

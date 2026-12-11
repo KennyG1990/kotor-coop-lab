@@ -47,7 +47,13 @@ class CheckModuleTest(unittest.TestCase):
     def test_every_check_has_a_ward_in_the_catalog(self):
         for kind in checks_mod.CHECK_KINDS.values():
             self.assertIn(kind.ward, AUGMENT_ESSENCES, kind.key)
-            self.assertEqual('immunity', AUGMENT_ESSENCES[kind.ward]['prop']['kind'])
+            prop = AUGMENT_ESSENCES[kind.ward]['prop']
+            if kind.dc:
+                # A threshold check: the ward carries that stat at the DC or more.
+                self.assertEqual(kind.immunity, prop['kind'], kind.key)
+                self.assertGreaterEqual(int(prop['value']), kind.dc, kind.key)
+            else:
+                self.assertEqual('immunity', prop['kind'], kind.key)
         for boss in checks_mod.BOSS_CHECKS.values():
             for key in boss['checks']:
                 self.assertIn(key, checks_mod.CHECK_KINDS)
@@ -65,7 +71,8 @@ class WardEssenceTest(unittest.TestCase):
 
     def test_wards_drop_only_from_level_30_and_up(self):
         self.assertEqual((), checks_mod.wards_dropped_by(29))
-        self.assertEqual(('antitoxin_filter', 'steadfast_core', 'mind_ward'), checks_mod.wards_dropped_by(34))
+        self.assertEqual(('antitoxin_filter', 'steadfast_core', 'mind_ward', 'void_weave'),
+                         checks_mod.wards_dropped_by(34))
 
     def test_dismantling_never_yields_a_ward(self):
         src = (ROOT / 'kotor_player2' / 'crafting' / 'mgr_repair.py').read_text(encoding='utf-8')

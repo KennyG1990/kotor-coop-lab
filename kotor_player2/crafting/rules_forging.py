@@ -17,6 +17,7 @@ from .catalog import (
 )
 from .rules_attunement import item_requires_gear_attune
 from .rules_crystals import (
+    with_essence_props,
     check_essence_fit_cap,
     derive_crystal_grade,
 )
@@ -230,7 +231,7 @@ def derive_forged_properties(
             max_props=5,
         )
         if ok_ess and to_add:
-            props.extend(to_add)
+            props[:] = with_essence_props(props, to_add)
 
     # 3. Optional BonusFeat Imprint unlocked at Q >= 850 (or Q >= 780 with Raid Catalyst)
     if feat_key and feat_key in IMPRINTABLE_FEATS and frame_key in IMPRINTABLE_FEATS[feat_key]['families']:

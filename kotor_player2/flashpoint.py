@@ -2217,6 +2217,9 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
         self.cadence = LegendaryCadence(RAVAGER_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
         self.mech_seq: int = 0
         self.phase2_hunger: bool = False
+        self.void_check = nihilus_void_check()
+        self.last_check = None
+        self._last_clients = []
 
     def _start_stage1(self):
         base = self._base()
@@ -2299,6 +2302,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
         self.cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
         self.phase2_hunger = False
+        self.void_check.reset()
         pcount = max(4, len(self.daemon._active_guest_names))
         target_hp = 38000 + 6000 * min(4, max(0, pcount - 2))
         boss_pos = self.daemon._safe_point((base[0] + 7.4, base[1] + 0.0, base[2]), clearance=0.95)
@@ -2344,11 +2348,13 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             fp_say(self.daemon, 
                 f'[RAVAGER ENDGAME] Darth Nihilus ({self._boss_total_hp(self.boss_id, maxhp)} HP, Lv 50) manifests! Dodge Drain Life circles & share 2P Void Breach soaks!'
             )
+            self.void_check.announce(self.daemon)
 
     def _cleanup_all_encounter_entities(self):
         self.cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
         self.phase2_hunger = False
+        self.void_check.reset()
         super()._cleanup_all_encounter_entities()
 
     def _run_nihilus_telegraphs(self, bpos, ppts, now: float):
@@ -2452,6 +2458,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                     self.phase2_hunger = True
                     fp_say(self.daemon, '[PHASE 2 — FORCE HUNGER!] Nihilus devours ambient Force energy! Never soak alone!')
                 self._run_nihilus_telegraphs(bpos, ppts, now)
+                self.void_check.run(self, bpos, clients, now)
             super().tick(by_id, clients, now)
 
 
@@ -2469,6 +2476,86 @@ def fp_callout(daemon, seen: str, raw: str) -> None:
         daemon._callout(seen, raw)
     else:
         daemon._say(seen)
+
+
+class BossGearCheck:
+    """One raid boss's timed lethal gear check (GEARCHECK-1): `first_sec` into the boss's fight, then every
+    `every_sec`, warned TELEGRAPH_MS ahead over a circle around the boss. Off when the server's boss_gear_checks is
+    off. The manager keeps `last_check` (the last result) and `_last_clients`."""
+
+    def __init__(self, key: str, boss: str, label: str, *, warning: str, threat: str, killed_phrase: str,
+                 radius: float, first_sec: float, every_sec: tuple, tag: str):
+        self.key, self.boss, self.label, self.tag = key, boss, label, tag
+        self.warning, self.threat, self.killed_phrase = warning, threat, killed_phrase
+        self.radius, self.first_sec, self.every_sec = float(radius), float(first_sec), tuple(every_sec)
+        self.next_at = None
+
+    def reset(self) -> None:
+        self.next_at = None
+
+    def announce(self, daemon) -> None:
+        """Name the threat in plain words when the boss appears (decision 3)."""
+        if checks_mod.enabled(daemon):
+            kind = checks_mod.check_kind(self.key)
+            fp_callout(daemon, self.threat, f'[CHECK] {self.boss} checks {kind.key.title()} ({kind.ward_name}).')
+
+    def run(self, mgr, pos, clients, now: float) -> bool:
+        daemon = mgr.daemon
+        if not checks_mod.enabled(daemon):
+            return False
+        mgr._last_clients = list(clients or ())
+        if self.next_at is None:
+            self.next_at = now + self.first_sec
+            return False
+        if now < self.next_at:
+            return False
+        self.next_at = now + random.uniform(*self.every_sec)
+
+        def done(result):
+            mgr.last_check = result
+        checks_mod.start_check(
+            mgr.telegraphs, key=self.key, boss=self.boss, label=self.label, pos=pos, radius=self.radius,
+            warning=self.warning, now=now, sandbox_op=daemon._sandbox_op, clients_fn=lambda: mgr._last_clients,
+            callout=lambda seen, raw: fp_callout(daemon, seen, raw), killed_phrase=self.killed_phrase,
+            on_result=done, tag=self.tag,
+        )
+        return True
+
+
+# GEARCHECK-1 (#270): Darth Nihilus's Force Hunger, a lethal Void check (tier III), over his whole bridge.
+NIHILUS_VOID_RADIUS_M = 30.0
+NIHILUS_VOID_FIRST_SEC = 30.0
+NIHILUS_VOID_EVERY_SEC = (55.0, 70.0)
+NIHILUS_VOID_WARNING = 'Darth Nihilus opens his hunger. It will tear the Force out of anyone not wrapped in a void-warded weave.'
+NIHILUS_THREAT = 'He feeds on the Force: only a void-warded weave holds against him.'
+
+
+# Darth Sion's Pain Wave, the same Void check, over the Trayus Core floor (stage 2).
+SION_VOID_RADIUS_M = 25.0
+SION_VOID_FIRST_SEC = 20.0
+SION_VOID_EVERY_SEC = (45.0, 60.0)
+SION_VOID_WARNING = 'Darth Sion gathers his pain into the Force. The wave will tear through anyone not wrapped in a void-warded weave.'
+SION_THREAT = 'His pain rides the Force: only a void-warded weave holds against it.'
+
+
+def sion_void_check() -> BossGearCheck:
+    return BossGearCheck('void', 'Darth Sion', 'Pain Wave', warning=SION_VOID_WARNING, threat=SION_THREAT,
+                         killed_phrase='The wave of pain tears through', radius=SION_VOID_RADIUS_M,
+                         first_sec=SION_VOID_FIRST_SEC, every_sec=SION_VOID_EVERY_SEC, tag='sion_void')
+
+
+def traya_mind_check() -> BossGearCheck:
+    return BossGearCheck('mind', 'Darth Traya', 'Mind Shatter', warning=TRAYA_MIND_WARNING,
+                         threat=TRAYA_THREAT.strip(), killed_phrase='The scream shatters the minds of',
+                         radius=TRAYA_MIND_RADIUS_M, first_sec=TRAYA_MIND_FIRST_SEC, every_sec=TRAYA_MIND_EVERY_SEC,
+                         tag='traya_mind')
+
+
+def nihilus_void_check() -> BossGearCheck:
+    return BossGearCheck('void', 'Darth Nihilus', 'Force Hunger', warning=NIHILUS_VOID_WARNING,
+                         threat=NIHILUS_THREAT, killed_phrase='The hunger tears the Force out of',
+                         radius=NIHILUS_VOID_RADIUS_M, first_sec=NIHILUS_VOID_FIRST_SEC,
+                         every_sec=NIHILUS_VOID_EVERY_SEC, tag='nihilus_void')
 
 
 class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
@@ -2494,7 +2581,8 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         super().__init__(daemon)
         self.sion_cadence = LegendaryCadence(SION_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
         self.cadence = LegendaryCadence(TRAYA_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.0)
-        self.next_mind_at = None
+        self.mind_check = traya_mind_check()
+        self.void_check = sion_void_check()
         self.last_check = None
         self._last_clients = []
         self.mech_seq: int = 0
@@ -2540,6 +2628,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.stage = 2
         self.sion_cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
+        self.void_check.reset()
         pos = self.daemon._safe_point((base[0] + 7.0, base[1] + 0.0, base[2]), clearance=0.95)
         res = self.daemon._spawn_hostile_creature(
             ('n_darthsion', 'n_darthsion001', 'g_sithass003', 'g_darkjedi005'),
@@ -2554,6 +2643,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             if stuned and int(stuned) > 0:
                 sion_hp = int(stuned)
         fp_say(self.daemon, f'[TRAYUS CORE 2/3] DARTH SION, Lord of Pain (Lv 50, {sion_hp} HP) blocks the Core! Dodge Pain Slam cones!')
+        self.void_check.announce(self.daemon)
 
     def _start_stage3(self):
         base = self._base()
@@ -2561,7 +2651,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.saber_adds = []
         self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
-        self.next_mind_at = None
+        self.mind_check.reset()
         pcount = max(4, len(self.daemon._active_guest_names))
         target_hp = 42000 + 6000 * min(4, max(0, pcount - 2))
         boss_pos = self.daemon._safe_point((base[0] + 7.4, base[1] + 0.0, base[2]), clearance=0.95)
@@ -2606,8 +2696,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             fp_say(self.daemon, 
                 f'[TRAYUS CORE ENDGAME] Darth Traya ({self._boss_total_hp(self.boss_id, maxhp)} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
             )
-            if checks_mod.enabled(self.daemon):
-                fp_callout(self.daemon, TRAYA_THREAT.strip(), '[CHECK] Darth Traya checks Mind (mind ward).')
+            self.mind_check.announce(self.daemon)
 
     def _cleanup_all_encounter_entities(self):
         for sid in list(self.saber_adds):
@@ -2616,30 +2705,9 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.sion_cadence.reset(initial_delay=4.5)
         self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
-        self.next_mind_at = None
+        self.mind_check.reset()
+        self.void_check.reset()
         super()._cleanup_all_encounter_entities()
-
-    def _run_traya_mind_check(self, bpos, clients, now: float) -> bool:
-        """Mind Shatter (GEARCHECK-1): the first 25 s into her fight, then every 50-65 s."""
-        if not checks_mod.enabled(self.daemon):
-            return False
-        self._last_clients = list(clients or ())
-        if self.next_mind_at is None:
-            self.next_mind_at = now + TRAYA_MIND_FIRST_SEC
-            return False
-        if now < self.next_mind_at:
-            return False
-        self.next_mind_at = now + random.uniform(*TRAYA_MIND_EVERY_SEC)
-
-        def done(result):
-            self.last_check = result
-        checks_mod.start_check(
-            self.telegraphs, key='mind', boss='Darth Traya', label='Mind Shatter', pos=bpos,
-            radius=TRAYA_MIND_RADIUS_M, warning=TRAYA_MIND_WARNING, now=now, sandbox_op=self.daemon._sandbox_op,
-            clients_fn=lambda: self._last_clients, callout=lambda seen, raw: fp_callout(self.daemon, seen, raw),
-            killed_phrase='The scream shatters the minds of', on_result=done, tag='traya_mind',
-        )
-        return True
 
     def _run_sion_telegraphs(self, spos, ppts, now: float):
         if not ppts:
@@ -2731,6 +2799,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 ppts = self._player_positions(clients, by_id)
                 if ppts:
                     self._run_sion_telegraphs(ov.get('position') or self._base(), ppts, now)
+                self.void_check.run(self, ov.get('position') or self._base(), clients, now)
         elif self.stage == 3:
             bid = self.boss_id or (self.daemon.boss or {}).get('id')
             bobj = by_id.get(bid) if bid else None
@@ -2738,7 +2807,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
                 self._run_traya_telegraphs(bpos, ppts, now)
-                self._run_traya_mind_check(bpos, clients, now)
+                self.mind_check.run(self, bpos, clients, now)
             super().tick(by_id, clients, now)
 
 

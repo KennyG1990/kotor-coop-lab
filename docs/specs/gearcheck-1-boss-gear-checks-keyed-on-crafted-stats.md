@@ -130,6 +130,8 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
 - **Crit Plating:** immunity to critical hits. Armour.
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
 - **Void-Warded Weave:** Force resistance 22. Robes only, from tier III materials.
+  - Built 2026-12-11 as `void_weave`. Force resistance does not stack (the engine counts the best), so the weave's
+    22 takes the place of a robe's own 18 rather than being refused, and it needs no extra property slot.
 
 Each new essence drops only from the tier below's bosses (proposal 4a), or comes from dismantling an item that carries it. All are bind-on-pickup (RAID-2) except dismantle results.
 
@@ -144,9 +146,15 @@ Each new essence drops only from the tier below's bosses (proposal 4a), or comes
   - `mind:<secs>`: dominate or stun unless the player is Mind-immune.
   - `typed:<damagetype>:<amount>`: a `DamageEffect`, so resistance and reduction apply.
   - `check:<kind>:<dc>`: the generic lethal check. It answers `protected[]` and `unprotected[]`.
+    - Built: `check:<immunity>` (mind, poison, fear and the rest) and, for the Void check,
+      `check:force_resistance:<dc>`. The Void check reads `Creature::gearCheckForceResistance`: the best Force
+      resistance from crafted gear and non-item sources (a Force power, a feat), less every decrease. A retail item's
+      Force resistance still protects in play but never passes a check; such a player is named in `uncrafted[]`.
   - `shocked:<secs>`: the effect Revan's Dark Lightning already sends, which does nothing today.
 - **`FrightenedEffect` and `PoisonEffect`:** check immunity on apply, as the others do.
 - **New `gear_profile <id>` op:** returns the player's Fortitude, Reflex and Will totals, immunities, damage resistance and reduction by type, Force resistance, and which crafted items supply each. The host uses it for checks and for the warnings; admins can read it.
+  - `check_force_resistance` (built 2026-12-11) is the Force resistance a Void check reads; `force_resistance` stays
+    the total from every source.
 - **The forge allowlist adds immunity to knockdown and sleep.** Recipes add damage resistance.
 
 ### Python

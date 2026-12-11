@@ -936,6 +936,13 @@ public:
      * from a non-item source (a Force power, a feat) does.
      */
     bool passesGearCheck(ImmunityType immunityType) const;
+    /**
+     * GEARCHECK-1 Void check: the Force resistance a boss check reads. As
+     * getForceResistance (the best increase, less every decrease), but an
+     * increase from an equipped retail, vendor or dropped item does not count;
+     * crafted gear and non-item sources (a Force power, a feat) do.
+     */
+    int gearCheckForceResistance() const;
     int getAbilityEffectModifier(Ability ability) const;
     int getEffectiveAbilityScore(Ability ability) const;
     int getEffectiveAbilityModifier(Ability ability) const;

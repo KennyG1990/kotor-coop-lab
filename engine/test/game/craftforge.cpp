@@ -15,6 +15,7 @@
 #include "reone/game/attack.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/d20/skill.h"
+#include "reone/game/effect/forceresistanceincrease.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/game.h"
 #include "reone/game/itemdescription.h"
@@ -310,6 +311,59 @@ TEST_F(CraftForgeTest, only_crafted_wards_and_non_item_immunity_pass_a_gear_chec
     // Taking the armour off removes its wards.
     ASSERT_TRUE(wearer->takeEquippedItem(armour));
     EXPECT_FALSE(wearer->passesGearCheck(ImmunityType::Poison));
+}
+
+TEST_F(CraftForgeTest, a_void_check_reads_force_resistance_from_crafted_gear_and_non_item_sources_only) {
+    auto wearer = addCreature();
+    ASSERT_EQ(0, wearer->gearCheckForceResistance());
+
+    // A retail robe with Force resistance 18: it protects, but a check does not count it.
+    auto retailGff = Gff::Builder()
+                         .field(Gff::Field::newCExoString("Tag", "retail_fr_robe"))
+                         .field(Gff::Field::newInt("BaseItem", 0))
+                         .field(Gff::Field::newWord("StackSize", 1))
+                         .field(Gff::Field::newList(
+                             "PropertiesList",
+                             {Gff::Builder()
+                                  .field(Gff::Field::newWord("PropertyName",
+                                                             static_cast<uint16_t>(ItemProperty::ImprovedForceResistance)))
+                                  .field(Gff::Field::newWord("Subtype", 0))
+                                  .field(Gff::Field::newByte("CostTable", 10))
+                                  .field(Gff::Field::newWord("CostValue", 1))
+                                  .field(Gff::Field::newByte("UpgradeType", 255))
+                                  .build()}))
+                         .build();
+    auto retail = _game->newItem();
+    retail->deserialize(*retailGff, SerializedIdentityContext::templateResource());
+    ASSERT_FALSE(retail->hasCraftMetadata());
+    ASSERT_TRUE(wearer->equip(InventorySlots::rightWeapon, retail));
+    const int retailFr = wearer->getForceResistance();
+    EXPECT_GT(retailFr, 0) << "the retail item still grants its Force resistance";
+    EXPECT_EQ(0, wearer->gearCheckForceResistance()) << "but a retail item never passes a check";
+
+    // A crafted saber with Force resistance 18 counts.
+    auto saber = makeBaseItem(kLightsaber);
+    std::vector<Item::PropertyEntry> props;
+    Item::PropertyEntry frBonus;
+    frBonus.chanceAppear = 100;
+    frBonus.propertyName = static_cast<uint16_t>(ItemProperty::ImprovedForceResistance);
+    frBonus.costTable = 10;
+    frBonus.costValue = 1; // Force Resistance 18
+    props.push_back(frBonus);
+    saber->setCraftMetadata("cr_void_1", "Void Saber", "Forged by Kael", Item::kCraftFlagMasterwork, 100,
+                            std::move(props));
+    ASSERT_TRUE(wearer->takeEquippedItem(retail));
+    ASSERT_TRUE(wearer->equip(InventorySlots::rightWeapon, saber));
+    EXPECT_EQ(18, wearer->gearCheckForceResistance());
+    EXPECT_EQ(18, wearer->getForceResistance());
+
+    // A non-item source counts, and the best one wins (resistances do not stack).
+    wearer->applyEffect(std::make_shared<ForceResistanceIncreaseEffect>(25), DurationType::Temporary, 30.0f);
+    EXPECT_EQ(25, wearer->gearCheckForceResistance());
+
+    // Taking the saber off leaves the Force power.
+    ASSERT_TRUE(wearer->takeEquippedItem(saber));
+    EXPECT_EQ(25, wearer->gearCheckForceResistance());
 }
 
 TEST_F(CraftForgeTest, damage_vulnerability_tooltip_formats_percentage_instead_of_raw_row) {

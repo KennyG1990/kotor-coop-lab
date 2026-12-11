@@ -783,6 +783,15 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'bind_on_pickup': True,
         'answers': 'terror',
     },
+    'void_weave': {
+        'name': 'Void-Warded Weave Essence',
+        'families': ('robe',),
+        'prop': {'kind': 'force_resistance', 'value': 22},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'void',
+    },
     'precision_optics': {
         'name': 'Precision Repair Essence',
         'families': ('armor', 'robe', 'blaster', 'pistol', 'lightsaber', 'shortsaber', 'vibroblade', 'gadget'),
