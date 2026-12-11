@@ -783,9 +783,11 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'bind_on_pickup': True,
         'answers': 'terror',
     },
+    # Armour as well as robes: every robe needs Jedi Defense (baseitems reqfeat0 = 55 in both games), so a robes-only
+    # weave would leave every non-Jedi without an answer to a Void check.
     'void_weave': {
         'name': 'Void-Warded Weave Essence',
-        'families': ('robe',),
+        'families': ('armor', 'robe'),
         'prop': {'kind': 'force_resistance', 'value': 22},
         'npc_value_cap': 95,
         'ward': True,

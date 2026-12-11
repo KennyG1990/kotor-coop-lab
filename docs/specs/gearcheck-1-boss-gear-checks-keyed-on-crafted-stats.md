@@ -129,7 +129,10 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
 - **Stasis Dampener:** immunity to paralysis, plus stun at Masterwork. Armour and implants.
 - **Crit Plating:** immunity to critical hits. Armour.
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
-- **Void-Warded Weave:** Force resistance 22. Robes only, from tier III materials.
+- **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.
+  - Proposed as robes only. Every robe needs Jedi Defense (`baseitems.2da` reqfeat0 = 55 in both games), so a
+    robes-only weave would leave every non-Jedi without an answer to a Void check; it fits armour too (for Ken to
+    confirm on #270).
   - Built 2026-12-11 as `void_weave`. Force resistance does not stack (the engine counts the best), so the weave's
     22 takes the place of a robe's own 18 rather than being refused, and it needs no extra property slot.
 

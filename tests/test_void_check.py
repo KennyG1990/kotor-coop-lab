@@ -29,9 +29,9 @@ class VoidKindTest(unittest.TestCase):
 
 
 class VoidWeaveTest(unittest.TestCase):
-    def test_the_weave_is_a_bound_robe_ward_with_force_resistance_22(self):
+    def test_the_weave_is_a_bound_armour_and_robe_ward_with_force_resistance_22(self):
         spec = AUGMENT_ESSENCES['void_weave']
-        self.assertEqual(('robe',), spec['families'])
+        self.assertEqual(('armor', 'robe'), spec['families'])   # robes need Jedi Defense; armour is for everyone
         self.assertEqual({'kind': 'force_resistance', 'value': 22}, spec['prop'])
         self.assertTrue(spec['ward'])
         self.assertTrue(spec['bind_on_pickup'])
@@ -60,8 +60,14 @@ class VoidWeaveTest(unittest.TestCase):
         self.assertTrue(ok, err)
         self.assertEqual([], add)
 
-    def test_the_weave_does_not_fit_armour(self):
-        ok, _, _ = check_essence_fit_cap([], 'void_weave', frame_key='armor')
+    def test_the_weave_goes_on_armour_as_a_new_property(self):
+        cuirass = [{'kind': 'ac_bonus', 'value': 4}, {'kind': 'damage_reduction', 'subtype': '1', 'value': 10}]
+        ok, err, add = check_essence_fit_cap(cuirass, 'void_weave', frame_key='armor')
+        self.assertTrue(ok, err)
+        self.assertEqual([{'kind': 'force_resistance', 'value': 22}], add)
+
+    def test_the_weave_does_not_fit_a_weapon(self):
+        ok, _, _ = check_essence_fit_cap([], 'void_weave', frame_key='blaster')
         self.assertFalse(ok)
 
 

@@ -2,8 +2,8 @@
 
 The Void check reads Force resistance from crafted gear (and non-item sources) against DC 22. Two hidden
 combined-galaxy clients reach level 50 on Taris and go to the Ravager raid (K2 module 852nih). There Weave forges a
-robe (K2 chassis) with Force resistance 22, as a Void-Warded Weave gives, and wears it; Bare wears nothing of the
-kind. The raid is put at its last stage (Darth Nihilus), and both stand near him. Then his Force Hunger comes: the
+Battle Cuirass (K2 chassis) with Force resistance 22, as a Void-Warded Weave gives, and wears it; Bare wears nothing
+of the kind. (Robes need Jedi Defense, which these soldiers lack; the weave fits armour too.) The raid is put at its last stage (Darth Nihilus), and both stand near him. Then his Force Hunger comes: the
 world warns of it, the ground is marked over his bridge, and 3 s later Bare dies and Weave holds.
 
 Until the check lands, the harness tops up both players' health, so only the check decides who dies.
@@ -38,7 +38,7 @@ from kotor_player2 import (  # noqa: E402
 from kotor_player2.crafting.catalog import CHASSIS_FRAMES  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-ROBE = CHASSIS_FRAMES['robe']['k2_resref']     # the crafting robe on a K2 world
+ARMOR = CHASSIS_FRAMES['armor']['k2_resref']   # the Battle Cuirass on a K2 world
 ROSTER = (dict(name='Weave', fr=22), dict(name='Bare', fr=0))
 
 
@@ -120,13 +120,13 @@ def main():
         shard = cluster.shards['raid_ravager']
         daemon, host = shard['daemon'], shard['host']
 
-        # Weave forges and wears a robe with Force resistance 22 on the K2 robe chassis (a K1-only chassis cannot be
-        # worn in a K2 area; see #272), the way a player does: forge, then equip.
+        # Weave forges and wears a Battle Cuirass with Force resistance 22 on the K2 chassis (a K1-only chassis cannot
+        # be worn in a K2 area; see #272), the way a player does: forge, then equip.
         for idx, spec in enumerate(ROSTER, 1):
             if not spec['fr']:
                 continue
-            payload = dict(resref=ROBE, craft_id=f'tv{idx}{stamp[4:8]}{stamp[9:15]}',
-                           name=f"{spec['name']}'s Void-Warded Robe", maker_mark='GEARCHECK-1 Nihilus check',
+            payload = dict(resref=ARMOR, craft_id=f'tv{idx}{stamp[4:8]}{stamp[9:15]}',
+                           name=f"{spec['name']}'s Void-Warded Cuirass", maker_mark='GEARCHECK-1 Nihilus check',
                            durability=100, flags=0, equip=False,
                            props=[dict(kind='force_resistance', value=spec['fr'])])
             spec['forged'] = daemon._sandbox_op('forge_item', spec['name'], base64.b64encode(
@@ -134,7 +134,7 @@ def main():
             _pump(cluster, 1.0)
             for _try in range(4):
                 try:
-                    spec['ch'].cmd(f'coopequip {ROBE} 1')
+                    spec['ch'].cmd(f'coopequip {ARMOR} 1')
                     break
                 except Exception as e:  # noqa: BLE001
                     spec['equip_error'] = str(e)[-120:]

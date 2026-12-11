@@ -1,0 +1,201 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Darth Nihilus (Ravager)",
+  "check": "Void (Force resistance >= 22)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_nihilus_hidden_check.py",
+  "run": "20261211T183806Z",
+  "zone": "raid_ravager (852nih, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "On the Ravager, Weave has crafted Force resistance 22 and Bare does not",
+      "passed": true,
+      "detail": {
+        "Weave": {
+          "check_fr": 22,
+          "fr": 22,
+          "forged": {
+            "ok": true,
+            "guest": "Weave",
+            "id": 293,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211183806",
+            "name": "Weave's Void-Warded Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Darth Nihilus stands, and both players are by him",
+      "passed": true,
+      "detail": {
+        "id": 294,
+        "name": "Darth Nihilus (Lv 50)",
+        "anchor": [
+          -123.29000091552734,
+          41.040000915527344,
+          12.336997985839844
+        ]
+      }
+    },
+    {
+      "name": "His arrival names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "He feeds on the Force: only a void-warded weave holds against him."
+      ]
+    },
+    {
+      "name": "Force Hunger is warned about 3 s ahead, then kills Bare and Weave holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "void",
+          "protected": [
+            "Weave"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Weave": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.02
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Weave",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1446485,
+        "mean_rgb": [
+          81.8,
+          20.2,
+          15.0
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "He feeds on the Force: only a void-warded weave holds against him.",
+          "Darth Nihilus opens his hunger. It will tear the Force out of anyone not wrapped in a void-warded weave.",
+          "The hunger tears the Force out of Bare. Weave holds firm."
+        ],
+        "admin": [
+          "[CHECK] Darth Nihilus checks Void (a void-warded weave).",
+          "[CHECK] Darth Nihilus begins Force Hunger (void).",
+          "[CHECK] Darth Nihilus Force Hunger (void): protected ['Weave']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Weave": {
+        "check_fr": 22,
+        "fr": 22,
+        "forged": {
+          "ok": true,
+          "guest": "Weave",
+          "id": 293,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211183806",
+          "name": "Weave's Void-Warded Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 294,
+      "name": "Darth Nihilus (Lv 50)",
+      "anchor": [
+        -123.29000091552734,
+        41.040000915527344,
+        12.336997985839844
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "void",
+        "protected": [
+          "Weave"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Weave": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.02
+    },
+    "said": [
+      "He feeds on the Force: only a void-warded weave holds against him.",
+      "Darth Nihilus opens his hunger. It will tear the Force out of anyone not wrapped in a void-warded weave.",
+      "The hunger tears the Force out of Bare. Weave holds firm."
+    ],
+    "admin": [
+      "[CHECK] Darth Nihilus checks Void (a void-warded weave).",
+      "[CHECK] Darth Nihilus begins Force Hunger (void).",
+      "[CHECK] Darth Nihilus Force Hunger (void): protected ['Weave']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "nihilus-after-void.png"
+  ]
+}
