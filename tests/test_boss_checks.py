@@ -70,8 +70,9 @@ class WardEssenceTest(unittest.TestCase):
             self.assertIn('armor', spec['families'])
 
     def test_wards_drop_only_from_level_30_and_up(self):
-        self.assertEqual((), checks_mod.wards_dropped_by(29))
-        self.assertEqual(('antitoxin_filter', 'steadfast_core', 'mind_ward', 'void_weave'),
+        self.assertEqual(('stasis_dampener',), checks_mod.wards_dropped_by(29))   # tier II's ward, from tier I
+        self.assertEqual((), checks_mod.wards_dropped_by(9))
+        self.assertEqual(('antitoxin_filter', 'steadfast_core', 'mind_ward', 'void_weave', 'stasis_dampener'),
                          checks_mod.wards_dropped_by(34))
 
     def test_dismantling_never_yields_a_ward(self):

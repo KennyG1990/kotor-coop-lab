@@ -1,0 +1,209 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Darth Malak (Star Forge)",
+  "check": "Stasis (a crafted stasis dampener)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss malak",
+  "run": "20261211T190530Z",
+  "zone": "raid_star_forge (sta_m45ad, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "In the Star Forge raid, Damp has a crafted stasis dampener and Bare does not",
+      "passed": true,
+      "detail": {
+        "Damp": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [
+            "paralysis"
+          ],
+          "forged": {
+            "ok": true,
+            "guest": "Damp",
+            "id": 181,
+            "resref": "g_a_class6001",
+            "craftId": "tv11211190530",
+            "name": "Damp's Stasis-Dampened Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "g_a_class6001",
+            "4": "g_w_rptnblstr01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "g_a_class6001",
+            "4": "g_w_rptnblstr01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Darth Malak stands, and both players are by him",
+      "passed": true,
+      "detail": {
+        "id": 182,
+        "name": "Darth Malak",
+        "anchor": [
+          209.36000061035156,
+          257.0,
+          0.11112022399902344
+        ]
+      }
+    },
+    {
+      "name": "His arrival names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "He holds his enemies still for the kill: only a stasis dampener holds against him."
+      ]
+    },
+    {
+      "name": "Stasis Field is warned about 3 s ahead, then kills Bare and Damp holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "stasis",
+          "protected": [
+            "Damp"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Damp": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.12
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Damp",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2488286,
+        "mean_rgb": [
+          95.2,
+          38.0,
+          37.5
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "He holds his enemies still for the kill: only a stasis dampener holds against him.",
+          "Darth Malak raises the Star Forge's stasis field. It will lock and crush anyone without a stasis dampener.",
+          "The stasis field crushes Bare. Damp holds firm."
+        ],
+        "admin": [
+          "[CHECK] Darth Malak checks Stasis (a stasis dampener).",
+          "[CHECK] Darth Malak begins Stasis Field (stasis).",
+          "[CHECK] Darth Malak Stasis Field (stasis): protected ['Damp']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Damp": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [
+          "paralysis"
+        ],
+        "forged": {
+          "ok": true,
+          "guest": "Damp",
+          "id": 181,
+          "resref": "g_a_class6001",
+          "craftId": "tv11211190530",
+          "name": "Damp's Stasis-Dampened Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      }
+    },
+    "boss": {
+      "id": 182,
+      "name": "Darth Malak",
+      "anchor": [
+        209.36000061035156,
+        257.0,
+        0.11112022399902344
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "stasis",
+        "protected": [
+          "Damp"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Damp": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.12
+    },
+    "said": [
+      "He holds his enemies still for the kill: only a stasis dampener holds against him.",
+      "Darth Malak raises the Star Forge's stasis field. It will lock and crush anyone without a stasis dampener.",
+      "The stasis field crushes Bare. Damp holds firm."
+    ],
+    "admin": [
+      "[CHECK] Darth Malak checks Stasis (a stasis dampener).",
+      "[CHECK] Darth Malak begins Stasis Field (stasis).",
+      "[CHECK] Darth Malak Stasis Field (stasis): protected ['Damp']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "malak-after-check.png"
+  ]
+}

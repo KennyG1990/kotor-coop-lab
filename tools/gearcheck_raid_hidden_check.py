@@ -1,14 +1,18 @@
-"""GEARCHECK-1 (#270) hidden-game check: Darth Nihilus's Force Hunger kills everyone not in a crafted void-warded weave.
+"""GEARCHECK-1 (#270) hidden-game check: a raid boss's lethal gear check kills everyone without its crafted ward.
 
-The Void check reads Force resistance from crafted gear (and non-item sources) against DC 22. Two hidden
-combined-galaxy clients reach level 50 on Taris and go to the Ravager raid (K2 module 852nih). There Weave forges a
-Battle Cuirass (K2 chassis) with Force resistance 22, as a Void-Warded Weave gives, and wears it; Bare wears nothing
-of the kind. (Robes need Jedi Defense, which these soldiers lack; the weave fits armour too.) The raid is put at its last stage (Darth Nihilus), and both stand near him. Then his Force Hunger comes: the
-world warns of it, the ground is marked over his bridge, and 3 s later Bare dies and Weave holds.
+Two hidden combined-galaxy clients reach level 50 on Taris and go to the boss's raid by way of the Ebon Hawk. There
+one forges a Battle Cuirass (the chassis of that game) carrying the ward and wears it; Bare wears nothing of the kind.
+The raid is put at the boss's stage and both stand near the boss. Then the check comes: the world warns of it, the
+ground is marked, and 3 s later Bare dies and the warded player holds.
 
+    --boss nihilus   Void: Force Hunger, Ravager (852nih, K2); Force resistance 22 (a Void-Warded Weave)
+    --boss sion      Void: Pain Wave, Trayus stage 2 (907mal, K2)
+    --boss malak     Stasis: Stasis Field, Star Forge stage 3 (sta_m45ad, K1); paralysis immunity (a Stasis Dampener)
+
+Robes need Jedi Defense, which these soldiers lack, so the Void ward goes on armour (the weave fits both).
 Until the check lands, the harness tops up both players' health, so only the check decides who dies.
 
-    python tools/gearcheck_nihilus_hidden_check.py --lab <main checkout with play/fork, test-install, games/k2> --out <file.json>
+    python tools/gearcheck_raid_hidden_check.py --lab <main checkout with play/fork, test-install, games/k2> --boss <boss> --out <file.json>
 """
 from __future__ import annotations
 
@@ -38,8 +42,27 @@ from kotor_player2 import (  # noqa: E402
 from kotor_player2.crafting.catalog import CHASSIS_FRAMES  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-ARMOR = CHASSIS_FRAMES['armor']['k2_resref']   # the Battle Cuirass on a K2 world
-ROSTER = (dict(name='Weave', fr=22), dict(name='Bare', fr=0))
+VOID = dict(kind='void', warded='Weave', item='Void-Warded Cuirass', ward='void-warded weave',
+            props=[dict(kind='force_resistance', value=22)], gear='crafted Force resistance 22')
+STASIS = dict(kind='stasis', warded='Damp', item='Stasis-Dampened Cuirass', ward='stasis dampener',
+              props=[dict(kind='immunity', subtype='paralysis')], gear='a crafted stasis dampener')
+BOSSES = {
+    'nihilus': dict(VOID, name='Darth Nihilus', zone='raid_ravager', module='852nih', game='k2', raid='Ravager',
+                    seed=2703, manager='RavagerRaidEncounterManager', stage=3, check_attr='void_check',
+                    warning='NIHILUS_VOID_WARNING', label='Force Hunger', killed='tears the Force out of'),
+    'sion': dict(VOID, name='Darth Sion', zone='raid_trayus', module='907mal', game='k2', raid='Trayus', seed=2704,
+                 manager='TrayusCoreRaidEncounterManager', stage=2, check_attr='void_check',
+                 warning='SION_VOID_WARNING', label='Pain Wave', killed='wave of pain tears through'),
+    'malak': dict(STASIS, name='Darth Malak', zone='raid_star_forge', module='sta_m45ad', game='k1', raid='Star Forge',
+                  seed=2705, manager='StarForgeRaidEncounterManager', stage=3, check_attr='stasis_check',
+                  warning='MALAK_STASIS_WARNING', label='Stasis Field', killed='stasis field crushes'),
+}
+
+
+def _gear_passes(boss: dict, profile: dict) -> bool:
+    if boss['kind'] == 'void':
+        return int(profile.get('check_fr') or 0) >= 22
+    return 'paralysis' in (profile.get('check_passes') or [])
 
 
 def _pump(cluster, seconds=1.0, step=0.16):
@@ -64,13 +87,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--lab', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--boss', choices=sorted(BOSSES), required=True)
     args = ap.parse_args()
+    boss = BOSSES[args.boss]
+    zone = boss['zone']
+    frame_name = f'{args.boss}-after-check.png'
+    ARMOR = CHASSIS_FRAMES['armor'][f"{boss['game']}_resref"]   # the Battle Cuirass of the boss's game
+    W = boss['warded']
+    ROSTER = (dict(name=W, warded=True), dict(name='Bare', warded=False))
     lab = Path(args.lab).resolve()
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     os.environ['REONE_COOP_LOOPBACK'] = '1'
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    run = ROOT / 'local' / 'player2-engine-runs' / f'{stamp}-gearcheck-nihilus'
+    run = ROOT / 'local' / 'player2-engine-runs' / f'{stamp}-gearcheck-{args.boss}'
     (run / 'cluster-state').mkdir(parents=True, exist_ok=True)
     checks, evidence, said, admin = [], {}, [], []
 
@@ -88,11 +118,11 @@ def main():
         while 27000 <= port <= 27045:
             port = eng_mod.available_port(socket.SOCK_DGRAM)
         cfg = sbx_srv.SandboxServerConfig(
-            server_name='GEARCHECK-1 Nihilus check', port=port, max_players=4, galaxy_mode='combined', zone_id='tar_m02aa',
+            server_name=f"GEARCHECK-1 {boss['name']} check", port=port, max_players=4, galaxy_mode='combined', zone_id='tar_m02aa',
             bot_count=0, authoritative_vault=True, enforce_raid_level_gate=False, enforce_raid_attunement=False,
             shard_port_span=14, single_port_mux=False, boss_gear_checks=True,
         ).clean()
-        cluster = sbx_clu.SandboxClusterCoordinator(lab, run / 'cluster-state', cfg, seed=2703, loopback_only=True,
+        cluster = sbx_clu.SandboxClusterCoordinator(lab, run / 'cluster-state', cfg, seed=boss['seed'], loopback_only=True,
                                                     isolated_runtime=True, game_dir=iso_k1, k2_game_dir=iso_k2)
         gw = cluster.boot_gateway()
         for idx, spec in enumerate(ROSTER, 1):
@@ -115,20 +145,20 @@ def main():
         for spec in ROSTER:
             _travel(cluster, spec['ch'], spec['name'], 'tar_m02aa', 'ebo_m12aa', 'ebo_m12aa', 'k1')
         for spec in ROSTER:
-            _travel(cluster, spec['ch'], spec['name'], 'ebo_m12aa', 'raid_ravager', '852nih', 'k2')
+            _travel(cluster, spec['ch'], spec['name'], 'ebo_m12aa', zone, boss['module'], boss['game'])
         _pump(cluster, 1.5)
-        shard = cluster.shards['raid_ravager']
+        shard = cluster.shards[zone]
         daemon, host = shard['daemon'], shard['host']
 
-        # Weave forges and wears a Battle Cuirass with Force resistance 22 on the K2 chassis (a K1-only chassis cannot
-        # be worn in a K2 area; see #272), the way a player does: forge, then equip.
+        # The warded player forges and wears a Battle Cuirass of the boss's game (a K1-only chassis cannot be worn in
+        # a K2 area; see #272), the way a player does: forge, then equip.
         for idx, spec in enumerate(ROSTER, 1):
-            if not spec['fr']:
+            if not spec['warded']:
                 continue
             payload = dict(resref=ARMOR, craft_id=f'tv{idx}{stamp[4:8]}{stamp[9:15]}',
-                           name=f"{spec['name']}'s Void-Warded Cuirass", maker_mark='GEARCHECK-1 Nihilus check',
+                           name=f"{spec['name']}'s {boss['item']}", maker_mark=f"GEARCHECK-1 {boss['name']} check",
                            durability=100, flags=0, equip=False,
-                           props=[dict(kind='force_resistance', value=spec['fr'])])
+                           props=boss['props'])
             spec['forged'] = daemon._sandbox_op('forge_item', spec['name'], base64.b64encode(
                 json.dumps(payload).encode('utf-8')).decode('ascii')) or {}
             _pump(cluster, 1.0)
@@ -144,11 +174,12 @@ def main():
         for spec in ROSTER:
             prof = daemon._sandbox_op('gear_profile', spec['name']) or {}
             profiles[spec['name']] = dict(check_fr=prof.get('check_force_resistance'), fr=prof.get('force_resistance'),
+                                          check_passes=prof.get('check_passes'),
                                           forged=spec.get('forged'), equip_error=spec.get('equip_error'),
                                           equipment=(spec['ch'].state().get('sheet') or {}).get('equipment'))
         evidence['setup'] = profiles
-        check('On the Ravager, Weave has crafted Force resistance 22 and Bare does not',
-              int(profiles['Weave']['check_fr'] or 0) >= 22 and int(profiles['Bare']['check_fr'] or 0) < 22,
+        check(f"In the {boss['raid']} raid, {W} has {boss['gear']} and Bare does not",
+              _gear_passes(boss, profiles[W]) and not _gear_passes(boss, profiles['Bare']),
               profiles)
         real_say = daemon._say
 
@@ -169,34 +200,41 @@ def main():
             cluster.step_all()
             fp = getattr(daemon, 'flashpoint', None)
             time.sleep(0.15)
-        if not isinstance(fp, fp_mod.RavagerRaidEncounterManager):
-            raise RuntimeError(f'the Ravager raid did not start: {type(fp).__name__}')
-        fp._start_stage3()
-        _pump(cluster, 1.5)
-        bid = int(fp.boss_id or 0)
-        anchor = list((daemon.boss or {}).get('anchor') or fp._base())
+        if not isinstance(fp, getattr(fp_mod, boss['manager'])):
+            raise RuntimeError(f"the {boss['raid']} raid did not start: {type(fp).__name__}")
+        if boss['stage'] == 2:
+            fp._start_stage2()            # Darth Sion holds the Core at the second stage
+            _pump(cluster, 1.5)
+            bid = int(fp.stage2_overseer_id or 0)
+            base = fp._base()
+            anchor = [base[0] + 7.0, base[1], base[2]]
+        else:
+            fp._start_stage3()
+            _pump(cluster, 1.5)
+            bid = int(fp.boss_id or 0)
+            anchor = list((daemon.boss or {}).get('anchor') or fp._base())
         for i, spec in enumerate(ROSTER):
             ang = math.pi * i
             daemon._move_guest(spec['name'], (anchor[0] + 6.0 * math.cos(ang), anchor[1] + 6.0 * math.sin(ang), anchor[2]))
         _pump(cluster, 1.0)
-        evidence['boss'] = dict(id=bid, name=(daemon.boss or {}).get('name'), anchor=anchor)
-        check('Darth Nihilus stands, and both players are by him', bid > 0 and all(
-            _entry(cluster, 'raid_ravager', s['name']) for s in ROSTER), evidence['boss'])
+        evidence['boss'] = dict(id=bid, name=boss['name'], anchor=anchor)
+        check(f"{boss['name']} stands, and both players are by him", bid > 0 and all(
+            _entry(cluster, zone, s['name']) for s in ROSTER), evidence['boss'])
         check('His arrival names the threat in plain words',
-              any('only a void-warded weave holds' in s for s in said), [s for s in said if 'weave' in s.lower()][:3])
+              any(f"only a {boss['ward']} holds" in s for s in said), [s for s in said if boss['ward'] in s][:3])
 
-        # Bring the hunger now rather than waiting 30 s, then let it land.
-        fp.void_check.next_at = 0.0
+        # Bring the check now rather than waiting for its first delay, then let it land.
+        getattr(fp, boss['check_attr']).next_at = 0.0
         warned_at = None
         end = time.monotonic() + 20.0
         while time.monotonic() < end:
             cluster.step_all()
-            if warned_at is None and any(fp_mod.NIHILUS_VOID_WARNING in s for s in said):
+            if warned_at is None and any(getattr(fp_mod, boss['warning']) in s for s in said):
                 warned_at = time.monotonic()
             if fp.last_check:
                 break
             for spec in ROSTER:
-                g = (_entry(cluster, 'raid_ravager', spec['name']) or {}).get('guest') or {}
+                g = (_entry(cluster, zone, spec['name']) or {}).get('guest') or {}
                 if g.get('id') and 0 < int(g.get('hp') or 0) < int(g.get('maxhp') or 0):
                     try:
                         daemon._sandbox_op('sethp', int(g['id']), int(g['maxhp']))
@@ -214,15 +252,15 @@ def main():
                 dead[spec['name']] = None
         evidence['check'] = dict(result=result, dead=dead,
                                  warning_lead_s=round(landed_at - warned_at, 2) if warned_at else None)
-        check('Force Hunger is warned about 3 s ahead, then kills Bare and Weave holds',
-              result.get('killed') == ['Bare'] and result.get('protected') == ['Weave']
-              and dead == {'Weave': False, 'Bare': True}
+        check(f"{boss['label']} is warned about 3 s ahead, then kills Bare and {W} holds",
+              result.get('killed') == ['Bare'] and result.get('protected') == [W]
+              and dead == {W: False, 'Bare': True}
               and warned_at is not None and 2.5 <= landed_at - warned_at <= 5.0, evidence['check'])
-        frame = mmo_h._capture_png(ROSTER[0]['ch'], ROSTER[0]['dir'], 'nihilus_void', run / 'nihilus-after-void.png')
+        frame = mmo_h._capture_png(ROSTER[0]['ch'], ROSTER[0]['dir'], f'{args.boss}_check', run / frame_name)
         evidence['frame'] = frame
-        check('A frame of the fight was captured from Weave',
+        check(f'A frame of the fight was captured from {W}',
               int(frame.get('bytes') or 0) > 25000 and max(frame.get('mean_rgb') or [0]) > 12, frame)
-        lines = [s for s in said if any(w in s for w in ('void-warded weave', 'tears the Force', 'holds firm',
+        lines = [s for s in said if any(w in s for w in (boss['ward'], boss['killed'], 'holds firm',
                                                          'hold firm', 'Store-bought'))]
         evidence['said'] = lines
         evidence['admin'] = [a for a in admin if a.startswith('[CHECK]')]
@@ -246,11 +284,11 @@ def main():
         for f in logs:
             f.close()
     passed = sum(c['passed'] for c in checks)
-    out = dict(spec='GEARCHECK-1 (#270)', boss='Darth Nihilus (Ravager)', check='Void (Force resistance >= 22)',
-               date=stamp[:8], tool='tools/gearcheck_nihilus_hidden_check.py', run=stamp,
-               zone='raid_ravager (852nih, combined)',
+    out = dict(spec='GEARCHECK-1 (#270)', boss=f"{boss['name']} ({boss['raid']})", check=boss['kind'].title() + f" ({boss['gear']})",
+               date=stamp[:8], tool=f'tools/gearcheck_raid_hidden_check.py --boss {args.boss}', run=stamp,
+               zone=f"{zone} ({boss['module']}, combined)",
                passed=passed, failed=len(checks) - passed, checks=checks,
-               evidence={k: v for k, v in evidence.items() if k != 'frame'}, frames=['nihilus-after-void.png'])
+               evidence={k: v for k, v in evidence.items() if k != 'frame'}, frames=[frame_name])
     Path(args.out).write_text(json.dumps(out, indent=2, ensure_ascii=False, default=str) + '\n', encoding='utf-8')
     print('SUMMARY', passed, 'of', len(checks), flush=True)
     return 0 if checks and passed == len(checks) else 1

@@ -3,7 +3,7 @@
   "boss": "Darth Nihilus (Ravager)",
   "check": "Void (Force resistance >= 22)",
   "date": "20261211",
-  "tool": "tools/gearcheck_nihilus_hidden_check.py",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss nihilus",
   "run": "20261211T183806Z",
   "zone": "raid_ravager (852nih, combined)",
   "passed": 6,
@@ -197,5 +197,6 @@
   },
   "frames": [
     "nihilus-after-void.png"
-  ]
+  ],
+  "tool_note": "Run as tools/gearcheck_nihilus_hidden_check.py, since renamed gearcheck_raid_hidden_check.py (same checks)."
 }

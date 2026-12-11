@@ -1520,6 +1520,9 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.secret_revan_unlocked: bool = False
         self.revan_phase: str = 'none'  # 'none' | 'altar_ready' | 'ritual' | 'boss'
         self.revan_altar_id: int | None = None
+        self.stasis_check = malak_stasis_check()
+        self.last_check = None
+        self._last_clients = []
 
     def current_objective(self) -> tuple[str, str]:
         lv50 = self._is_lv50_mode()
@@ -1699,6 +1702,8 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             fp_say(self.daemon, 
                 f'[STAR FORGE ENDGAME] Darth Malak ({self._boss_total_hp(self.boss_id, maxhp)} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
             )
+            self.stasis_check.reset()
+            self.stasis_check.announce(self.daemon)
 
     def _sever_stasis_tank(self, actor_name: str, client_entry, target_id: int, *, dark_drain: bool = False):
         if self.stage != 3 or self.revan_phase != 'none' or not self.stasis_tanks:
@@ -1997,6 +2002,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.phase3_shatterpoint = False
         self.dark_drains = 0
         self.secret_revan_unlocked = False
+        self.stasis_check.reset()
         self.revan_phase = 'none'
         super()._cleanup_all_encounter_entities()
 
@@ -2168,6 +2174,8 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                     self.phase3_shatterpoint = True
                     fp_say(self.daemon, "[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
                 self._run_malak_telegraphs(bpos, ppts, now)
+                if self.revan_phase == 'none':
+                    self.stasis_check.run(self, bpos, clients, now)
                 if self.revan_phase == 'none' and self.stasis_tanks and ehp <= int(emhp * 0.55) and now >= self.next_drain_at:
                     tid = self.stasis_tanks.pop(0)
                     self._remove_prop(tid)
@@ -2536,6 +2544,20 @@ SION_VOID_FIRST_SEC = 20.0
 SION_VOID_EVERY_SEC = (45.0, 60.0)
 SION_VOID_WARNING = 'Darth Sion gathers his pain into the Force. The wave will tear through anyone not wrapped in a void-warded weave.'
 SION_THREAT = 'His pain rides the Force: only a void-warded weave holds against it.'
+
+
+# Darth Malak's Stasis Field (Star Forge stage 3, tier II): a lethal Stasis check over his platform.
+MALAK_STASIS_RADIUS_M = 25.0
+MALAK_STASIS_FIRST_SEC = 25.0
+MALAK_STASIS_EVERY_SEC = (50.0, 65.0)
+MALAK_STASIS_WARNING = 'Darth Malak raises the Star Forge\'s stasis field. It will lock and crush anyone without a stasis dampener.'
+MALAK_THREAT = 'He holds his enemies still for the kill: only a stasis dampener holds against him.'
+
+
+def malak_stasis_check() -> BossGearCheck:
+    return BossGearCheck('stasis', 'Darth Malak', 'Stasis Field', warning=MALAK_STASIS_WARNING, threat=MALAK_THREAT,
+                         killed_phrase='The stasis field crushes', radius=MALAK_STASIS_RADIUS_M,
+                         first_sec=MALAK_STASIS_FIRST_SEC, every_sec=MALAK_STASIS_EVERY_SEC, tag='malak_stasis')
 
 
 def sion_void_check() -> BossGearCheck:

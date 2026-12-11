@@ -1,0 +1,203 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Darth Sion (Trayus)",
+  "check": "Void (Force resistance >= 22)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss sion",
+  "run": "20261211T190206Z",
+  "zone": "raid_trayus (907mal, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "In the Trayus raid, Weave has crafted Force resistance 22 and Bare does not",
+      "passed": true,
+      "detail": {
+        "Weave": {
+          "check_fr": 22,
+          "fr": 22,
+          "forged": {
+            "ok": true,
+            "guest": "Weave",
+            "id": 106,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211190206",
+            "name": "Weave's Void-Warded Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Darth Sion stands, and both players are by him",
+      "passed": true,
+      "detail": {
+        "id": 107,
+        "name": "Darth Sion",
+        "anchor": [
+          7.111,
+          -75.691,
+          0.796
+        ]
+      }
+    },
+    {
+      "name": "His arrival names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "His pain rides the Force: only a void-warded weave holds against it."
+      ]
+    },
+    {
+      "name": "Pain Wave is warned about 3 s ahead, then kills Bare and Weave holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "void",
+          "protected": [
+            "Weave"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Weave": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.12
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Weave",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2304671,
+        "mean_rgb": [
+          18.4,
+          35.1,
+          24.3
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "His pain rides the Force: only a void-warded weave holds against it.",
+          "Darth Sion gathers his pain into the Force. The wave will tear through anyone not wrapped in a void-warded weave.",
+          "The wave of pain tears through Bare. Weave holds firm."
+        ],
+        "admin": [
+          "[CHECK] Darth Sion checks Void (a void-warded weave).",
+          "[CHECK] Darth Sion begins Pain Wave (void).",
+          "[CHECK] Darth Sion Pain Wave (void): protected ['Weave']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Weave": {
+        "check_fr": 22,
+        "fr": 22,
+        "forged": {
+          "ok": true,
+          "guest": "Weave",
+          "id": 106,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211190206",
+          "name": "Weave's Void-Warded Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 107,
+      "name": "Darth Sion",
+      "anchor": [
+        7.111,
+        -75.691,
+        0.796
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "void",
+        "protected": [
+          "Weave"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Weave": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.12
+    },
+    "said": [
+      "His pain rides the Force: only a void-warded weave holds against it.",
+      "Darth Sion gathers his pain into the Force. The wave will tear through anyone not wrapped in a void-warded weave.",
+      "The wave of pain tears through Bare. Weave holds firm."
+    ],
+    "admin": [
+      "[CHECK] Darth Sion checks Void (a void-warded weave).",
+      "[CHECK] Darth Sion begins Pain Wave (void).",
+      "[CHECK] Darth Sion Pain Wave (void): protected ['Weave']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "sion-after-void.png"
+  ],
+  "note": "Check 1 was labelled \"On the Ravager\" by a copy slip in the tool during this run; relabelled here, result unchanged.",
+  "tool_note": "Run as tools/gearcheck_nihilus_hidden_check.py, since renamed gearcheck_raid_hidden_check.py (same checks)."
+}

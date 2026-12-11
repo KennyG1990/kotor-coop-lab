@@ -127,6 +127,9 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
 - **Antitoxin Filter:** immunity to poison. Armour and implants.
 - **Steadfast Core:** immunity to fear. Armour and robes.
 - **Stasis Dampener:** immunity to paralysis, plus stun at Masterwork. Armour and implants.
+  - Built 2026-12-11 as `stasis_dampener`, paralysis only; the Masterwork stun rider is not built yet. It answers
+    Darth Malak's Stasis Field (Star Forge, tier II) and drops from world bosses of level 10 and up (tier I);
+    GEARCHECK-2 (#271) decides what bosses below 10 check.
 - **Crit Plating:** immunity to critical hits. Armour.
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
 - **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.

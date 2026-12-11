@@ -15,7 +15,7 @@ should feel it). This module reads the answer and kills the unprotected through 
 A Void check reads Force resistance instead of an immunity: `check:force_resistance:<dc>` passes players whose
 Force resistance from crafted gear or a non-item source reaches the DC.
 
-Stasis, Precision, Element and Resolve checks come with their wards in later slices.
+Precision, Element and Resolve checks come with their wards in later slices.
 """
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ CHECK_KINDS: dict[str, CheckKind] = {
     'mind': CheckKind('mind', 'mind', 'mind_ward', 'a mind ward', 'a will that breaks minds'),
     'toxin': CheckKind('toxin', 'poison', 'antitoxin_filter', 'an antitoxin filter', 'venom'),
     'terror': CheckKind('terror', 'fear', 'steadfast_core', 'a steadfast core', 'terror'),
+    'stasis': CheckKind('stasis', 'paralysis', 'stasis_dampener', 'a stasis dampener', 'a stasis field'),
     'void': CheckKind('void', 'force_resistance', 'void_weave', 'a void-warded weave', 'a hunger for the Force',
                       dc=22),
 }
@@ -48,6 +49,7 @@ BOSS_CHECKS: dict[str, dict] = {
     'traya': dict(tier=3, checks=('mind',)),
     'nihilus': dict(tier=3, checks=('void',)),
     'sion': dict(tier=3, checks=('void',)),
+    'malak': dict(tier=2, checks=('stasis',)),
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
@@ -58,6 +60,9 @@ WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     'steadfast_core': 30,
     'mind_ward': 30,        # Darth Traya (tier III) checks minds
     'void_weave': 30,       # Darth Nihilus (tier III) checks the Force
+    # Tier II wards drop from tier I bosses (world bosses below level 30). Bosses under 10 are left out until
+    # GEARCHECK-2 (#271) settles what the first band checks.
+    'stasis_dampener': 10,  # Star Forge Malak (tier II) checks stasis
 }
 WARD_DROP_CHANCE = 0.35
 
