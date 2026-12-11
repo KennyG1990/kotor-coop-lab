@@ -36,9 +36,10 @@ CHECK_KINDS: dict[str, CheckKind] = {
     'terror': CheckKind('terror', 'fear', 'steadfast_core', 'a steadfast core', 'terror'),
 }
 
-# Which checks each boss runs (the ladder is data, not code). The krayt is tier III.
+# Which checks each boss runs (the ladder is data, not code). Tier III: the krayt, Darth Traya (Trayus).
 BOSS_CHECKS: dict[str, dict] = {
     'krayt': dict(tier=3, checks=('terror', 'toxin')),
+    'traya': dict(tier=3, checks=('mind',)),
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
@@ -47,8 +48,14 @@ BOSS_CHECKS: dict[str, dict] = {
 WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     'antitoxin_filter': 30,
     'steadfast_core': 30,
+    'mind_ward': 30,        # Darth Traya (tier III) checks minds
 }
 WARD_DROP_CHANCE = 0.35
+
+
+def enabled(daemon) -> bool:
+    """The server's switch (`boss_gear_checks`, on by default); off restores each boss's old saves."""
+    return bool(getattr(getattr(daemon, 'config', None), 'boss_gear_checks', True))
 
 
 def check_kind(key: str) -> CheckKind:
@@ -100,6 +107,59 @@ def names(items) -> str:
     if len(items) <= 1:
         return ''.join(items)
     return ', '.join(items[:-1]) + ' and ' + items[-1]
+
+
+def gid_by_name(clients) -> dict:
+    """Player name -> guest object id, from netstatus clients."""
+    out = {}
+    for c in clients or ():
+        g = c.get('guest') or {}
+        name = str(g.get('name') or c.get('name') or '').strip()
+        try:
+            gid = int(g.get('id') or 0)
+        except (TypeError, ValueError):
+            gid = 0
+        if name:
+            out[name] = gid
+    return out
+
+
+def outcome_line(label: str, result: dict, killed_phrase: str = '') -> str:
+    """What players hear when a check lands, in plain words (decision 3)."""
+    seen = []
+    if result['killed']:
+        seen.append(f"{killed_phrase or f'The {label.lower()} kills'} {names(result['killed'])}.")
+    if result['protected']:
+        seen.append(f"{names(result['protected'])} {'holds' if len(result['protected']) == 1 else 'hold'} firm.")
+    if result['uncrafted']:
+        seen.append(f"Store-bought protection did not hold for {names(result['uncrafted'])}.")
+    return ' '.join(seen)
+
+
+def start_check(telegraphs, *, key: str, boss: str, label: str, pos, radius: float, warning: str, now: float,
+                sandbox_op, clients_fn, callout, amount: int = 0, killed_phrase: str = '', on_result=None,
+                tag: str = ''):
+    """Run one lethal check (decisions 1-3): say the warning now, mark the ground for TELEGRAPH_MS, then kill everyone
+    inside it the check leaves unprotected and say who fell and who held.
+
+    `telegraphs` is a flashpoint RaidTelegraphEngine; `callout(seen, raw)` says a plain line to players and the raw
+    line to admins; `clients_fn()` gives the current netstatus clients when the check lands."""
+    callout(warning, f'[CHECK] {boss} begins {label} ({key}).')
+    kind = check_kind(key)
+
+    def resolved(res, _hits):
+        result = settle(sandbox_op, key, res, gid_by_name(clients_fn()))
+        if on_result is not None:
+            on_result(result)
+        seen = outcome_line(label, result, killed_phrase)
+        if seen:
+            callout(seen, outcome_admin_line(boss, label, result))
+
+    return telegraphs.spawn(
+        telegraphs.next_id(tag or f'check_{kind.key}'), 'circle', pos, radius, dur_ms=TELEGRAPH_MS,
+        color_kind='danger', effect_kind=check_effect(key, damage_protected=amount > 0), amount=int(amount),
+        on_resolve=resolved, label=label, now=now,
+    )
 
 
 def outcome_admin_line(boss: str, label: str, result: dict) -> str:

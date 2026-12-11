@@ -387,7 +387,7 @@ class KraytHuntManager:
 
     @staticmethod
     def _gear_checks(daemon) -> bool:
-        return bool(getattr(getattr(daemon, 'config', None), 'boss_gear_checks', True))
+        return checks_mod.enabled(daemon)
 
     def _gid_by_name(self, clients) -> dict:
         return {self._client_name(c): self._client_gid(c) for c in (clients or ()) if self._client_name(c)}
@@ -397,27 +397,15 @@ class KraytHuntManager:
         unprotected."""
         if self.telegraphs is None:
             self.telegraphs = flashpoint_mod.RaidTelegraphEngine(daemon)
-        self._callout(daemon, warning, f'[CHECK] {KRAYT_NAME} begins {label} ({key}).')
-        kind = checks_mod.check_kind(key)
 
-        def resolved(res, _hits, _key=key, _label=label):
-            result = checks_mod.settle(lambda *a: self._op_raise(daemon, *a), _key, res, self._gid_by_name(self._last_clients))
+        def done(result):
             self.last_check = result
-            seen = []
-            if result['killed']:
-                what = {'terror': 'The roar breaks', 'toxin': 'The venom drowns'}.get(_key, f'The {_label.lower()} kills')
-                seen.append(f"{what} {checks_mod.names(result['killed'])}.")
-            if result['protected']:
-                seen.append(f"{checks_mod.names(result['protected'])} {'holds' if len(result['protected']) == 1 else 'hold'} firm.")
-            if result['uncrafted']:
-                seen.append(f"Store-bought protection did not hold for {checks_mod.names(result['uncrafted'])}.")
-            if seen:
-                self._callout(daemon, ' '.join(seen), checks_mod.outcome_admin_line(KRAYT_NAME, _label, result))
-
-        self.telegraphs.spawn(
-            self.telegraphs.next_id(f'krayt_{kind.key}'), 'circle', kpos, radius, dur_ms=checks_mod.TELEGRAPH_MS,
-            color_kind='danger', effect_kind=checks_mod.check_effect(key, damage_protected=amount > 0),
-            amount=int(amount), on_resolve=resolved, label=label, now=now,
+        checks_mod.start_check(
+            self.telegraphs, key=key, boss=KRAYT_NAME, label=label, pos=kpos, radius=radius, warning=warning, now=now,
+            sandbox_op=lambda *a: self._op_raise(daemon, *a), clients_fn=lambda: self._last_clients,
+            callout=lambda seen, raw: self._callout(daemon, seen, raw), amount=amount,
+            killed_phrase={'terror': 'The roar breaks', 'toxin': 'The venom drowns'}.get(key, ''), on_result=done,
+            tag=f'krayt_{checks_mod.check_kind(key).key}',
         )
 
     def _op_raise(self, daemon, *args):

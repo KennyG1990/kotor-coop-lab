@@ -14,9 +14,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import random
 import re
 import time
 
+from . import boss_checks as checks_mod
 from . import mmo_raids as raids_mod
 
 
@@ -2453,8 +2455,27 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             super().tick(by_id, clients, now)
 
 
+# GEARCHECK-1 (#270): Darth Traya's Mind Shatter, a lethal Mind check (tier III). It covers her whole platform.
+TRAYA_MIND_RADIUS_M = 30.0
+TRAYA_MIND_FIRST_SEC = 25.0
+TRAYA_MIND_EVERY_SEC = (50.0, 65.0)
+TRAYA_MIND_WARNING = 'Darth Traya draws the Force inward. Her scream will shatter any mind not behind a mind ward.'
+TRAYA_THREAT = ' She breaks minds: only a mind ward holds against her.'
+
+
+def fp_callout(daemon, seen: str, raw: str) -> None:
+    """A check callout: plain words to players, the raw line to admins (#268)."""
+    if hasattr(daemon, '_callout'):
+        daemon._callout(seen, raw)
+    else:
+        daemon._say(seen)
+
+
 class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
-    """Malachor V Trayus Core Lv 50 Endgame Raid (`raid_trayus` -> `907mal`): Sion & Darth Traya."""
+    """Malachor V Trayus Core Lv 50 Endgame Raid (`raid_trayus` -> `907mal`): Sion & Darth Traya.
+
+    With boss gear checks on (GEARCHECK-1), Traya's Mind Shatter comes 25 s into her fight and every 50-65 s after,
+    warned 3 s ahead: it kills everyone on her platform without a crafted mind ward."""
 
     STAGE_TITLES = {
         1: 'Trayus 1/3: Sith Vanguard',
@@ -2473,6 +2494,9 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         super().__init__(daemon)
         self.sion_cadence = LegendaryCadence(SION_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
         self.cadence = LegendaryCadence(TRAYA_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.0)
+        self.next_mind_at = None
+        self.last_check = None
+        self._last_clients = []
         self.mech_seq: int = 0
         self.saber_adds: list[int] = []
 
@@ -2537,6 +2561,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.saber_adds = []
         self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
+        self.next_mind_at = None
         pcount = max(4, len(self.daemon._active_guest_names))
         target_hp = 42000 + 6000 * min(4, max(0, pcount - 2))
         boss_pos = self.daemon._safe_point((base[0] + 7.4, base[1] + 0.0, base[2]), clearance=0.95)
@@ -2581,6 +2606,8 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             fp_say(self.daemon, 
                 f'[TRAYUS CORE ENDGAME] Darth Traya ({self._boss_total_hp(self.boss_id, maxhp)} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
             )
+            if checks_mod.enabled(self.daemon):
+                fp_callout(self.daemon, TRAYA_THREAT.strip(), '[CHECK] Darth Traya checks Mind (mind ward).')
 
     def _cleanup_all_encounter_entities(self):
         for sid in list(self.saber_adds):
@@ -2589,7 +2616,30 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.sion_cadence.reset(initial_delay=4.5)
         self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
+        self.next_mind_at = None
         super()._cleanup_all_encounter_entities()
+
+    def _run_traya_mind_check(self, bpos, clients, now: float) -> bool:
+        """Mind Shatter (GEARCHECK-1): the first 25 s into her fight, then every 50-65 s."""
+        if not checks_mod.enabled(self.daemon):
+            return False
+        self._last_clients = list(clients or ())
+        if self.next_mind_at is None:
+            self.next_mind_at = now + TRAYA_MIND_FIRST_SEC
+            return False
+        if now < self.next_mind_at:
+            return False
+        self.next_mind_at = now + random.uniform(*TRAYA_MIND_EVERY_SEC)
+
+        def done(result):
+            self.last_check = result
+        checks_mod.start_check(
+            self.telegraphs, key='mind', boss='Darth Traya', label='Mind Shatter', pos=bpos,
+            radius=TRAYA_MIND_RADIUS_M, warning=TRAYA_MIND_WARNING, now=now, sandbox_op=self.daemon._sandbox_op,
+            clients_fn=lambda: self._last_clients, callout=lambda seen, raw: fp_callout(self.daemon, seen, raw),
+            killed_phrase='The scream shatters the minds of', on_result=done, tag='traya_mind',
+        )
+        return True
 
     def _run_sion_telegraphs(self, spos, ppts, now: float):
         if not ppts:
@@ -2688,6 +2738,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
                 self._run_traya_telegraphs(bpos, ppts, now)
+                self._run_traya_mind_check(bpos, clients, now)
             super().tick(by_id, clients, now)
 
 

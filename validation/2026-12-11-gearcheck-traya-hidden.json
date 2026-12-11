@@ -1,0 +1,208 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Darth Traya (Trayus)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_traya_hidden_check.py",
+  "run": "20261211T165003Z",
+  "zone": "raid_trayus (907mal, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "On Malachor, Ward passes a Mind check and Bare does not",
+      "passed": true,
+      "detail": {
+        "Ward": {
+          "check_passes": [
+            "mind"
+          ],
+          "crafted": [
+            "mind"
+          ],
+          "forged": {
+            "ok": true,
+            "guest": "Ward",
+            "id": 106,
+            "resref": "a_heavy_06",
+            "craftId": "tm11211165003",
+            "name": "Ward's Mind Ward",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_passes": [],
+          "crafted": [],
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Darth Traya stands, and both players are by her",
+      "passed": true,
+      "detail": {
+        "id": 107,
+        "name": "Darth Traya (Lv 50)",
+        "anchor": [
+          7.012511730194092,
+          -76.89104461669922,
+          0.7959995269775391
+        ]
+      }
+    },
+    {
+      "name": "Her awakening names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "She breaks minds: only a mind ward holds against her."
+      ]
+    },
+    {
+      "name": "Mind Shatter is warned about 3 s ahead, then kills Bare and Ward holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "mind",
+          "protected": [
+            "Ward"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Ward": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.14
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Ward",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2325934,
+        "mean_rgb": [
+          19.6,
+          37.1,
+          25.9
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "She breaks minds: only a mind ward holds against her.",
+          "Darth Traya draws the Force inward. Her scream will shatter any mind not behind a mind ward.",
+          "The scream shatters the minds of Bare. Ward holds firm."
+        ],
+        "admin": [
+          "[CHECK] Darth Traya checks Mind (mind ward).",
+          "[CHECK] Darth Traya begins Mind Shatter (mind).",
+          "[CHECK] Darth Traya Mind Shatter (mind): protected ['Ward']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Ward": {
+        "check_passes": [
+          "mind"
+        ],
+        "crafted": [
+          "mind"
+        ],
+        "forged": {
+          "ok": true,
+          "guest": "Ward",
+          "id": 106,
+          "resref": "a_heavy_06",
+          "craftId": "tm11211165003",
+          "name": "Ward's Mind Ward",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_passes": [],
+        "crafted": [],
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 107,
+      "name": "Darth Traya (Lv 50)",
+      "anchor": [
+        7.012511730194092,
+        -76.89104461669922,
+        0.7959995269775391
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "mind",
+        "protected": [
+          "Ward"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Ward": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.14
+    },
+    "said": [
+      "She breaks minds: only a mind ward holds against her.",
+      "Darth Traya draws the Force inward. Her scream will shatter any mind not behind a mind ward.",
+      "The scream shatters the minds of Bare. Ward holds firm."
+    ],
+    "admin": [
+      "[CHECK] Darth Traya checks Mind (mind ward).",
+      "[CHECK] Darth Traya begins Mind Shatter (mind).",
+      "[CHECK] Darth Traya Mind Shatter (mind): protected ['Ward']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "traya-after-mind.png"
+  ]
+}
