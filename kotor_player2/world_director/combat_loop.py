@@ -11,6 +11,7 @@ from .. import world_news as news_mod
 
 from .catalog import MOB_LOOT_TABLE
 from .loot import is_unique_item
+from . import boss_gear_checks as boss_gear_checks_mod
 
 
 class CombatLoopMixin:
@@ -537,6 +538,8 @@ class CombatLoopMixin:
             else:
                 bobj = by_id.get(bid)
                 if bobj is None or bobj.get('dead'):
+                    if getattr(self, 'world_boss_checks', None) is not None:
+                        self.world_boss_checks.reset()
                     self.boss['id'] = None
                     self.boss['dead_until'] = now + float(self.config.boss_respawn_sec)
                     self.boss_kills += 1
@@ -573,6 +576,10 @@ class CombatLoopMixin:
                         self.merc_mgr.on_boss_slain(self, self.boss['name'], raid_heroes, now=now)
                 else:
                     self._refresh_boss_news(bobj)
+                    # GEARCHECK-1: a tier II world boss's lethal gear checks (boss_gear_checks.py).
+                    if getattr(self, 'world_boss_checks', None) is None:
+                        self.world_boss_checks = boss_gear_checks_mod.WorldBossChecks(self)
+                    self.world_boss_checks.tick(self.boss, bobj, clients, by_id, now)
                     hp = int(bobj.get('hp') or 0)
                     mhp = max(self.boss['maxhp'], int(bobj.get('maxhp') or 1))
                     self.boss['maxhp'] = mhp

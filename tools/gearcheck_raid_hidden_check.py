@@ -8,6 +8,8 @@ ground is marked, and 3 s later Bare dies and the warded player holds.
     --boss nihilus   Void: Force Hunger, Ravager (852nih, K2); Force resistance 22 (a Void-Warded Weave)
     --boss sion      Void: Pain Wave, Trayus stage 2 (907mal, K2)
     --boss malak     Stasis: Stasis Field, Star Forge stage 3 (sta_m45ad, K1); paralysis immunity (a Stasis Dampener)
+    --boss zakkeg    Precision: Goring Charge, the Elder Dxun Zakkeg, a world boss on Dxun (401dxn, K2);
+                     critical-hit immunity (Crit Plating). The harness wounds the boss so its fight counts as begun.
 
 Robes need Jedi Defense, which these soldiers lack, so the Void ward goes on armour (the weave fits both).
 Until the check lands, the harness tops up both players' health, so only the check decides who dies.
@@ -43,9 +45,14 @@ from kotor_player2.crafting.catalog import CHASSIS_FRAMES  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
 VOID = dict(kind='void', warded='Weave', item='Void-Warded Cuirass', ward='void-warded weave',
-            props=[dict(kind='force_resistance', value=22)], gear='crafted Force resistance 22')
+            threat='only a void-warded weave holds', props=[dict(kind='force_resistance', value=22)],
+            gear='crafted Force resistance 22')
 STASIS = dict(kind='stasis', warded='Damp', item='Stasis-Dampened Cuirass', ward='stasis dampener',
-              props=[dict(kind='immunity', subtype='paralysis')], gear='a crafted stasis dampener')
+              threat='only a stasis dampener holds', props=[dict(kind='immunity', subtype='paralysis')],
+              gear='a crafted stasis dampener')
+PRECISION = dict(kind='precision', warded='Plate', item='Crit-Plated Cuirass', ward='crit plating',
+                 threat='only crit plating holds', props=[dict(kind='immunity', subtype='critical_hit')],
+                 gear='crafted crit plating')
 BOSSES = {
     'nihilus': dict(VOID, name='Darth Nihilus', zone='raid_ravager', module='852nih', game='k2', raid='Ravager',
                     seed=2703, manager='RavagerRaidEncounterManager', stage=3, check_attr='void_check',
@@ -56,13 +63,17 @@ BOSSES = {
     'malak': dict(STASIS, name='Darth Malak', zone='raid_star_forge', module='sta_m45ad', game='k1', raid='Star Forge',
                   seed=2705, manager='StarForgeRaidEncounterManager', stage=3, check_attr='stasis_check',
                   warning='MALAK_STASIS_WARNING', label='Stasis Field', killed='stasis field crushes'),
+    'zakkeg': dict(PRECISION, name='Elder Dxun Zakkeg', zone='401dxn', module='401dxn', game='k2',
+                   raid='Dxun world boss', seed=2706, world=True, label='Goring Charge',
+                   killed='goring charge finds the gap in'),
 }
 
 
 def _gear_passes(boss: dict, profile: dict) -> bool:
     if boss['kind'] == 'void':
         return int(profile.get('check_fr') or 0) >= 22
-    return 'paralysis' in (profile.get('check_passes') or [])
+    word = {'stasis': 'paralysis', 'precision': 'crit'}[boss['kind']]
+    return word in (profile.get('check_passes') or [])
 
 
 def _pump(cluster, seconds=1.0, step=0.16):
@@ -178,7 +189,7 @@ def main():
                                           forged=spec.get('forged'), equip_error=spec.get('equip_error'),
                                           equipment=(spec['ch'].state().get('sheet') or {}).get('equipment'))
         evidence['setup'] = profiles
-        check(f"In the {boss['raid']} raid, {W} has {boss['gear']} and Bare does not",
+        check(f"At {boss['raid']}, {W} has {boss['gear']} and Bare does not",
               _gear_passes(boss, profiles[W]) and not _gear_passes(boss, profiles['Bare']),
               profiles)
         real_say = daemon._say
@@ -196,13 +207,24 @@ def main():
 
         end = time.monotonic() + 15.0
         fp = None
-        while time.monotonic() < end and fp is None:
+        if boss.get('world'):
+            end = time.monotonic() + 40.0
+            while time.monotonic() < end and not (daemon.boss or {}).get('id'):
+                cluster.step_all()
+                time.sleep(0.15)
+            bid = int((daemon.boss or {}).get('id') or 0)
+            anchor = list((daemon.boss or {}).get('anchor') or (0.0, 0.0, 0.0))
+            if (daemon.boss or {}).get('name') != boss['name']:
+                raise RuntimeError(f"the world boss here is {(daemon.boss or {}).get('name')!r}")
+        while not boss.get('world') and time.monotonic() < end and fp is None:
             cluster.step_all()
             fp = getattr(daemon, 'flashpoint', None)
             time.sleep(0.15)
-        if not isinstance(fp, getattr(fp_mod, boss['manager'])):
+        if boss.get('world'):
+            pass
+        elif not isinstance(fp, getattr(fp_mod, boss['manager'])):
             raise RuntimeError(f"the {boss['raid']} raid did not start: {type(fp).__name__}")
-        if boss['stage'] == 2:
+        elif boss['stage'] == 2:
             fp._start_stage2()            # Darth Sion holds the Core at the second stage
             _pump(cluster, 1.5)
             bid = int(fp.stage2_overseer_id or 0)
@@ -218,20 +240,37 @@ def main():
             daemon._move_guest(spec['name'], (anchor[0] + 6.0 * math.cos(ang), anchor[1] + 6.0 * math.sin(ang), anchor[2]))
         _pump(cluster, 1.0)
         evidence['boss'] = dict(id=bid, name=boss['name'], anchor=anchor)
-        check(f"{boss['name']} stands, and both players are by him", bid > 0 and all(
+        check(f"{boss['name']} stands, and both players are by it", bid > 0 and all(
             _entry(cluster, zone, s['name']) for s in ROSTER), evidence['boss'])
-        check('His arrival names the threat in plain words',
-              any(f"only a {boss['ward']} holds" in s for s in said), [s for s in said if boss['ward'] in s][:3])
+        if boss.get('world'):
+            # A world boss's checks start with its fight: wound it, with both players beside it.
+            mhp = int((daemon.boss or {}).get('maxhp') or 0)
+            daemon._sandbox_op('sethp', bid, max(1, mhp - 500))
+            end = time.monotonic() + 15.0
+            while time.monotonic() < end and not getattr(getattr(daemon, 'world_boss_checks', None), '_engaged', False):
+                cluster.step_all()
+                time.sleep(0.15)
+            holder = getattr(daemon, 'world_boss_checks', None)
+            if holder is None or not holder._checks:
+                raise RuntimeError('the world boss checks did not start')
+            gear_check = holder._checks[0]
+            warning_text = gear_check.warning
+        else:
+            holder = fp
+            gear_check = getattr(fp, boss['check_attr'])
+            warning_text = getattr(fp_mod, boss['warning'])
+        check('The boss names the threat in plain words',
+              any(boss['threat'] in s for s in said), [s for s in said if boss['ward'] in s][:3])
 
         # Bring the check now rather than waiting for its first delay, then let it land.
-        getattr(fp, boss['check_attr']).next_at = 0.0
+        gear_check.next_at = 0.0
         warned_at = None
         end = time.monotonic() + 20.0
         while time.monotonic() < end:
             cluster.step_all()
-            if warned_at is None and any(getattr(fp_mod, boss['warning']) in s for s in said):
+            if warned_at is None and any(warning_text in s for s in said):
                 warned_at = time.monotonic()
-            if fp.last_check:
+            if holder.last_check:
                 break
             for spec in ROSTER:
                 g = (_entry(cluster, zone, spec['name']) or {}).get('guest') or {}
@@ -243,7 +282,7 @@ def main():
             time.sleep(0.15)
         landed_at = time.monotonic()
         _pump(cluster, 1.0)
-        result = dict(fp.last_check or {})
+        result = dict(holder.last_check or {})
         dead = {}
         for spec in ROSTER:
             try:

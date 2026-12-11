@@ -99,7 +99,7 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
 | Void | Force resistance >= DC (Force Conduit, robes) | Nihilus's Force Hunger; Sion's Pain Wave |
 | Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Star Forge plasma vent (fire); Storm Sovereign (electrical) |
 | Resolve | A save total >= the check DC | Twin Revans' Force Crush (Fortitude); Nihilus's Wound (Will) |
-| Precision | Immunity: Critical Hits (new Crit Plating) | Arena Champion's execution strike |
+| Precision | Immunity: Critical Hits (new Crit Plating) | Elder Dxun Zakkeg's Goring Charge (built; the Arena Champion never spawns, #273) |
 
 - **Resolve checks have no die roll.** They compare the save total with the tier's threshold, so the result is gear, not luck. Rolling against `sw5e::saveDC` does not work at level 50: it gives 40 and up, but the engine caps save modifiers at +20.
 - **Setting the thresholds:** they are set in Phase 1 from measured level-50 save totals (`gear_profile`), in starter kits and in forged gear. The threshold for each tier is:
@@ -131,6 +131,9 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
     Darth Malak's Stasis Field (Star Forge, tier II) and drops from world bosses of level 10 and up (tier I);
     GEARCHECK-2 (#271) decides what bosses below 10 check.
 - **Crit Plating:** immunity to critical hits. Armour.
+  - Built 2026-12-11 as `crit_plating` (bound on pickup, drops from world bosses of level 10 and up). It answers the
+    Elder Dxun Zakkeg's Goring Charge (401dxn, level 38, tier II). The Mandalorian Arena Champion was the example,
+    but `BOSS_BY_ZONE` puts him in 402dxn, a safe HQ where world bosses never spawn (#273).
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
 - **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.
   - Proposed as robes only. Every robe needs Jedi Defense (`baseitems.2da` reqfeat0 = 55 in both games), so a
@@ -171,6 +174,11 @@ Each new essence drops only from the tier below's bosses (proposal 4a), or comes
   - `resolve_check(daemon, kind, players, …)`, which asks `gear_profile` or uses `aoe_resolve check:`;
   - the crafted-only filter (proposal 2a), which reads the crafted ledger by `craftId`.
 - **Hooked into each boss's ability tables:** world bosses (`combat_loop.py`), raids (`flashpoint.py` action tables) and the krayt (`mmo_krayt.py`).
+  - World bosses (built 2026-12-11): `world_director/boss_gear_checks.py` lists which world bosses run which checks
+    (`WORLD_BOSS_CHECKS`). The combat loop ticks it while its boss lives and resets it when the boss dies. A boss's
+    checks start when its fight does: the boss is below full health with a living player within 20 m. The threat is
+    named once per boss life; the timers restart when the fight breaks off. A test keeps every listed boss in a zone
+    that spawns world bosses.
 - **Warnings and cues** go through GUIDE-4's world voice: plain lines for players, raw lines for admins.
 - **The level gate** covers Leviathan and the Enclave flashpoint (tier I).
 

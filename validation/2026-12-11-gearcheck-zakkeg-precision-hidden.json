@@ -1,0 +1,209 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Elder Dxun Zakkeg (Dxun world boss)",
+  "check": "Precision (crafted crit plating)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss zakkeg",
+  "run": "20261211T193830Z",
+  "zone": "401dxn (401dxn, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "At Dxun world boss, Plate has crafted crit plating and Bare does not",
+      "passed": true,
+      "detail": {
+        "Plate": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [
+            "crit"
+          ],
+          "forged": {
+            "ok": true,
+            "guest": "Plate",
+            "id": 395,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211193830",
+            "name": "Plate's Crit-Plated Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Elder Dxun Zakkeg stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 378,
+        "name": "Elder Dxun Zakkeg",
+        "anchor": [
+          65.05999755859375,
+          -47.619998931884766,
+          80.18639373779297
+        ]
+      }
+    },
+    {
+      "name": "The boss names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "It hunts for the killing blow: only crit plating holds against its charge."
+      ]
+    },
+    {
+      "name": "Goring Charge is warned about 3 s ahead, then kills Bare and Plate holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "precision",
+          "protected": [
+            "Plate"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Plate": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.14
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Plate",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1430858,
+        "mean_rgb": [
+          17.3,
+          21.5,
+          11.9
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "It hunts for the killing blow: only crit plating holds against its charge.",
+          "The elder zakkeg lowers its horns for a goring charge. It will find the gap in any armour without crit plating.",
+          "The goring charge finds the gap in Bare. Plate holds firm."
+        ],
+        "admin": [
+          "[CHECK] the Elder Dxun Zakkeg checks Precision (crit plating).",
+          "[CHECK] the Elder Dxun Zakkeg begins Goring Charge (precision).",
+          "[CHECK] the Elder Dxun Zakkeg Goring Charge (precision): protected ['Plate']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Plate": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [
+          "crit"
+        ],
+        "forged": {
+          "ok": true,
+          "guest": "Plate",
+          "id": 395,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211193830",
+          "name": "Plate's Crit-Plated Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 378,
+      "name": "Elder Dxun Zakkeg",
+      "anchor": [
+        65.05999755859375,
+        -47.619998931884766,
+        80.18639373779297
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "precision",
+        "protected": [
+          "Plate"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Plate": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.14
+    },
+    "said": [
+      "It hunts for the killing blow: only crit plating holds against its charge.",
+      "The elder zakkeg lowers its horns for a goring charge. It will find the gap in any armour without crit plating.",
+      "The goring charge finds the gap in Bare. Plate holds firm."
+    ],
+    "admin": [
+      "[CHECK] the Elder Dxun Zakkeg checks Precision (crit plating).",
+      "[CHECK] the Elder Dxun Zakkeg begins Goring Charge (precision).",
+      "[CHECK] the Elder Dxun Zakkeg Goring Charge (precision): protected ['Plate']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "zakkeg-after-check.png"
+  ]
+}

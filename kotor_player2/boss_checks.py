@@ -15,7 +15,8 @@ should feel it). This module reads the answer and kills the unprotected through 
 A Void check reads Force resistance instead of an immunity: `check:force_resistance:<dc>` passes players whose
 Force resistance from crafted gear or a non-item source reaches the DC.
 
-Precision, Element and Resolve checks come with their wards in later slices.
+Element and Resolve checks come with their wards in later slices. World bosses run theirs through
+`world_director/boss_gear_checks.py`.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ CHECK_KINDS: dict[str, CheckKind] = {
     'toxin': CheckKind('toxin', 'poison', 'antitoxin_filter', 'an antitoxin filter', 'venom'),
     'terror': CheckKind('terror', 'fear', 'steadfast_core', 'a steadfast core', 'terror'),
     'stasis': CheckKind('stasis', 'paralysis', 'stasis_dampener', 'a stasis dampener', 'a stasis field'),
+    'precision': CheckKind('precision', 'crit', 'crit_plating', 'crit plating', 'an execution strike'),
     'void': CheckKind('void', 'force_resistance', 'void_weave', 'a void-warded weave', 'a hunger for the Force',
                       dc=22),
 }
@@ -50,6 +52,7 @@ BOSS_CHECKS: dict[str, dict] = {
     'nihilus': dict(tier=3, checks=('void',)),
     'sion': dict(tier=3, checks=('void',)),
     'malak': dict(tier=2, checks=('stasis',)),
+    'zakkeg': dict(tier=2, checks=('precision',)),   # world boss: the Elder Dxun Zakkeg (401dxn, level 38)
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
@@ -63,6 +66,7 @@ WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     # Tier II wards drop from tier I bosses (world bosses below level 30). Bosses under 10 are left out until
     # GEARCHECK-2 (#271) settles what the first band checks.
     'stasis_dampener': 10,  # Star Forge Malak (tier II) checks stasis
+    'crit_plating': 10,     # the Elder Dxun Zakkeg (tier II world boss) checks precision
 }
 WARD_DROP_CHANCE = 0.35
 

@@ -783,6 +783,15 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'bind_on_pickup': True,
         'answers': 'terror',
     },
+    'crit_plating': {
+        'name': 'Crit Plating Essence',
+        'families': ('armor',),
+        'prop': {'kind': 'immunity', 'subtype': 'critical_hit'},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'precision',
+    },
     'stasis_dampener': {
         'name': 'Stasis Dampener Essence',
         'families': ('armor', 'implant'),
