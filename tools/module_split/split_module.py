@@ -119,7 +119,7 @@ for n in body:
         assert n.name in top_target, f'no plan for top-level {n.name} (line {n.lineno})'
         target = top_target.pop(n.name)
     else:
-        target = P['data_module']
+        target = next((P['data_to'][nm] for nm in bound_names(n) if nm in P.get('data_to', {})), P['data_module'])
     pieces[target].append((n.lineno, seg(start, n.end_lineno), n))
     for nm in bound_names(n):
         defined_in[nm] = target
@@ -132,8 +132,12 @@ assert not trailing, f'unexpected trailing text: {trailing[:80]}'
 class_keep = []
 if CLS:
     assert class_node is not None, f'class {CLS} not found'
-    assert not class_node.bases and not class_node.keywords and not class_node.decorator_list, 'class shape not handled'
-    cprev = class_node.lineno
+    assert not class_node.keywords and not class_node.decorator_list, 'class shape not handled'
+    old_bases = [ast.unparse(b) for b in class_node.bases]
+    # the class header may span lines (one base per line): the body starts after the line that closes it with ':'
+    cprev = max([b.end_lineno for b in class_node.bases] + [class_node.lineno])
+    while not lines[cprev - 1].split('#')[0].rstrip().endswith(':'):
+        cprev += 1
     for n in class_node.body:
         start = cprev + 1
         first = n.decorator_list[0].lineno if getattr(n, 'decorator_list', None) else n.lineno
@@ -163,10 +167,20 @@ for mod_name, plist in pieces.items():
             deps[mod_name].add(defined_in[nm])
 composite = P['composite'] if CLS else None
 if CLS:
+    for mod_name in mixin_of:
+        tops = [nd for _, _, nd in pieces.get(mod_name, []) if not isinstance(nd, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or nd not in class_node.body]
+        assert not tops, f'{mod_name} is a mixin module and cannot also hold top-level code'
     deps[composite] |= set(mixin_of)
-    for mod_name in pieces:
-        if mod_name in mixin_of:
-            continue
+    comp_used = set()
+    for _, _, nd in class_keep:
+        comp_used |= used_names(nd)
+    for b in class_node.bases:
+        comp_used |= used_names(b)
+    needs[composite] = sorted(comp_used & module_names)
+    for nm in needs[composite]:
+        if nm in defined_in and defined_in[nm] != composite:
+            deps[composite].add(defined_in[nm])
 
 # ---- refuse cycles: the package must import in layers
 def find_cycle():
@@ -204,6 +218,7 @@ if cyc:
 
 # ---- write the package
 pkg_dir = ROOT / 'kotor_player2' / PKG
+assert not (ROOT / 'kotor_player2' / f'{PKG}.py').exists(), f'{PKG}.py exists: the package would shadow it'
 pkg_dir.mkdir(exist_ok=True)
 (pkg_dir / '__init__.py').write_text(f'"""{P["package_doc"]}"""\n', encoding='utf-8', newline='\n')
 
@@ -253,14 +268,16 @@ for mod_name, plist in pieces.items():
 
 if CLS:
     lead = seg(*class_lead).strip('\n') if class_lead[1] >= class_lead[0] else ''
-    mix = [mixin_of[m][0] for m in P['mixin_order']]
+    # The new mixins hold what used to be the class body, so they come before the class's old bases: lookups resolve
+    # exactly as before (class body first, then the old bases in their old order).
+    mix = [mixin_of[m][0] for m in P['mixin_order']] + old_bases
     assert sorted(P['mixin_order']) == sorted(mixin_of), 'mixin_order must list every mixin module'
-    text = f'"""{P["docs"][composite]}"""\nfrom __future__ import annotations\n\n'
+    text = f'"""{P["docs"][composite]}"""\n' + import_block(composite, needs[composite]).rstrip() + '\n'
     text += ''.join(f'from .{m} import {mixin_of[m][0]}\n' for m in sorted(P['mixin_order']))
     text += '\n\n' + (lead + '\n' if lead else '')
     text += f'class {CLS}(\n' + ''.join(f'    {x},\n' for x in mix) + '):\n'
-    for _, piece, _ in class_keep:
-        text += piece.strip('\n') + '\n'
+    for i, (_, piece, _) in enumerate(class_keep):
+        text += (piece.lstrip('\n') if i == 0 else piece).rstrip() + '\n'
     if not class_keep:
         text += '    pass\n'
     (pkg_dir / f'{composite}.py').write_text(text, encoding='utf-8', newline='\n')
@@ -274,6 +291,14 @@ front = (seg(doc_node.lineno, doc_node.end_lineno) + '\n\n' if doc_node else '')
 front += f'# The code lives in the {PKG}/ package, one module per concern. This module keeps the old import path\n'
 front += f'# (`from .{MOD} import X`, `{MOD}.X`) working; add new code to the module for its concern.\n'
 front += 'from __future__ import annotations\n\n'
+if P.get('keep_imports'):
+    # Other code reaches some of these through this module (`sandbox_server.X`), so the old imports stay here too.
+    front += '# ruff: noqa: F401\n'
+    for n in imports:
+        if isinstance(n, ast.ImportFrom) and n.module == '__future__':
+            continue
+        front += seg(n.lineno, n.end_lineno) + ('  # noqa: F401' if n.lineno == n.end_lineno else '') + '\n'
+    front += '\n'
 order = [P['data_module']] + [m for m in P['front_order'] if m != P['data_module']]
 assert sorted(order) == sorted(exports), f'front_order mismatch: {sorted(set(exports) ^ set(order))}'
 for m in order:

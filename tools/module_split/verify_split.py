@@ -60,6 +60,7 @@ def bound(n):
 
 
 old_defs, old_methods, old_class_other, old_stmts, old_bound = {}, {}, [], [], set()
+old_bases = []
 for i, n in enumerate(old.body):
     if (i == 0 and is_doc(n)) or isinstance(n, (ast.Import, ast.ImportFrom)):
         continue
@@ -70,10 +71,12 @@ for i, n in enumerate(old.body):
                 old_methods[m.name] = dump(m)
             else:
                 old_class_other.append(dump(m))
+        old_bases = [ast.unparse(b) for b in n.bases]
     elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         old_defs[n.name] = dump(n)
     else:
-        old_stmts.append(dump(n))
+        home = next((P.get('data_to', {})[x] for x in bound(n) if x in P.get('data_to', {})), P['data_module'])
+        old_stmts.append((home, dump(n)))
 
 mixin_names = {v[0]: k for k, v in P.get('methods', {}).items()}
 new_defs, new_methods, new_stmts = {}, {}, []
@@ -100,8 +103,8 @@ for stem, text in new_files.items():
             if n.name in deferred.get(stem, ()):
                 continue
             new_defs.setdefault(n.name, []).append((stem, dump(n)))
-        elif stem == P['data_module']:
-            new_stmts.append(dump(n))
+        elif stem == P['data_module'] or stem in set(P.get('data_to', {}).values()):
+            new_stmts.append((stem, dump(n)))
         else:
             problems.append(f'{stem}.py: unexpected top-level statement {ast.unparse(n)[:60]}')
 
@@ -119,10 +122,10 @@ def compare(kind, olds, news):
 
 compare('def', old_defs, new_defs)
 compare('method', old_methods, new_methods)
-if old_stmts != new_stmts:
+if sorted(old_stmts, key=lambda t: t[0]) != sorted(new_stmts, key=lambda t: t[0]) or         any([d for h, d in old_stmts if h == m] != [d for h, d in new_stmts if h == m] for m in {h for h, _ in old_stmts}):
     problems.append(f'data statements differ: {len(old_stmts)} old vs {len(new_stmts)} new (or order/content)')
 if CLS:
-    want_bases = [P['methods'][m][0] for m in P['mixin_order']]
+    want_bases = [P['methods'][m][0] for m in P['mixin_order']] + old_bases
     if composite_bases != want_bases:
         problems.append(f'composite bases {composite_bases} != {want_bases}')
     if composite_other != old_class_other:
@@ -147,6 +150,11 @@ if missing:
 
 front = ast.parse(front_src)
 exported = {a.asname or a.name for n in front.body if isinstance(n, ast.ImportFrom) for a in n.names}
+if P.get('keep_imports'):
+    for _n in old.body:
+        if isinstance(_n, (ast.Import, ast.ImportFrom)) and getattr(_n, 'module', None) != '__future__':
+            old_bound |= {(_a.asname or _a.name.split('.')[0]) for _a in _n.names}
+    exported |= {(a.asname or a.name.split('.')[0]) for n in front.body if isinstance(n, ast.Import) for a in n.names}
 lost = sorted(old_bound - exported)
 if lost:
     problems.append(f'front module no longer exports: {lost[:10]}')

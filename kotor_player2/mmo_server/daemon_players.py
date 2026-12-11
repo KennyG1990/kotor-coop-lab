@@ -1,0 +1,415 @@
+"""Player records: loading, saving, vault snapshots and eviction."""
+from __future__ import annotations
+
+from pathlib import Path
+import json
+import os
+import threading
+import time
+from .. import destiny as destiny_mod
+from .. import mmo_ship_fleet as fleet_mod
+from .. import origins as origins_mod
+
+
+class PlayerRecordsMixin:
+    """Player records: loading, saving, vault snapshots and eviction."""
+
+    def _evict_player(self, gname, *, transferring: bool = False):
+        if not gname:
+            return
+        prev_cid = self._active_client_cids.pop(gname, None)
+        self._clear_pending_menus_for(gname, cid=prev_cid, invoke_dismiss=True)
+        if hasattr(self, 'craft_mgr') and hasattr(self.craft_mgr, 'abort_synthesis_session'):
+            try:
+                self.craft_mgr.abort_synthesis_session(gname)
+            except Exception:
+                pass
+        partner = self.trade_mgr.clear_player(gname)
+        if partner:
+            self._say(f"[TRADE] Trade between {gname} and {partner} cancelled (player left zone).")
+        self.whisper_mgr.clear_player(gname)
+        if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+            self.merc_mgr.dismiss_for_owner(self, gname, target='all')
+        if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+            self.holodeck_mgr.on_player_leave(self, gname)
+        self._prev_guest_hp.pop(gname, None)
+        self._last_combat_hit.pop(gname, None)
+        self._despawn_personal_champion(gname)
+        for qid, sp in list((getattr(self, 'dq_spawns', None) or {}).items()):
+            if isinstance(sp, dict) and str(sp.get('owner') or '').lower() == gname.lower():
+                if hasattr(self, '_despawn_dynamic_quest_props'):
+                    self._despawn_dynamic_quest_props(qid)
+                else:
+                    self.dq_spawns.pop(qid, None)
+        self._leave_party_by_name(gname, silent=True, evicting=True)
+        if not transferring and hasattr(self, 'ops_mgr'):
+            self.ops_mgr.prune_player(gname)
+        self.party_invites.pop(gname, None)
+        self._medbay_grace_until.pop(gname, None)
+        self._synced_party.pop(gname, None)
+        self._synced_align.pop(gname, None)
+        self._synced_sanctuary.pop(gname, None)
+        self._synced_ffa.pop(gname, None)
+        self._synced_order.pop(gname, None)
+        self._synced_align_pvp.pop(gname, None)
+        self._synced_phase.pop(gname, None)
+        self._synced_contestant.pop(gname, None)
+        self._beacon_contestant_until.pop(gname, None)
+        self._zone_entry_grace_sent.discard(gname)
+        self._tech_cd.pop(gname, None)
+        self._active_guest_names.discard(gname)
+        self._dirty_players.discard(gname)
+        self._recently_evicted[gname] = time.monotonic() + 5.0
+        self.players.pop(gname, None)
+        self._downed_players.pop(gname, None)
+
+    def sync_vault_snapshots(self, filter_name: str = '', *, clients=None) -> int:
+        """Export authoritative `GuestCharacter` binary + `owner_token` from C++ into `players.json`."""
+        now_sync = time.monotonic()
+        if filter_name:
+            allowed_low = {str(filter_name).strip().lower()}
+        else:
+            cur_clients = clients
+            if cur_clients is None:
+                try:
+                    cur_clients = (self.host.state('netstatus') or {}).get('clients') or ()
+                except RuntimeError:
+                    cur_clients = ()
+            allowed_low = {
+                str((c.get('guest') or {}).get('name') or c.get('name') or '').strip().lower()
+                for c in (cur_clients or ())
+                if ((c.get('guest') or {}).get('name') or c.get('name'))
+            }
+            if not allowed_low:
+                return 0
+        try:
+            args = [filter_name] if filter_name else []
+            res = self._sandbox_op('vault_export', *args)
+        except Exception:
+            return 0
+        entries = (res or {}).get('players') or ()
+        updated_names = []
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            pname = str(item.get('name') or '').strip()
+            tok = str(item.get('token') or '').strip()
+            b64 = str(item.get('b64') or '').strip()
+            if not pname or not b64 or pname.lower() not in allowed_low:
+                continue
+            if not filter_name and now_sync < float(self._recently_evicted.get(pname, 0.0)):
+                continue
+            prec = self._ensure_player(pname, mark_dirty=True)
+            if tok and tok != '0':
+                prec['owner_token'] = tok
+            prec['vault_b64'] = b64
+            updated_names.append(pname)
+        if updated_names:
+            self._last_vault_sync = time.monotonic()
+            self._save_players(names=updated_names, write_vaults=True)
+        return len(updated_names)
+
+    def import_player_vault(self, name: str) -> bool:
+        """Seed a player's persisted authoritative vault snapshot into C++ before they connect."""
+        prec = self._ensure_player(name, refresh_from_disk=True)
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            vtok, vb64 = self._call_store(store.load_player_vault_unlocked, store.load_player_vault, name)
+            if vtok and vtok != '0':
+                prec['owner_token'] = vtok
+            if vb64:
+                prec['vault_b64'] = vb64
+        tok = str(prec.get('owner_token') or '').strip()
+        b64 = str(prec.get('vault_b64') or '').strip()
+        if not tok or tok == '0' or not b64:
+            return False
+        try:
+            res = self._sandbox_op('vault_import', name, tok, b64)
+            return bool((res or {}).get('ok', True))
+        except Exception:
+            return False
+
+    def _players_path(self):
+        return self.server_dir / 'players.json'
+
+    def _players_backup_path(self):
+        return self.server_dir / 'players.json.bak'
+
+    @staticmethod
+    def _read_json_dict(path: Path):
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            return data if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def _call_store(self, unlocked_fn, locked_fn, *args, **kwargs):
+        store = self.cluster_store
+        lock = self.shared_players_lock
+        if lock is not None:
+            lock.acquire()
+            try:
+                if store.lock is lock:
+                    return unlocked_fn(*args, **kwargs)
+                return locked_fn(*args, **kwargs)
+            finally:
+                lock.release()
+        return locked_fn(*args, **kwargs)
+
+    def _load_players(self):
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            return self._call_store(
+                store.load_all_players_unlocked,
+                store.load_all_players,
+                include_vaults=True,
+            )
+        p = self._players_path()
+        bak = self._players_backup_path()
+        lock = self.shared_players_lock
+        if lock is not None:
+            lock.acquire()
+        try:
+            data = self._read_json_dict(p)
+            if data is not None:
+                return data
+            bdata = self._read_json_dict(bak)
+            if bdata is not None:
+                try:
+                    self.events.append('[VAULT] Recovered character vaults from players.json.bak after corrupt primary file.')
+                    self.events = self.events[-20:]
+                except Exception:
+                    pass
+                return bdata
+            return {}
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _save_players(self, names=None, *, write_vaults: bool = False):
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            target_names = set(names) if names is not None else (set(self._dirty_players) | set(self._active_guest_names))
+            subset = {pname: self.players[pname] for pname in target_names if pname in self.players}
+            if subset:
+                self._call_store(
+                    store.save_players_unlocked,
+                    store.save_players,
+                    subset,
+                    write_vaults=write_vaults,
+                )
+            if names is None:
+                self._dirty_players.clear()
+            return
+        p = self._players_path()
+        bak = self._players_backup_path()
+        lock = self.shared_players_lock
+        if lock is not None:
+            lock.acquire()
+        tmp_path = None
+        bak_tmp = None
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            primary_existing = self._read_json_dict(p)
+            if primary_existing is not None:
+                existing = primary_existing
+            else:
+                if p.is_file():
+                    try:
+                        raw_bytes = p.read_bytes()
+                        if raw_bytes.strip():
+                            corrupt_path = p.with_name(f'players.json.corrupt.{int(time.time())}')
+                            if not corrupt_path.exists():
+                                corrupt_path.write_bytes(raw_bytes)
+                    except OSError:
+                        pass
+                backup_existing = self._read_json_dict(bak)
+                existing = backup_existing if backup_existing is not None else {}
+            merged = dict(existing)
+            target_names = set(names) if names is not None else (set(self._dirty_players) | set(self._active_guest_names))
+            for pname in target_names:
+                if pname in self.players:
+                    merged[pname] = self.players[pname]
+            payload = json.dumps(merged, indent=2)
+            nonce = f'{os.getpid()}.{threading.get_ident()}'
+            if primary_existing is not None:
+                bak_tmp = p.with_name(f'players.json.bak.{nonce}.tmp')
+                with bak_tmp.open('w', encoding='utf-8') as bf:
+                    bf.write(json.dumps(primary_existing, indent=2))
+                    bf.flush()
+                    os.fsync(bf.fileno())
+                os.replace(bak_tmp, bak)
+                bak_tmp = None
+            tmp_path = p.with_name(f'players.json.{nonce}.tmp')
+            with tmp_path.open('w', encoding='utf-8') as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, p)
+            tmp_path = None
+            if names is None:
+                self._dirty_players.clear()
+        finally:
+            for orphan in (tmp_path, bak_tmp):
+                if orphan is not None:
+                    try:
+                        orphan.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            if lock is not None:
+                lock.release()
+
+    def _ensure_player(self, name, *, refresh_from_disk=False, mark_dirty=False):
+        cur = self.players.get(name)
+        rec = None if refresh_from_disk else cur
+        if rec is None:
+            store = getattr(self, 'cluster_store', None)
+            disk_row = None
+            if store is not None:
+                disk_row = self._call_store(
+                    store.load_player_unlocked,
+                    store.load_player,
+                    name,
+                    include_vault=False,
+                )
+            else:
+                disk = self._load_players()
+                if name in disk and isinstance(disk[name], dict):
+                    disk_row = disk[name]
+            if isinstance(disk_row, dict):
+                if isinstance(cur, dict):
+                    prev_vault = str(cur.get('vault_b64') or '')
+                    prev_tok = str(cur.get('owner_token') or '')
+                    cur.clear()
+                    cur.update(disk_row)
+                    if prev_vault and not cur.get('vault_b64'):
+                        cur['vault_b64'] = prev_vault
+                    if prev_tok and not cur.get('owner_token'):
+                        cur['owner_token'] = prev_tok
+                    rec = cur
+                else:
+                    rec = disk_row
+                    self.players[name] = rec
+            elif isinstance(cur, dict):
+                rec = cur
+        if rec is None:
+            rec = dict(
+                name=name,
+                class_key='',
+                district='',
+                starter_kit_granted=False,
+                granted_kits=[],
+                granted_items=[],
+                drops_received=0,
+                faction='freelancer',
+                rank='Spacer',
+                awakened=False,
+                affiliations=[],
+                reputation={},
+                faction_ranks={},
+                unlocked_perks=[],
+                hidden_completed=[],
+                active_faction_quest=None,
+                xp_granted=0,
+                credits_granted=0,
+                quests_completed=0,
+                active_quest=None,
+                last_level=1,
+                alignment=50,
+                pvp_ffa=False,
+                pvp_align=False,
+                pvp_kills=0,
+                pvp_deaths=0,
+                bounty_credits=0,
+                owner_token='',
+                vault_b64='',
+                flashpoint_clears=0,
+                uniques_earned=[],
+                nonforce_spec='',
+                starter_feats_granted=False,
+                ship_planet='manm26aa',
+                unlocked_ships=['ship_ebon_hawk'],
+                active_ship_hull='ship_ebon_hawk',
+                ship_guest_invites=[],
+                visiting_ship_owner='',
+                ship_staging={},
+                ship_last_jump_at={},
+                ship_fuel_escrow=0,
+                ship_crew={},
+                ship_upgrades={},
+                ship_missions=[],
+                party_id=0,
+                party_leader='',
+                origin_chosen=False,
+                starting_zone='',
+                background='',
+                background_skill_pick='',
+                background_offered=False,
+                background_seeded=False,
+                destiny=destiny_mod.default_state(),
+                active_dynamic_quests=[],
+                dynamic_quests_completed=0,
+                influence=0,
+                npc_opinions={},
+                bank_credits=0,
+                bank_items=[],
+                guild_tag='',
+                last_death_recap='',
+                raid_attunements=[],
+                raid_trophies=[],
+                raid_titles=[],
+                fp_enclave_mastery=False,
+                raid_clears=0,
+            )
+            self.players[name] = rec
+            self._dirty_players.add(name)
+        else:
+            rec.setdefault('granted_items', [])
+            rec.setdefault('raid_attunements', [])
+            rec.setdefault('raid_trophies', [])
+            rec.setdefault('raid_titles', [])
+            rec.setdefault('fp_enclave_mastery', False)
+            rec.setdefault('raid_clears', 0)
+            rec.setdefault('affiliations', [])
+            rec.setdefault('reputation', {})
+            rec.setdefault('faction_ranks', {})
+            rec.setdefault('unlocked_perks', [])
+            rec.setdefault('hidden_completed', [])
+            rec.setdefault('active_faction_quest', None)
+            rec.setdefault('alignment', 50)
+            rec.setdefault('pvp_ffa', False)
+            rec.setdefault('pvp_align', False)
+            rec.setdefault('pvp_kills', 0)
+            rec.setdefault('pvp_deaths', 0)
+            rec.setdefault('bounty_credits', 0)
+            rec.setdefault('owner_token', '')
+            rec.setdefault('vault_b64', '')
+            rec.setdefault('flashpoint_clears', 0)
+            rec.setdefault('uniques_earned', [])
+            rec.setdefault('nonforce_spec', '')
+            rec.setdefault('starter_feats_granted', False)
+            rec.setdefault('ship_planet', 'manm26aa')
+            rec.setdefault('unlocked_ships', ['ship_ebon_hawk'])
+            rec.setdefault('active_ship_hull', 'ship_ebon_hawk')
+            rec.setdefault('ship_guest_invites', [])
+            rec.setdefault('visiting_ship_owner', '')
+            fleet_mod.ensure_fleet_fields(rec)
+            rec.setdefault('party_id', 0)
+            rec.setdefault('party_leader', '')
+            rec.setdefault('origin_chosen', False)
+            rec.setdefault('starting_zone', '')
+            origins_mod.ensure_origin_fields(rec)
+            destiny_mod.ensure_destiny_fields(rec)
+            rec.setdefault('active_dynamic_quests', [])
+            rec.setdefault('dynamic_quests_completed', 0)
+            rec.setdefault('influence', 0)
+            rec.setdefault('npc_opinions', {})
+            rec.setdefault('bank_credits', 0)
+            rec.setdefault('bank_items', [])
+            rec.setdefault('guild_tag', '')
+            rec.setdefault('last_death_recap', '')
+        if mark_dirty:
+            self._dirty_players.add(name)
+        return rec

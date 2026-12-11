@@ -802,7 +802,8 @@ class PerfAndHardeningTests(unittest.TestCase):
                 return (0, 0)
 
             try:
-                with patch.object(sbx_srv, 'strip_and_seed_containers', side_effect=fake_strip):
+                # Patch where the daemon's step looks the name up (sandbox_server.py became the mmo_server/ package).
+                with patch('kotor_player2.mmo_server.daemon_core.strip_and_seed_containers', side_effect=fake_strip):
                     cluster.boot_gateway()
                     d = cluster.shards['tar_m02aa']['daemon']
                     d.initialize_world()
