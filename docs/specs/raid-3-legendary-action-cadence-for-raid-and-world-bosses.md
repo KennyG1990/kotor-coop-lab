@@ -129,6 +129,16 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
     - `tune_npc`'s `-` AI profile now keeps the current profile, as `-` keeps every other field. Before this, a raid
       boss heal (`tune_npc <id> +N - - - -`) reset the boss's AI to the default.
     - It applies before COND-1's diminishing returns; COND-1 (#190) is not built yet.
+    - `npc_status <id> [versus_id]` also reports the creature's `faction` and, for a second creature, its
+      `versusFaction` and `enemyOf` (the test above).
+    - Hidden check `tools/raid3_legendary_resistance_hidden_check.py`: a level-50 Jedi Consular in the Taris Lower City
+      casts Force Stun at a hostile thug with 3 charges. The charges go 3, 2, 1, 0 with the three combat-log lines
+      "Rodian Thug resists (legendary, n left)", the fourth stun lands, and a thug without the argument is stunned at
+      the first cast (`validation/2026-12-11-raid3-legendary-resistance-hidden.json`, 7/7). The check runs outside the
+      safe hub: in a safe zone the host pacifies (sets Neutral) any unmanaged hostile near the hub, and a Neutral
+      creature is nobody's enemy, so it never resists. Raid bosses fight in flashpoint zones, which are never safe, and
+      a world boss is exempt as a managed creature. Holodeck projections spawn Neutral, and the bout's duel makes them
+      the participants' enemies.
   - **Who gets it (Python):** `flashpoint.grant_legendary_resistance` sends `LEGENDARY_RESIST_PER_ATTEMPT` (3) with
     every other `tune_npc` field `-`.
     - Raid bosses get it in `_tune_layered_boss`. Each attempt respawns the boss, so a wipe refills it.

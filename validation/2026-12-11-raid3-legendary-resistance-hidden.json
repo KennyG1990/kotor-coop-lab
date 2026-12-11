@@ -1,0 +1,203 @@
+{
+  "spec": "RAID-3 (#205) Phase 2",
+  "feature": "Legendary Resistance",
+  "date": "20261211",
+  "tool": "tools/raid3_legendary_resistance_hidden_check.py",
+  "run": "20261211T223652Z",
+  "zone": "tar_m03aa (combined)",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "A level-50 player knows Force Stun and has Force points",
+      "passed": true,
+      "detail": {
+        "id": 231,
+        "level": 50,
+        "spells_added": [
+          46
+        ],
+        "maxfp": 636
+      }
+    },
+    {
+      "name": "The host gives the hostile thug 3 Legendary Resistance charges, and the caster is its enemy",
+      "passed": true,
+      "detail": {
+        "id": 239,
+        "template": "g_thug01",
+        "granted": 3,
+        "level": 3,
+        "left": 3,
+        "used": 0,
+        "faction": 1,
+        "caster_is_enemy": true
+      }
+    },
+    {
+      "name": "Three failed saves are resisted, one charge each (3 -> 0)",
+      "passed": true,
+      "detail": [
+        {
+          "left": 2,
+          "used": 1,
+          "debilitated": false,
+          "hp": 20003
+        },
+        {
+          "left": 1,
+          "used": 2,
+          "debilitated": false,
+          "hp": 20003
+        },
+        {
+          "left": 0,
+          "used": 3,
+          "debilitated": false,
+          "hp": 20003
+        },
+        {
+          "left": 0,
+          "used": 3,
+          "debilitated": true,
+          "hp": 20003
+        }
+      ]
+    },
+    {
+      "name": "The fourth Force Stun lands, with no charge left to spend",
+      "passed": true,
+      "detail": [
+        {
+          "left": 0,
+          "used": 3,
+          "debilitated": true,
+          "hp": 20003
+        }
+      ]
+    },
+    {
+      "name": "The player's combat log says \"<name> resists (legendary, n left)\" for each",
+      "passed": true,
+      "detail": [
+        {
+          "channel": "combat",
+          "text": "Rodian Thug resists (legendary, 2 left)"
+        },
+        {
+          "channel": "combat",
+          "text": "Rodian Thug resists (legendary, 1 left)"
+        },
+        {
+          "channel": "combat",
+          "text": "Rodian Thug resists (legendary, 0 left)"
+        }
+      ]
+    },
+    {
+      "name": "A thug without the argument is stunned at the first cast and spends nothing",
+      "passed": true,
+      "detail": {
+        "id": 243,
+        "left": 0,
+        "used": 0,
+        "debilitated": true,
+        "hp": 20003
+      }
+    },
+    {
+      "name": "A frame of the stunned thug was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 3373734,
+        "mean_rgb": [
+          42.3,
+          44.2,
+          45.0
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "caster": {
+      "id": 231,
+      "level": 50,
+      "spells_added": [
+        46
+      ],
+      "maxfp": 636
+    },
+    "boss": {
+      "id": 239,
+      "template": "g_thug01",
+      "granted": 3,
+      "level": 3,
+      "left": 3,
+      "used": 0,
+      "faction": 1,
+      "caster_is_enemy": true
+    },
+    "casts": [
+      {
+        "left": 2,
+        "used": 1,
+        "debilitated": false,
+        "hp": 20003
+      },
+      {
+        "left": 1,
+        "used": 2,
+        "debilitated": false,
+        "hp": 20003
+      },
+      {
+        "left": 0,
+        "used": 3,
+        "debilitated": false,
+        "hp": 20003
+      },
+      {
+        "left": 0,
+        "used": 3,
+        "debilitated": true,
+        "hp": 20003
+      }
+    ],
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 3373734,
+      "mean_rgb": [
+        42.3,
+        44.2,
+        45.0
+      ]
+    },
+    "combat_log": [
+      {
+        "channel": "combat",
+        "text": "Rodian Thug resists (legendary, 2 left)"
+      },
+      {
+        "channel": "combat",
+        "text": "Rodian Thug resists (legendary, 1 left)"
+      },
+      {
+        "channel": "combat",
+        "text": "Rodian Thug resists (legendary, 0 left)"
+      }
+    ],
+    "untuned": {
+      "id": 243,
+      "left": 0,
+      "used": 0,
+      "debilitated": true,
+      "hp": 20003
+    }
+  },
+  "frames": [
+    "raid3-legendary-resistance.png"
+  ]
+}

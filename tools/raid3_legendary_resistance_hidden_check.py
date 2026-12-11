@@ -1,6 +1,7 @@
 """RAID-3 (#205) Phase 2 hidden-game check: Legendary Resistance.
 
-A hidden client on Taris reaches level 50, learns Force Stun and casts it at a hostile thug that the host gave RAID-3's
+A hidden client reaches level 50 on Taris, goes to the Lower City (tar_m03aa: not a safe zone, so the host leaves
+hostiles hostile there), learns Force Stun and casts it at a hostile thug that the host gave RAID-3's
 3 Legendary Resistance charges (`flashpoint.grant_legendary_resistance`, tune_npc's legendary_resist). The thug's Will
 save is far below a level-50 caster's DC, so its saves fail:
 
@@ -36,7 +37,7 @@ from kotor_player2 import (  # noqa: E402
 )
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-ZONE, NAME = 'tar_m02aa', 'Stunner'
+HUB, ZONE, NAME = 'tar_m02aa', 'tar_m03aa', 'Stunner'
 FORCE_STUN = 46
 JEDI_CONSULAR = 4
 TEMPLATE = 'g_thug01'
@@ -49,8 +50,8 @@ def _pump(cluster, seconds=1.0, step=0.16):
         time.sleep(step)
 
 
-def _entry(cluster, name):
-    net = cluster.shards[ZONE]['host'].state('netstatus') or {}
+def _entry(cluster, name, zone=None):
+    net = cluster.shards[zone or ZONE]['host'].state('netstatus') or {}
     return next((c for c in net.get('clients') or () if str((c.get('guest') or {}).get('name') or '') == name), None)
 
 
@@ -84,9 +85,9 @@ def main():
             port = eng_mod.available_port(socket.SOCK_DGRAM)
         cfg = sbx_srv.SandboxServerConfig(
             server_name='RAID-3 legendary resistance check', port=port, max_players=2, galaxy_mode='combined',
-            zone_id=ZONE, bot_count=0, authoritative_vault=True, shard_port_span=14, single_port_mux=False,
+            zone_id=HUB, bot_count=0, authoritative_vault=True, shard_port_span=14, single_port_mux=False,
         ).clean()
-        cluster = sbx_clu.SandboxClusterCoordinator(lab, run / 'cluster-state', cfg, seed=2716, loopback_only=True,
+        cluster = sbx_clu.SandboxClusterCoordinator(lab, run / 'cluster-state', cfg, seed=2721, loopback_only=True,
                                                     isolated_runtime=True, game_dir=iso_k1, k2_game_dir=iso_k2)
         gw = cluster.boot_gateway()
         cdir = run / 'c1'
@@ -99,13 +100,17 @@ def main():
             prio = list(prof.snapshot()['build']['skill_priority'])
             prof.configure({'name': NAME, 'build': {'class_name': 'soldier', 'gender': 'female', 'skill_priority': prio}})
             eng_mod.create_guest(ch, prof.snapshot())
-        poc_h._wait_epoch_ready(cluster, ch, ZONE, 'k1', timeout=60.0)
+        poc_h._wait_epoch_ready(cluster, ch, HUB, 'k1', timeout=60.0)
         # A Jedi Consular from level 8, so the caster has a Force pool (a soldier's is 0).
         for line in (f'coopsandbox set_level {NAME} 8', f'coopsandbox promote_class {NAME} {JEDI_CONSULAR}',
                      f'coopsandbox set_level {NAME} 50'):
             gw['host'].cmd(line)
             _pump(cluster, 0.6)
         _pump(cluster, 1.0)
+        hub = cluster.shards[HUB]['daemon']
+        hub._travel_to_zone(NAME, ZONE, guest_entry=_entry(cluster, NAME, HUB), bypass_cross_planet_check=True)
+        poc_h._wait_epoch_ready(cluster, ch, ZONE, 'k1', timeout=90.0)
+        _pump(cluster, 2.0)
         daemon = cluster.shards[ZONE]['daemon']
         for cmd in ('clear', 'filter all', 'hide 0'):
             try:
@@ -134,6 +139,17 @@ def main():
         def status(mid):
             return daemon._sandbox_op('npc_status', mid) or {}
 
+        seen_rows = {}   # the chat window scrolls, so its resist lines are gathered after each cast
+
+        def gather_chat():
+            try:
+                for r in (ch.state('coopchatui status').get('visible') or ()):
+                    text = str(r.get('text') or '')
+                    if 'resists (legendary' in text:
+                        seen_rows.setdefault(text, dict(channel=r.get('channel'), text=text))
+            except Exception:
+                pass
+
         def cast_and_wait(mid, before_used, timeout=12.0):
             for attempt in range(6):
                 try:
@@ -150,16 +166,20 @@ def main():
                 st = status(mid)
                 if int(st.get('legendaryResistUsed') or 0) > before_used or st.get('debilitated'):
                     break
+            _pump(cluster, 0.6)   # the combat line reaches the client
+            gather_chat()
             return dict(left=st.get('legendaryResist'), used=st.get('legendaryResistUsed'),
                         debilitated=bool(st.get('debilitated')), hp=st.get('hp'))
 
         boss = spawn(-2.0)
         granted = fp_mod.grant_legendary_resistance(daemon, boss)
-        st0 = status(boss)
+        st0 = daemon._sandbox_op('npc_status', boss, gid) or {}
         evidence['boss'] = dict(id=boss, template=TEMPLATE, granted=granted, level=st0.get('level'),
-                                left=st0.get('legendaryResist'), used=st0.get('legendaryResistUsed'))
-        check('The host gives the thug 3 Legendary Resistance charges', boss > 0 and granted == 3
-              and st0.get('legendaryResist') == 3 and st0.get('legendaryResistUsed') == 0, evidence['boss'])
+                                left=st0.get('legendaryResist'), used=st0.get('legendaryResistUsed'),
+                                faction=st0.get('faction'), caster_is_enemy=st0.get('enemyOf'))
+        check('The host gives the hostile thug 3 Legendary Resistance charges, and the caster is its enemy',
+              boss > 0 and granted == 3 and st0.get('legendaryResist') == 3 and st0.get('legendaryResistUsed') == 0
+              and st0.get('enemyOf') is True, evidence['boss'])
 
         casts = []
         for _ in range(4):
@@ -177,13 +197,9 @@ def main():
         frame = mmo_h._capture_png(ch, cdir, 'raid3_legendary_resist', run / frame_name)
         evidence['frame'] = {k: frame.get(k) for k in ('width', 'height', 'bytes', 'mean_rgb')}
 
-        rows = []
-        try:
-            rows = [r for r in (ch.state('coopchatui status').get('visible') or ())
-                    if 'resists (legendary' in str(r.get('text') or '')]
-        except Exception:
-            pass
-        evidence['combat_log'] = [dict(channel=r.get('channel'), text=r.get('text')) for r in rows]
+        gather_chat()
+        rows = list(seen_rows.values())
+        evidence['combat_log'] = rows
         check('The player\'s combat log says "<name> resists (legendary, n left)" for each',
               len(rows) >= 3 and all(r.get('channel') == 'combat' for r in rows)
               and {'2 left)', '1 left)', '0 left)'} <= {str(r.get('text'))[-7:] for r in rows}, evidence['combat_log'])
