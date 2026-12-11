@@ -1,0 +1,260 @@
+{
+  "spec": "RAID-3 (#205) Phase 2",
+  "boss": "Darth Malak projection (holodeck)",
+  "date": "20261211",
+  "tool": "tools/raid3_holodeck_hidden_check.py",
+  "run": "20261211T213900Z",
+  "zone": "tar_m02aa (combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "The Malak projection bout starts, and the second player joins it",
+      "passed": true,
+      "detail": {
+        "ok": true,
+        "message": "[HOLODECK] Initiated Darth Malak Projection (Raid) (practice=True | 0 XP | 0 cr | 0 drops). Fight near the terminal, or stop it there to reset.",
+        "participants": [
+          "Drill",
+          "Spar"
+        ],
+        "bosses": [
+          {
+            "id": 238,
+            "name": "Darth Malak [Holodeck]"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The projection starts legendary actions on the cadence (6 in 3 cycles)",
+      "passed": true,
+      "detail": [
+        {
+          "t": 0.0,
+          "name": "Holo Dark Nova",
+          "cost": 1,
+          "shape": "circle",
+          "tid": "holo_1"
+        },
+        {
+          "t": 4.53,
+          "name": "Holo Saber Cleave",
+          "cost": 2,
+          "shape": "cone",
+          "tid": "holo_2"
+        },
+        {
+          "t": 9.08,
+          "name": "Holo Outer Surge",
+          "cost": 3,
+          "shape": "ring",
+          "tid": "holo_3"
+        },
+        {
+          "t": 17.97,
+          "name": "Holo Dark Nova",
+          "cost": 1,
+          "shape": "circle",
+          "tid": "holo_4"
+        },
+        {
+          "t": 22.45,
+          "name": "Holo Saber Cleave",
+          "cost": 2,
+          "shape": "cone",
+          "tid": "holo_5"
+        },
+        {
+          "t": 27.0,
+          "name": "Holo Outer Surge",
+          "cost": 3,
+          "shape": "ring",
+          "tid": "holo_6"
+        }
+      ]
+    },
+    {
+      "name": "With 2 participants, at most 2 actions a cycle and never more than 3 points",
+      "passed": true,
+      "detail": {
+        "0": [
+          "Holo Dark Nova",
+          "Holo Saber Cleave"
+        ],
+        "1": [
+          "Holo Outer Surge"
+        ],
+        "2": [
+          "Holo Dark Nova",
+          "Holo Saber Cleave"
+        ],
+        "3": [
+          "Holo Outer Surge"
+        ]
+      }
+    },
+    {
+      "name": "Each action is marked on the ground by the engine",
+      "passed": true,
+      "detail": {
+        "marks": 6,
+        "actions": 6
+      }
+    },
+    {
+      "name": "A frame of the bout was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2533728,
+        "mean_rgb": [
+          98.2,
+          72.6,
+          66.1
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [LEGENDARY] lines with cost and points left",
+      "passed": true,
+      "detail": {
+        "said": [
+          "Darth Malak [Holodeck] uses Holo Dark Nova",
+          "Darth Malak [Holodeck] uses Holo Saber Cleave",
+          "Darth Malak [Holodeck] uses Holo Outer Surge",
+          "Darth Malak [Holodeck] uses Holo Dark Nova"
+        ],
+        "admin": [
+          "[LEGENDARY] Darth Malak [Holodeck] uses Holo Dark Nova (cost 1, 2/3 pts left)",
+          "[LEGENDARY] Darth Malak [Holodeck] uses Holo Saber Cleave (cost 2, 0/3 pts left)",
+          "[LEGENDARY] Darth Malak [Holodeck] uses Holo Outer Surge (cost 3, 0/3 pts left)",
+          "[LEGENDARY] Darth Malak [Holodeck] uses Holo Dark Nova (cost 1, 2/3 pts left)"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "screens": {
+      "Spar": [
+        "5",
+        "5",
+        "4"
+      ],
+      "Drill": [
+        "5",
+        "5",
+        "4"
+      ]
+    },
+    "join": [
+      true,
+      "[HOLODECK] Drill joined Darth Malak Projection (Raid) (practice=True)."
+    ],
+    "start": {
+      "ok": true,
+      "message": "[HOLODECK] Initiated Darth Malak Projection (Raid) (practice=True | 0 XP | 0 cr | 0 drops). Fight near the terminal, or stop it there to reset.",
+      "participants": [
+        "Drill",
+        "Spar"
+      ],
+      "bosses": [
+        {
+          "id": 238,
+          "name": "Darth Malak [Holodeck]"
+        }
+      ]
+    },
+    "actions": [
+      {
+        "t": 0.0,
+        "name": "Holo Dark Nova",
+        "cost": 1,
+        "shape": "circle",
+        "tid": "holo_1"
+      },
+      {
+        "t": 4.53,
+        "name": "Holo Saber Cleave",
+        "cost": 2,
+        "shape": "cone",
+        "tid": "holo_2"
+      },
+      {
+        "t": 9.08,
+        "name": "Holo Outer Surge",
+        "cost": 3,
+        "shape": "ring",
+        "tid": "holo_3"
+      },
+      {
+        "t": 17.97,
+        "name": "Holo Dark Nova",
+        "cost": 1,
+        "shape": "circle",
+        "tid": "holo_4"
+      },
+      {
+        "t": 22.45,
+        "name": "Holo Saber Cleave",
+        "cost": 2,
+        "shape": "cone",
+        "tid": "holo_5"
+      },
+      {
+        "t": 27.0,
+        "name": "Holo Outer Surge",
+        "cost": 3,
+        "shape": "ring",
+        "tid": "holo_6"
+      }
+    ],
+    "per_cycle": {
+      "0": [
+        "Holo Dark Nova",
+        "Holo Saber Cleave"
+      ],
+      "1": [
+        "Holo Outer Surge"
+      ],
+      "2": [
+        "Holo Dark Nova",
+        "Holo Saber Cleave"
+      ],
+      "3": [
+        "Holo Outer Surge"
+      ]
+    },
+    "marks": 6,
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2533728,
+      "mean_rgb": [
+        98.2,
+        72.6,
+        66.1
+      ]
+    },
+    "said": [
+      "Darth Malak [Holodeck] uses Holo Dark Nova",
+      "Darth Malak [Holodeck] uses Holo Saber Cleave",
+      "Darth Malak [Holodeck] uses Holo Outer Surge",
+      "Darth Malak [Holodeck] uses Holo Dark Nova",
+      "Darth Malak [Holodeck] uses Holo Saber Cleave",
+      "Darth Malak [Holodeck] uses Holo Outer Surge"
+    ],
+    "admin": [
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Dark Nova (cost 1, 2/3 pts left)",
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Saber Cleave (cost 2, 0/3 pts left)",
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Outer Surge (cost 3, 0/3 pts left)",
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Dark Nova (cost 1, 2/3 pts left)",
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Saber Cleave (cost 2, 0/3 pts left)",
+      "[LEGENDARY] Darth Malak [Holodeck] uses Holo Outer Surge (cost 3, 0/3 pts left)"
+    ]
+  },
+  "frames": [
+    "raid3-holodeck-legendary.png"
+  ]
+}

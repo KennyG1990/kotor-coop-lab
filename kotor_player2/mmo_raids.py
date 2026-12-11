@@ -1174,6 +1174,7 @@ class HolodeckPracticeManager:
         self.session: dict | None = None
         self.last_parse: dict[str, dict] = {}
         self._tid_seq = 1
+        self._cadences: dict = {}   # boss mob id -> flashpoint.LegendaryCadence (RAID-3)
 
     def has_active_session(self) -> bool:
         return self.session is not None
@@ -1516,7 +1517,7 @@ class HolodeckPracticeManager:
             return abs(ang) <= half_arc
         return dist <= rad
 
-    def _emit_telegraph(self, daemon, shape: str, pos, radius: float, facing_deg: float, arc_deg: float, dur_ms: int, color_kind: str, amount: int, now: float, *, inner_radius: float = 0.0, label: str = '') -> str:
+    def _emit_telegraph(self, daemon, shape: str, pos, radius: float, facing_deg: float, arc_deg: float, dur_ms: int, color_kind: str, amount: int, now: float, *, inner_radius: float = 0.0, label: str = '', cost: int = 0) -> str:
         if not self.session:
             return ''
         tid = self._next_tid()
@@ -1535,6 +1536,7 @@ class HolodeckPracticeManager:
             'amount': int(amount),
             'label': str(label or shape),
             'resolve_at': float(now) + max(250, int(dur_ms)) / 1000.0,
+            'cost': int(cost),
         }
         self.session['telegraphs'].append(rec)
         try:
@@ -1611,21 +1613,50 @@ class HolodeckPracticeManager:
                         self.session['telegraphs_dodged'] += 1
         self.session['telegraphs'] = pending
 
-        # Emit boss telegraphs on schedule
-        for mid, mrec in self.session['mobs'].items():
-            kind = mrec.get('telegraph_kind') or ''
-            if not kind or float(now) < float(mrec.get('next_telegraph_at') or 0.0):
+        self._run_boss_cadence(daemon, clients_by_gid, now)
+
+    # Practice damage per holodeck legendary action (RAID-3); the cadence decides when, these say how hard.
+    HOLO_ACTION_AMOUNTS = {'holo_nova': 45, 'holo_cleave': 40, 'holo_ring': 50}
+
+    def _run_boss_cadence(self, daemon, clients_by_gid: dict[int, dict], now: float) -> None:
+        """RAID-3: boss projections act on the shared legendary cadence, as raid bosses do. One 3-point pool per 9 s
+        cycle, min(3, active participants) evenly spaced chances, and no cost-2+ action over a live cost-2+ one."""
+        from . import flashpoint as fp_mod   # flashpoint imports this module
+        mobs = self.session['mobs']
+        for mid in [m for m in self._cadences if m not in mobs]:
+            self._cadences.pop(mid, None)
+        active = [p for p in self.session['participants'].values()
+                  if not p.get('knocked_out') and int(p.get('gid') or 0) > 0]
+        heavy_live = any(int(tg.get('cost') or 0) >= fp_mod.LEGENDARY_HEAVY_COST_THRESHOLD
+                         for tg in self.session['telegraphs'])
+        for mid, mrec in mobs.items():
+            if not mrec.get('telegraph_kind'):
                 continue
-            mrec['next_telegraph_at'] = float(now) + 4.5
+            cad = self._cadences.get(mid)
+            if cad is None:
+                first = max(0.0, float(mrec.get('next_telegraph_at') or now) - float(now))
+                cad = self._cadences[mid] = fp_mod.LegendaryCadence(fp_mod.HOLODECK_LEGENDARY_ACTIONS,
+                                                                    initial_delay=first)
+            act = cad.tick(now, len(active), heavy_live=heavy_live)
+            if act is None:
+                continue
             step = int(mrec.get('tg_step') or 0)
             mrec['tg_step'] = step + 1
             mpos = mrec['pos']
-            if step % 3 == 0:
-                self._emit_telegraph(daemon, 'circle', mpos, 4.0, 0.0, 360.0, 2200, 'danger', 45, now, label='Dark Nova')
-            elif step % 3 == 1:
-                self._emit_telegraph(daemon, 'cone', mpos, 7.5, 0.0, 95.0, 2200, 'danger', 40, now, label='Saber Cleave')
+            amount = self.HOLO_ACTION_AMOUNTS.get(act.key, 40)
+            if act.shape == 'cone':
+                tgt = (clients_by_gid.get(int(active[step % len(active)]['gid'])) or {}).get('guest') or {}
+                tpos = tgt.get('position') or mpos
+                facing = math.degrees(math.atan2(float(tpos[1]) - float(mpos[1]), float(tpos[0]) - float(mpos[0])))
             else:
-                self._emit_telegraph(daemon, 'soak', (mpos[0] - 1.5, mpos[1] + 1.5, mpos[2]), 2.6, 0.0, 360.0, 2600, 'soak', 35, now, label='Holo Soak')
+                facing = 0.0
+            self._emit_telegraph(daemon, act.shape, mpos, act.radius, facing, act.arc_deg if act.shape == 'cone' else 360.0,
+                                 act.dur_ms, 'danger', amount, now, inner_radius=act.inner_radius, label=act.name,
+                                 cost=act.cost)
+            if act.cost >= fp_mod.LEGENDARY_HEAVY_COST_THRESHOLD:
+                heavy_live = True
+            if hasattr(daemon, '_say'):
+                fp_mod.fp_say(daemon, cad.format_log(mrec['name'], act))   # plain words to players (#268)
 
     def handle_participant_ko(self, daemon, pname: str, guest_entry: dict, obj: dict | None, now: float) -> bool:
         """Reset knocked-out participant to 100% HP at Holodeck terminal with 0 durability/credit/XP loss."""
@@ -1747,6 +1778,7 @@ class HolodeckPracticeManager:
             except Exception:
                 self._safe_host_cmd(daemon, f"coopsandbox kill {int(mid)}")
         sess['mobs'].clear()
+        self._cadences.clear()
         self.session = None
 
         summary = (

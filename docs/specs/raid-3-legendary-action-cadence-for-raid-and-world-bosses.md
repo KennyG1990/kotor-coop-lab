@@ -95,4 +95,24 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
 ## Validation
 
 - **Phase 1 Delivered (Pure Python, VERIFIED):** `LegendaryAction` dataclass, `validate_push_distance` (`0 < m <= 10.0`), `RaidTelegraphEngine.has_heavy_telegraph` & `push` wire payload extension (preserving existing 10-arg `damage`/`heal`/`stun`/`soak` payloads), shared 3-point/9s `LegendaryCadence` scheduler (lazy clock anchor, zero-player no-op, `min(3, players)` evenly spaced opportunities, non-starving cursor rotation, cross-cycle overlap guard), Phase 1 & Phase 2 declarative tables (`STAR_FORGE_LEGENDARY_ACTIONS`, `RAVAGER_LEGENDARY_ACTIONS`, `SION_LEGENDARY_ACTIONS`, `TRAYA_LEGENDARY_ACTIONS`, `TWIN_REVAN_LEGENDARY_ACTIONS`, `REVAN_REBORN_LEGENDARY_ACTIONS`, `DEFAULT_WORLD_BOSS_LEGENDARY`, `WORLD_BOSS_LEGENDARY['tat_m18aa']`, `REVAN_APEX_SW5E_LEGENDARY`, `HOLODECK_LEGENDARY_ACTIONS`), and full cadence wiring in all 4 raid encounter managers (`StarForgeRaidEncounterManager`, `RavagerRaidEncounterManager`, `TrayusCoreRaidEncounterManager`, `RevanApexRaidEncounterManager`) with `min_soak`, `strict_multiplayer`, Force Ward, and cost/remaining-points combat logs preserved. Verified via `tests/test_raid3_legendary_cadence.py` and `tests/test_custom_character_and_flashpoint.py` plus full raid/server/spec regression (`validation/2026-12-10-raid3-phase1-cadence-verification.json`).
-- **Phase 2 Remaining (C++ & EVENT-2 Lane, Pending):** Holodeck `_tick_telegraphs` cadence switch (`mmo_raids.py`), world-boss telegraph/cadence loop in `mmo_director.py` `_update_combat_and_spawns` consuming `WORLD_BOSS_LEGENDARY` / `DEFAULT_WORLD_BOSS_LEGENDARY` (awaiting `EVENT-2`), C++ `coopfree.cpp` (`aoe_resolve push` via `stepWalkmeshPath`, `aoe_resolve shocked`, `tune_npc` trailing `legendary_resist`), `creature.cpp` Legendary Resistance counter (3 per attempt before `COND-1` diminishing returns, never on friendly/unflagged NPCs), and live 2-client hidden-game world-boss verification.
+- **Phase 2, built 2026-12-11 (Python):**
+  - **Holodeck:** boss projections act on the cadence over `HOLODECK_LEGENDARY_ACTIONS`
+    (`HolodeckPracticeManager._run_boss_cadence`). The count of engaged players is the participants still standing.
+    Practice damage stays at the holodeck's scale (45, 40 and 50), and the cleave faces a participant. The fixed 4.5 s
+    rotation is gone. Players hear plain words and admins get the `[LEGENDARY]` line, as in raids (#268).
+    Hidden check `tools/raid3_holodeck_hidden_check.py`: Malak projection on Taris with 2 participants, 6 actions
+    in 3 cycles, at most 2 a cycle and 3 points, each marked by the engine
+    (`validation/2026-12-11-raid3-holodeck-legendary-hidden.json`, 6/6).
+  - **World bosses:** they act on the cadence over `WORLD_BOSS_LEGENDARY[zone]`, or `DEFAULT_WORLD_BOSS_LEGENDARY`
+    for a zone without a table (`world_director/boss_legendary.py`, ticked from `combat_loop.py`).
+    - They act only while their fight is on: below full health, with a living player within 20 m.
+    - Damage is (3 + cost) times the zone's level.
+    - Players hear plain words, and admins get the `[LEGENDARY]` line.
+    - No cost-2+ action starts while a GEARCHECK-1 check telegraph is live.
+    - The Dune Sea krayt is left to its hunt (EVENT-2), which owns `WORLD_BOSS_LEGENDARY['tat_m18aa']` for its
+      Phase 2. The `tat_m18aa` Swat Away acceptance item moves there.
+    - Hidden check `tools/raid3_world_boss_hidden_check.py`: Elder Dxun Zakkeg (401dxn) with two level-50
+      players, 7 actions in 3 cycles, at most 2 a cycle and 3 points, every action marked and resolved, both
+      players hit (600 to 448 and 410 HP; 152 and 190 damage at zone level 38)
+      (`validation/2026-12-11-raid3-world-boss-legendary-hidden.json`, 7/7). The first run found #275.
+- **Phase 2 Remaining (C++):** C++ `coopfree.cpp` (`aoe_resolve push` via `stepWalkmeshPath`, `aoe_resolve shocked`, `tune_npc` trailing `legendary_resist`), `creature.cpp` Legendary Resistance counter (3 per attempt before `COND-1` diminishing returns, never on friendly/unflagged NPCs), and live 2-client hidden-game world-boss verification.

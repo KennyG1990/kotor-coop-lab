@@ -12,6 +12,7 @@ from .. import world_news as news_mod
 from .catalog import MOB_LOOT_TABLE
 from .loot import is_unique_item
 from . import boss_gear_checks as boss_gear_checks_mod
+from . import boss_legendary as boss_legendary_mod
 
 
 class CombatLoopMixin:
@@ -540,6 +541,8 @@ class CombatLoopMixin:
                 if bobj is None or bobj.get('dead'):
                     if getattr(self, 'world_boss_checks', None) is not None:
                         self.world_boss_checks.reset()
+                    if getattr(self, 'world_boss_legendary', None) is not None:
+                        self.world_boss_legendary.reset()
                     self.boss['id'] = None
                     self.boss['dead_until'] = now + float(self.config.boss_respawn_sec)
                     self.boss_kills += 1
@@ -580,6 +583,11 @@ class CombatLoopMixin:
                     if getattr(self, 'world_boss_checks', None) is None:
                         self.world_boss_checks = boss_gear_checks_mod.WorldBossChecks(self)
                     self.world_boss_checks.tick(self.boss, bobj, clients, by_id, now)
+                    # RAID-3: its legendary actions on the shared cadence (boss_legendary.py).
+                    if getattr(self, 'world_boss_legendary', None) is None:
+                        self.world_boss_legendary = boss_legendary_mod.WorldBossLegendary(self)
+                    self.world_boss_legendary.tick(self.boss, bobj, clients, by_id, now,
+                                                   check_telegraphs=self.world_boss_checks.telegraphs)
                     hp = int(bobj.get('hp') or 0)
                     mhp = max(self.boss['maxhp'], int(bobj.get('maxhp') or 1))
                     self.boss['maxhp'] = mhp

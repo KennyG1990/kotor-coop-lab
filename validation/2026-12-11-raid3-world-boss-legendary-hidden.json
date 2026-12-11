@@ -1,0 +1,355 @@
+{
+  "spec": "RAID-3 (#205) Phase 2",
+  "boss": "Elder Dxun Zakkeg (Dxun world boss)",
+  "date": "20261211",
+  "tool": "tools/raid3_world_boss_hidden_check.py",
+  "run": "20261211T213040Z",
+  "zone": "401dxn (401dxn, combined)",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Elder Dxun Zakkeg stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 380,
+        "name": "Elder Dxun Zakkeg",
+        "anchor": [
+          65.05999755859375,
+          -47.619998931884766,
+          80.18639373779297
+        ]
+      }
+    },
+    {
+      "name": "The zakkeg starts legendary actions on the cadence (7 in 3 cycles)",
+      "passed": true,
+      "detail": [
+        {
+          "t": 0.0,
+          "name": "Sweep Strike",
+          "cost": 1,
+          "shape": "circle",
+          "points_left": 2
+        },
+        {
+          "t": 4.47,
+          "name": "Sweeping Cleave",
+          "cost": 2,
+          "shape": "cone",
+          "points_left": 0
+        },
+        {
+          "t": 8.94,
+          "name": "Shockwave Ring",
+          "cost": 2,
+          "shape": "ring",
+          "points_left": 1
+        },
+        {
+          "t": 13.41,
+          "name": "Sweep Strike",
+          "cost": 1,
+          "shape": "circle",
+          "points_left": 0
+        },
+        {
+          "t": 17.89,
+          "name": "Sweeping Cleave",
+          "cost": 2,
+          "shape": "cone",
+          "points_left": 1
+        },
+        {
+          "t": 22.5,
+          "name": "Sweep Strike",
+          "cost": 1,
+          "shape": "circle",
+          "points_left": 0
+        },
+        {
+          "t": 27.0,
+          "name": "Shockwave Ring",
+          "cost": 2,
+          "shape": "ring",
+          "points_left": 1
+        }
+      ]
+    },
+    {
+      "name": "With 2 players, at most 2 actions a cycle and never more than 3 points",
+      "passed": true,
+      "detail": {
+        "0": [
+          "Sweep Strike",
+          "Sweeping Cleave"
+        ],
+        "1": [
+          "Shockwave Ring",
+          "Sweep Strike"
+        ],
+        "2": [
+          "Sweeping Cleave",
+          "Sweep Strike"
+        ],
+        "3": [
+          "Shockwave Ring"
+        ]
+      }
+    },
+    {
+      "name": "Each action is marked on the ground, then resolved by the engine",
+      "passed": true,
+      "detail": {
+        "marks": 7,
+        "resolves": 6,
+        "actions": 7
+      }
+    },
+    {
+      "name": "A player standing in a marked area is hit and loses health",
+      "passed": true,
+      "detail": {
+        "Hunt": {
+          "hp": 448,
+          "before": 600
+        },
+        "Ward": {
+          "hp": 410,
+          "before": 600
+        }
+      }
+    },
+    {
+      "name": "A frame of the fight was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1608059,
+        "mean_rgb": [
+          19.5,
+          24.0,
+          12.7
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [LEGENDARY] lines with cost and points left",
+      "passed": true,
+      "detail": {
+        "said": [
+          "Elder Dxun Zakkeg readies Sweep Strike under Hunt. Get clear of the marked ground.",
+          "Elder Dxun Zakkeg readies Sweeping Cleave toward Ward. Get clear of the marked ground.",
+          "Elder Dxun Zakkeg readies Shockwave Ring around it. Get clear of the marked ground.",
+          "Elder Dxun Zakkeg readies Sweep Strike under Ward. Get clear of the marked ground."
+        ],
+        "admin": [
+          "[LEGENDARY] Elder Dxun Zakkeg uses Sweep Strike (cost 1, 2/3 pts left)",
+          "[LEGENDARY] Elder Dxun Zakkeg uses Sweeping Cleave (cost 2, 0/3 pts left)",
+          "[LEGENDARY] Elder Dxun Zakkeg uses Shockwave Ring (cost 2, 1/3 pts left)",
+          "[LEGENDARY] Elder Dxun Zakkeg uses Sweep Strike (cost 1, 0/3 pts left)"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "boss": {
+      "id": 380,
+      "name": "Elder Dxun Zakkeg",
+      "anchor": [
+        65.05999755859375,
+        -47.619998931884766,
+        80.18639373779297
+      ]
+    },
+    "hp_before": {
+      "Hunt": 600,
+      "Ward": 600
+    },
+    "actions": [
+      {
+        "t": 0.0,
+        "name": "Sweep Strike",
+        "cost": 1,
+        "shape": "circle",
+        "points_left": 2
+      },
+      {
+        "t": 4.47,
+        "name": "Sweeping Cleave",
+        "cost": 2,
+        "shape": "cone",
+        "points_left": 0
+      },
+      {
+        "t": 8.94,
+        "name": "Shockwave Ring",
+        "cost": 2,
+        "shape": "ring",
+        "points_left": 1
+      },
+      {
+        "t": 13.41,
+        "name": "Sweep Strike",
+        "cost": 1,
+        "shape": "circle",
+        "points_left": 0
+      },
+      {
+        "t": 17.89,
+        "name": "Sweeping Cleave",
+        "cost": 2,
+        "shape": "cone",
+        "points_left": 1
+      },
+      {
+        "t": 22.5,
+        "name": "Sweep Strike",
+        "cost": 1,
+        "shape": "circle",
+        "points_left": 0
+      },
+      {
+        "t": 27.0,
+        "name": "Shockwave Ring",
+        "cost": 2,
+        "shape": "ring",
+        "points_left": 1
+      }
+    ],
+    "per_cycle": {
+      "0": [
+        "Sweep Strike",
+        "Sweeping Cleave"
+      ],
+      "1": [
+        "Shockwave Ring",
+        "Sweep Strike"
+      ],
+      "2": [
+        "Sweeping Cleave",
+        "Sweep Strike"
+      ],
+      "3": [
+        "Shockwave Ring"
+      ]
+    },
+    "marks": 7,
+    "resolves": [
+      {
+        "args": [
+          "circle",
+          "64.86",
+          "-47.62",
+          "80.15",
+          "3.50"
+        ],
+        "hit": [
+          "Hunt"
+        ]
+      },
+      {
+        "args": [
+          "cone",
+          "65.06",
+          "-47.62",
+          "80.19",
+          "6.50"
+        ],
+        "hit": [
+          "Hunt",
+          "Ward"
+        ]
+      },
+      {
+        "args": [
+          "ring",
+          "65.06",
+          "-47.62",
+          "80.19",
+          "10.00"
+        ],
+        "hit": [
+          "Ward"
+        ]
+      },
+      {
+        "args": [
+          "circle",
+          "60.66",
+          "-47.37",
+          "79.42",
+          "3.50"
+        ],
+        "hit": [
+          "Ward"
+        ]
+      },
+      {
+        "args": [
+          "cone",
+          "65.06",
+          "-47.62",
+          "80.19",
+          "6.50"
+        ],
+        "hit": [
+          "Hunt",
+          "Ward"
+        ]
+      },
+      {
+        "args": [
+          "circle",
+          "60.66",
+          "-47.37",
+          "79.42",
+          "3.50"
+        ],
+        "hit": [
+          "Ward"
+        ]
+      }
+    ],
+    "hit": {
+      "Hunt": {
+        "hp": 448,
+        "before": 600
+      },
+      "Ward": {
+        "hp": 410,
+        "before": 600
+      }
+    },
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 1608059,
+      "mean_rgb": [
+        19.5,
+        24.0,
+        12.7
+      ]
+    },
+    "said": [
+      "Elder Dxun Zakkeg readies Sweep Strike under Hunt. Get clear of the marked ground.",
+      "Elder Dxun Zakkeg readies Sweeping Cleave toward Ward. Get clear of the marked ground.",
+      "Elder Dxun Zakkeg readies Shockwave Ring around it. Get clear of the marked ground.",
+      "Elder Dxun Zakkeg readies Sweep Strike under Ward. Get clear of the marked ground.",
+      "Elder Dxun Zakkeg readies Sweeping Cleave toward Hunt. Get clear of the marked ground.",
+      "Elder Dxun Zakkeg readies Sweep Strike under Ward. Get clear of the marked ground."
+    ],
+    "admin": [
+      "[LEGENDARY] Elder Dxun Zakkeg uses Sweep Strike (cost 1, 2/3 pts left)",
+      "[LEGENDARY] Elder Dxun Zakkeg uses Sweeping Cleave (cost 2, 0/3 pts left)",
+      "[LEGENDARY] Elder Dxun Zakkeg uses Shockwave Ring (cost 2, 1/3 pts left)",
+      "[LEGENDARY] Elder Dxun Zakkeg uses Sweep Strike (cost 1, 0/3 pts left)",
+      "[LEGENDARY] Elder Dxun Zakkeg uses Sweeping Cleave (cost 2, 1/3 pts left)",
+      "[LEGENDARY] Elder Dxun Zakkeg uses Sweep Strike (cost 1, 0/3 pts left)"
+    ]
+  },
+  "frames": [
+    "raid3-world-boss-legendary.png"
+  ]
+}
