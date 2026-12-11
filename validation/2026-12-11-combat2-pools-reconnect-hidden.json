@@ -1,0 +1,150 @@
+{
+  "spec": "COMBAT-2 (#185)",
+  "slice": 3,
+  "date": "20261211",
+  "tool": "tools/combat2_pools_reconnect_hidden_check.py",
+  "run": "20261211T142815Z",
+  "zone": "tar_m02aa",
+  "passed": 4,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Before leaving: superiority 1 of 4, luck 0 of 3",
+      "passed": true,
+      "detail": {
+        "id": 219,
+        "spent": true,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 1,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 2
+          }
+        ],
+        "short_rest_seconds": 0.0,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": false
+      }
+    },
+    {
+      "name": "Her client quit and the host dropped her",
+      "passed": true,
+      "detail": true
+    },
+    {
+      "name": "After rejoining, the pools are as she left them: nothing refilled",
+      "passed": true,
+      "detail": {
+        "guest_id": 227,
+        "state": {
+          "id": 227,
+          "ok": true,
+          "pools": [
+            {
+              "id": "superiority",
+              "max": 4,
+              "current": 1,
+              "refill": "short",
+              "amount": 0
+            },
+            {
+              "id": "luck",
+              "max": 3,
+              "current": 0,
+              "refill": "long",
+              "amount": 2
+            }
+          ],
+          "short_rest_seconds": 1.5999997854232788,
+          "short_rests": 0,
+          "long_rests": 0,
+          "in_combat": false
+        }
+      }
+    },
+    {
+      "name": "A frame of the rejoined player was captured",
+      "passed": true,
+      "detail": {
+        "width": 1024,
+        "height": 768,
+        "bytes": 1095471,
+        "mean_rgb": [
+          54.0,
+          74.2,
+          70.7
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "before": {
+      "guest_id": 219,
+      "state": {
+        "id": 219,
+        "spent": true,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 1,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 2
+          }
+        ],
+        "short_rest_seconds": 0.0,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": false
+      }
+    },
+    "left": true,
+    "after": {
+      "guest_id": 227,
+      "state": {
+        "id": 227,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 1,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 2
+          }
+        ],
+        "short_rest_seconds": 1.5999997854232788,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": false
+      }
+    }
+  },
+  "frame": "combat2-rejoined.png"
+}
