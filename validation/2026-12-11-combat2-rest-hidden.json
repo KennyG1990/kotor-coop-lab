@@ -1,0 +1,372 @@
+{
+  "spec": "COMBAT-2 (#185)",
+  "slice": 2,
+  "date": "20261211",
+  "tool": "tools/combat2_rest_hidden_check.py",
+  "run": "20261211T134641Z",
+  "zone": "tar_m02aa",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "A reaction set off by a reaction is refused and spends nothing",
+      "passed": true,
+      "detail": {
+        "id": 220,
+        "used": false,
+        "ok": true,
+        "ready": true,
+        "cooldown": 0.0
+      }
+    },
+    {
+      "name": "One reaction per 3 s round: the second inside the round is refused, and she is ready after it",
+      "passed": true,
+      "detail": {
+        "chain": {
+          "id": 220,
+          "used": false,
+          "ok": true,
+          "ready": true,
+          "cooldown": 0.0
+        },
+        "first": {
+          "id": 220,
+          "used": true,
+          "ok": true,
+          "ready": false,
+          "cooldown": 3.0
+        },
+        "second": {
+          "id": 220,
+          "used": false,
+          "ok": true,
+          "ready": false,
+          "cooldown": 3.0
+        },
+        "after_3s": {
+          "id": 220,
+          "ok": true,
+          "ready": true,
+          "cooldown": 0.0
+        }
+      }
+    },
+    {
+      "name": "Both pools emptied; an empty pool refuses and spends nothing",
+      "passed": true,
+      "detail": {
+        "id": 220,
+        "spent": false,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 0,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 0
+          }
+        ],
+        "short_rest_seconds": 0.0,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": false
+      }
+    },
+    {
+      "name": "Quiet seconds count toward a short rest, and a duel starts the count again",
+      "passed": true,
+      "detail": {
+        "after_45_quiet_s": {
+          "id": 220,
+          "ok": true,
+          "pools": [
+            {
+              "id": "superiority",
+              "max": 4,
+              "current": 0,
+              "refill": "short",
+              "amount": 0
+            },
+            {
+              "id": "luck",
+              "max": 3,
+              "current": 0,
+              "refill": "long",
+              "amount": 0
+            }
+          ],
+          "short_rest_seconds": 45.066322326660156,
+          "short_rests": 0,
+          "long_rests": 0,
+          "in_combat": false
+        },
+        "in_duel": {
+          "id": 220,
+          "ok": true,
+          "pools": [
+            {
+              "id": "superiority",
+              "max": 4,
+              "current": 0,
+              "refill": "short",
+              "amount": 0
+            },
+            {
+              "id": "luck",
+              "max": 3,
+              "current": 0,
+              "refill": "long",
+              "amount": 0
+            }
+          ],
+          "short_rest_seconds": 0.0,
+          "short_rests": 0,
+          "long_rests": 0,
+          "in_combat": true
+        }
+      }
+    },
+    {
+      "name": "120 quiet seconds are a short rest: the short-rest pool refills, the long-rest pool does not",
+      "passed": true,
+      "detail": {
+        "state": {
+          "id": 220,
+          "ok": true,
+          "pools": [
+            {
+              "id": "superiority",
+              "max": 4,
+              "current": 4,
+              "refill": "short",
+              "amount": 0
+            },
+            {
+              "id": "luck",
+              "max": 3,
+              "current": 0,
+              "refill": "long",
+              "amount": 0
+            }
+          ],
+          "short_rest_seconds": 1.5333331823349,
+          "short_rests": 1,
+          "long_rests": 0,
+          "in_combat": false
+        },
+        "seconds_after_combat_ended": 119.8
+      }
+    },
+    {
+      "name": "The game's own rest is the long rest: every pool refills",
+      "passed": true,
+      "detail": {
+        "id": 220,
+        "ok": true,
+        "rested": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 4,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 3,
+            "refill": "long",
+            "amount": 0
+          }
+        ],
+        "short_rest_seconds": 0.0,
+        "short_rests": 1,
+        "long_rests": 1,
+        "in_combat": false
+      }
+    },
+    {
+      "name": "A frame of the rested player was captured",
+      "passed": true,
+      "detail": {
+        "width": 1024,
+        "height": 768,
+        "bytes": 1049434,
+        "mean_rgb": [
+          51.7,
+          63.5,
+          60.4
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "reaction": {
+      "chain": {
+        "id": 220,
+        "used": false,
+        "ok": true,
+        "ready": true,
+        "cooldown": 0.0
+      },
+      "first": {
+        "id": 220,
+        "used": true,
+        "ok": true,
+        "ready": false,
+        "cooldown": 3.0
+      },
+      "second": {
+        "id": 220,
+        "used": false,
+        "ok": true,
+        "ready": false,
+        "cooldown": 3.0
+      },
+      "after_3s": {
+        "id": 220,
+        "ok": true,
+        "ready": true,
+        "cooldown": 0.0
+      }
+    },
+    "pools_empty": {
+      "id": 220,
+      "spent": false,
+      "ok": true,
+      "pools": [
+        {
+          "id": "superiority",
+          "max": 4,
+          "current": 0,
+          "refill": "short",
+          "amount": 0
+        },
+        {
+          "id": "luck",
+          "max": 3,
+          "current": 0,
+          "refill": "long",
+          "amount": 0
+        }
+      ],
+      "short_rest_seconds": 0.0,
+      "short_rests": 0,
+      "long_rests": 0,
+      "in_combat": false
+    },
+    "combat_resets": {
+      "after_45_quiet_s": {
+        "id": 220,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 0,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 0
+          }
+        ],
+        "short_rest_seconds": 45.066322326660156,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": false
+      },
+      "in_duel": {
+        "id": 220,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 0,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 0
+          }
+        ],
+        "short_rest_seconds": 0.0,
+        "short_rests": 0,
+        "long_rests": 0,
+        "in_combat": true
+      }
+    },
+    "short_rest": {
+      "state": {
+        "id": 220,
+        "ok": true,
+        "pools": [
+          {
+            "id": "superiority",
+            "max": 4,
+            "current": 4,
+            "refill": "short",
+            "amount": 0
+          },
+          {
+            "id": "luck",
+            "max": 3,
+            "current": 0,
+            "refill": "long",
+            "amount": 0
+          }
+        ],
+        "short_rest_seconds": 1.5333331823349,
+        "short_rests": 1,
+        "long_rests": 0,
+        "in_combat": false
+      },
+      "seconds_after_combat_ended": 119.8
+    },
+    "long_rest": {
+      "id": 220,
+      "ok": true,
+      "rested": true,
+      "pools": [
+        {
+          "id": "superiority",
+          "max": 4,
+          "current": 4,
+          "refill": "short",
+          "amount": 0
+        },
+        {
+          "id": "luck",
+          "max": 3,
+          "current": 3,
+          "refill": "long",
+          "amount": 0
+        }
+      ],
+      "short_rest_seconds": 0.0,
+      "short_rests": 1,
+      "long_rests": 1,
+      "in_combat": false
+    }
+  },
+  "frame": "combat2-rested.png"
+}

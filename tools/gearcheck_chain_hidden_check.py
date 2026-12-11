@@ -30,6 +30,8 @@ from kotor_player2.profile import ProfileStore  # noqa: E402
 
 HERO = 'Warden'
 ARMOR = 'g_a_class6001'
+BELT = 'g_i_belt001'
+BELT_SLOT = 10
 
 
 def main():
@@ -143,6 +145,52 @@ def main():
         check('The worn armour carries its crafted properties', bool(worn) and any(worn[0].get('customProps') or []),
               worn)
         evidence['frame'] = mmo_h._capture_png(ch, cdir, 'gearcheck_warded', run / 'gearcheck-warded.png')
+
+        # Two crafted immunity kinds at most (Ken's ruling, 2026-12-11).
+        def forge(resref, cid, name, props):
+            spec = dict(resref=resref, craft_id=cid, name=name, maker_mark='GEARCHECK-1 check', durability=100,
+                        flags=0, equip=False, props=props)
+            return daemon._sandbox_op('forge_item', HERO, base64.b64encode(json.dumps(spec).encode('utf-8')).decode('ascii'))
+
+        imm = lambda sub: dict(kind='immunity', subtype=sub)  # noqa: E731
+        try:
+            forge(BELT, f'g3{stamp[2:8]}{stamp[9:15]}', 'Overwarded Belt', [imm('fear'), imm('stun'), imm('paralysis')])
+            refused = None
+        except RuntimeError as e:
+            refused = str(e)
+        evidence['third_on_one_item'] = refused
+        check('The forge refuses a third immunity on one item', bool(refused) and 'at most 2 immunities' in refused,
+              refused)
+
+        belt = forge(BELT, f'gb{stamp[2:8]}{stamp[9:15]}', 'Steadfast Belt', [imm('fear'), imm('stun')]) or {}
+        mmo_h._pump_cluster(cluster, 0.8)
+        try:
+            belt_equip = ch.cmd(f'coopequip {BELT} {BELT_SLOT}')
+        except Exception as e:  # noqa: BLE001
+            belt_equip = f'refused: {e}'
+        mmo_h._pump_cluster(cluster, 1.5)
+        capped = daemon._sandbox_op('gear_profile', HERO) or {}
+        fear_capped = aoe('check:fear')
+        mind_capped = aoe('check:mind')
+        evidence['capped'] = dict(belt=belt, equip=belt_equip, profile=capped, check_fear=fear_capped,
+                                  check_mind=mind_capped)
+        check('Wearing four crafted immunity kinds, only the first two in slot order count (armour before belt)',
+              capped.get('crafted_immunities') == ['mind', 'poison'] and capped.get('dormant_immunities') == ['fear', 'stun']
+              and 'fear' not in (capped.get('immunities') or []) and HERO in (fear_capped.get('unprotected') or [])
+              and HERO in (mind_capped.get('protected') or []), evidence['capped'])
+
+        try:
+            off = ch.cmd('coopequip none 1')
+        except Exception as e:  # noqa: BLE001
+            off = f'refused: {e}'
+        mmo_h._pump_cluster(cluster, 1.5)
+        woke = daemon._sandbox_op('gear_profile', HERO) or {}
+        fear_woke = aoe('check:fear')
+        evidence['armour_off'] = dict(unequip=off, profile=woke, check_fear=fear_woke)
+        check('Taking the warded armour off wakes the belt\'s dormant wards',
+              woke.get('crafted_immunities') == ['fear', 'stun'] and not woke.get('dormant_immunities')
+              and 'mind' not in (woke.get('immunities') or []) and HERO in (fear_woke.get('protected') or []),
+              evidence['armour_off'])
         frame = evidence['frame']
         check('A frame of the warded player was captured',
               int(frame.get('bytes') or 0) > 25000 and max(frame.get('mean_rgb') or [0]) > 12, frame)

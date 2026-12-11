@@ -3,9 +3,9 @@
   "phase": 0,
   "date": "20261211",
   "tool": "tools/gearcheck_chain_hidden_check.py",
-  "run": "20261211T130954Z",
+  "run": "20261211T134605Z",
   "zone": "tar_m02aa",
-  "passed": 7,
+  "passed": 10,
   "failed": 0,
   "checks": [
     {
@@ -21,6 +21,8 @@
             "will": 1
           },
           "immunities": [],
+          "crafted_immunities": [],
+          "dormant_immunities": [],
           "damage_resistance": {},
           "damage_reduction": 0,
           "force_resistance": 0,
@@ -53,7 +55,7 @@
           "guest": "Warden",
           "id": 232,
           "resref": "g_a_class6001",
-          "craftId": "gc261211130954",
+          "craftId": "gc261211134605",
           "name": "Warded Combat Suit",
           "propCount": 3,
           "equipped": false,
@@ -61,15 +63,15 @@
           "attenuated": false
         },
         "equip_reply": {
-          "id": 9,
+          "id": 8,
           "cmd": "coopequip g_a_class6001 1",
           "ok": true,
           "output": [
             "coop equip slot=1 host_item=232"
           ],
-          "frame": 361,
-          "time": 6.016666980460286,
-          "tick": 180
+          "frame": 380,
+          "time": 6.3333336636424065,
+          "tick": 189
         },
         "worn": [
           {
@@ -79,7 +81,7 @@
             "stack": 1,
             "equipped": true,
             "slot": 1,
-            "craftId": "gc261211130954",
+            "craftId": "gc261211134605",
             "makerMark": "GEARCHECK-1 check",
             "durability": 100,
             "craftFlags": 0,
@@ -129,6 +131,11 @@
           "mind",
           "poison"
         ],
+        "crafted_immunities": [
+          "mind",
+          "poison"
+        ],
+        "dormant_immunities": [],
         "damage_resistance": {
           "electrical": 10
         },
@@ -209,7 +216,7 @@
           "stack": 1,
           "equipped": true,
           "slot": 1,
-          "craftId": "gc261211130954",
+          "craftId": "gc261211134605",
           "makerMark": "GEARCHECK-1 check",
           "durability": 100,
           "craftFlags": 0,
@@ -244,16 +251,164 @@
       ]
     },
     {
+      "name": "The forge refuses a third immunity on one item",
+      "passed": true,
+      "detail": "Game refused coopsandbox: Command failed: coopsandbox forge_item: a crafted item carries at most 2 immunities"
+    },
+    {
+      "name": "Wearing four crafted immunity kinds, only the first two in slot order count (armour before belt)",
+      "passed": true,
+      "detail": {
+        "belt": {
+          "ok": true,
+          "guest": "Warden",
+          "id": 233,
+          "resref": "g_i_belt001",
+          "craftId": "gb261211134605",
+          "name": "Steadfast Belt",
+          "propCount": 2,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip": {
+          "id": 10,
+          "cmd": "coopequip g_i_belt001 10",
+          "ok": true,
+          "output": [
+            "coop equip slot=10 host_item=233"
+          ],
+          "frame": 802,
+          "time": 13.366667363792658,
+          "tick": 400
+        },
+        "profile": {
+          "ok": true,
+          "id": 224,
+          "saves": {
+            "fortitude": 6,
+            "reflex": 2,
+            "will": 1
+          },
+          "immunities": [
+            "mind",
+            "poison"
+          ],
+          "crafted_immunities": [
+            "mind",
+            "poison"
+          ],
+          "dormant_immunities": [
+            "fear",
+            "stun"
+          ],
+          "damage_resistance": {
+            "electrical": 10
+          },
+          "damage_reduction": 0,
+          "force_resistance": 0,
+          "dead": false
+        },
+        "check_fear": {
+          "ok": true,
+          "protected": [],
+          "unprotected": [
+            "Warden"
+          ],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        },
+        "check_mind": {
+          "ok": true,
+          "protected": [
+            "Warden"
+          ],
+          "unprotected": [],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        }
+      }
+    },
+    {
+      "name": "Taking the warded armour off wakes the belt's dormant wards",
+      "passed": true,
+      "detail": {
+        "unequip": {
+          "id": 11,
+          "cmd": "coopequip none 1",
+          "ok": true,
+          "output": [
+            "coop equip slot=1 host_item=0"
+          ],
+          "frame": 1030,
+          "time": 17.1666675619781,
+          "tick": 514
+        },
+        "profile": {
+          "ok": true,
+          "id": 224,
+          "saves": {
+            "fortitude": 6,
+            "reflex": 2,
+            "will": 1
+          },
+          "immunities": [
+            "fear",
+            "stun"
+          ],
+          "crafted_immunities": [
+            "fear",
+            "stun"
+          ],
+          "dormant_immunities": [],
+          "damage_resistance": {},
+          "damage_reduction": 0,
+          "force_resistance": 0,
+          "dead": false
+        },
+        "check_fear": {
+          "ok": true,
+          "protected": [
+            "Warden"
+          ],
+          "unprotected": [],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        }
+      }
+    },
+    {
       "name": "A frame of the warded player was captured",
       "passed": true,
       "detail": {
         "width": 1024,
         "height": 768,
-        "bytes": 1079345,
+        "bytes": 1078362,
         "mean_rgb": [
-          54.2,
-          74.3,
-          71.2
+          53.8,
+          73.9,
+          70.9
         ]
       }
     }
@@ -269,6 +424,8 @@
           "will": 1
         },
         "immunities": [],
+        "crafted_immunities": [],
+        "dormant_immunities": [],
         "damage_resistance": {},
         "damage_reduction": 0,
         "force_resistance": 0,
@@ -297,7 +454,7 @@
         "guest": "Warden",
         "id": 232,
         "resref": "g_a_class6001",
-        "craftId": "gc261211130954",
+        "craftId": "gc261211134605",
         "name": "Warded Combat Suit",
         "propCount": 3,
         "equipped": false,
@@ -305,15 +462,15 @@
         "attenuated": false
       },
       "equip_reply": {
-        "id": 9,
+        "id": 8,
         "cmd": "coopequip g_a_class6001 1",
         "ok": true,
         "output": [
           "coop equip slot=1 host_item=232"
         ],
-        "frame": 361,
-        "time": 6.016666980460286,
-        "tick": 180
+        "frame": 380,
+        "time": 6.3333336636424065,
+        "tick": 189
       },
       "worn": [
         {
@@ -323,7 +480,7 @@
           "stack": 1,
           "equipped": true,
           "slot": 1,
-          "craftId": "gc261211130954",
+          "craftId": "gc261211134605",
           "makerMark": "GEARCHECK-1 check",
           "durability": 100,
           "craftFlags": 0,
@@ -369,6 +526,11 @@
         "mind",
         "poison"
       ],
+      "crafted_immunities": [
+        "mind",
+        "poison"
+      ],
+      "dormant_immunities": [],
       "damage_resistance": {
         "electrical": 10
       },
@@ -437,7 +599,7 @@
         "stack": 1,
         "equipped": true,
         "slot": 1,
-        "craftId": "gc261211130954",
+        "craftId": "gc261211134605",
         "makerMark": "GEARCHECK-1 check",
         "durability": 100,
         "craftFlags": 0,
@@ -469,7 +631,143 @@
           }
         ]
       }
-    ]
+    ],
+    "third_on_one_item": "Game refused coopsandbox: Command failed: coopsandbox forge_item: a crafted item carries at most 2 immunities",
+    "capped": {
+      "belt": {
+        "ok": true,
+        "guest": "Warden",
+        "id": 233,
+        "resref": "g_i_belt001",
+        "craftId": "gb261211134605",
+        "name": "Steadfast Belt",
+        "propCount": 2,
+        "equipped": false,
+        "durability": 100,
+        "attenuated": false
+      },
+      "equip": {
+        "id": 10,
+        "cmd": "coopequip g_i_belt001 10",
+        "ok": true,
+        "output": [
+          "coop equip slot=10 host_item=233"
+        ],
+        "frame": 802,
+        "time": 13.366667363792658,
+        "tick": 400
+      },
+      "profile": {
+        "ok": true,
+        "id": 224,
+        "saves": {
+          "fortitude": 6,
+          "reflex": 2,
+          "will": 1
+        },
+        "immunities": [
+          "mind",
+          "poison"
+        ],
+        "crafted_immunities": [
+          "mind",
+          "poison"
+        ],
+        "dormant_immunities": [
+          "fear",
+          "stun"
+        ],
+        "damage_resistance": {
+          "electrical": 10
+        },
+        "damage_reduction": 0,
+        "force_resistance": 0,
+        "dead": false
+      },
+      "check_fear": {
+        "ok": true,
+        "protected": [],
+        "unprotected": [
+          "Warden"
+        ],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      },
+      "check_mind": {
+        "ok": true,
+        "protected": [
+          "Warden"
+        ],
+        "unprotected": [],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      }
+    },
+    "armour_off": {
+      "unequip": {
+        "id": 11,
+        "cmd": "coopequip none 1",
+        "ok": true,
+        "output": [
+          "coop equip slot=1 host_item=0"
+        ],
+        "frame": 1030,
+        "time": 17.1666675619781,
+        "tick": 514
+      },
+      "profile": {
+        "ok": true,
+        "id": 224,
+        "saves": {
+          "fortitude": 6,
+          "reflex": 2,
+          "will": 1
+        },
+        "immunities": [
+          "fear",
+          "stun"
+        ],
+        "crafted_immunities": [
+          "fear",
+          "stun"
+        ],
+        "dormant_immunities": [],
+        "damage_resistance": {},
+        "damage_reduction": 0,
+        "force_resistance": 0,
+        "dead": false
+      },
+      "check_fear": {
+        "ok": true,
+        "protected": [
+          "Warden"
+        ],
+        "unprotected": [],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      }
+    }
   },
   "frame": "gearcheck-warded.png"
 }
