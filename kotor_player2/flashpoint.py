@@ -83,6 +83,23 @@ def fp_say(daemon, text: str) -> None:
         daemon._say(raw)
 
 
+# --- #208: the engine caps a creature's max HP at 30,000 (tune_npc; HP replicates as int16). A raid boss designed
+# above that is several bars of HP the host holds: min_one_hp keeps it standing at the end of each bar, then sethp
+# refills it, as EVENT-2's krayt hide layers do. -------------------------------------------------------------------
+HP_LAYER_CAP = 30000
+
+
+def plan_hp_layers(designed_hp: int) -> tuple[int, int]:
+    """(layers, HP per layer) for a boss designed with `designed_hp`: one layer when it fits under the cap."""
+    designed = max(1, int(designed_hp))
+    n = max(1, math.ceil(designed / HP_LAYER_CAP))
+    return n, math.ceil(designed / n)
+
+
+def _plain_boss_name(name: str) -> str:
+    return re.sub(r'\s*\([^)]*\)', '', str(name or '')).strip() or 'The boss'
+
+
 LEGENDARY_CYCLE_SEC = 9.0
 LEGENDARY_MAX_POINTS = 3
 LEGENDARY_MAX_PUSH_M = 10.0
@@ -711,6 +728,79 @@ class FlashpointEncounterManager:
         downed_map = getattr(self.daemon, '_downed_players', {}) or {}
         return bool(int(g.get('hp') or 0) <= 0 or (obj and obj.get('dead')) or (gname and gname in downed_map))
 
+    # --- #208: host-held HP layers ---
+
+    def _tune_layered_boss(self, bid, tpl, target_hp, pcount, *, target_level=None) -> int:
+        """Tune a raid boss to `target_hp`; above the engine cap the host holds it as layers. Returns one layer's HP."""
+        n, layer_hp = plan_hp_layers(target_hp)
+        kw = dict(tier='raid_boss', hp_override=layer_hp, player_count=pcount)
+        if target_level is not None:
+            kw['target_level'] = target_level
+        tuned = self.daemon._tune_npc_combat_ai(bid, tpl, **kw)
+        maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(layer_hp), HP_LAYER_CAP)
+        self.hp_layers = None
+        if n > 1:
+            try:
+                res = self.daemon._sandbox_op('min_one_hp', int(bid), 1)
+            except RuntimeError:
+                res = None
+            if isinstance(res, dict) and 'min_one_hp' in res:
+                self.hp_layers = dict(boss_id=int(bid), total=n, left=n, layer_hp=maxhp)
+            else:
+                # An engine older than min_one_hp (498e787) answers without it: one bar at the cap, as before #208.
+                kw['hp_override'] = min(int(target_hp), HP_LAYER_CAP)
+                tuned = self.daemon._tune_npc_combat_ai(bid, tpl, **kw)
+                maxhp = int(tuned) if (tuned and int(tuned) > 0) else kw['hp_override']
+        return maxhp
+
+    def _hp_layer_state(self, bid):
+        lay = getattr(self, 'hp_layers', None)
+        if isinstance(lay, dict) and bid is not None and int(lay.get('boss_id') or 0) == int(bid):
+            return lay
+        return None
+
+    def _boss_total_hp(self, bid, maxhp: int) -> int:
+        lay = self._hp_layer_state(bid)
+        return int(maxhp) * int(lay['total']) if lay else int(maxhp)
+
+    def _effective_hp(self, bid, hp: int, mhp: int) -> tuple[int, int]:
+        """(HP left, max HP) across every layer, for phase thresholds."""
+        lay = self._hp_layer_state(bid)
+        if not lay:
+            return int(hp), int(mhp)
+        per = int(lay['layer_hp'])
+        return (int(lay['left']) - 1) * per + max(0, min(per, int(hp))), int(lay['total']) * per
+
+    def _advance_hp_layer(self, bid, bobj: dict, hp: int) -> int:
+        """At the end of a layer, refill the boss for the next one; on the last, let it fall."""
+        lay = self._hp_layer_state(bid)
+        if not lay or int(lay['left']) <= 1 or int(hp) > 1:
+            return int(hp)
+        lay['left'] = int(lay['left']) - 1
+        per = int(lay['layer_hp'])
+        try:
+            self.daemon._sandbox_op('sethp', int(bid), per)
+            if lay['left'] == 1:
+                self.daemon._sandbox_op('min_one_hp', int(bid), 0)
+        except RuntimeError:
+            pass
+        bobj['hp'] = per
+        boss = self.daemon.boss or {}
+        if boss.get('ward_active'):
+            boss['ward_hp_floor'] = per
+            boss['ward_last_hp'] = per
+        name = boss.get('name') or 'The boss'
+        left = int(lay['left'])
+        more = (' This time it can fall.' if left == 1 else ' It will rise once more.' if left == 2
+                else f' It will rise {left - 1} more times.')
+        seen = f'{_plain_boss_name(name)} falls to one knee, then rises again!{more}'
+        admin = f"[RAID LAYER] {name}: a layer broke, {left} of {lay['total']} left ({per} HP each)."
+        if hasattr(self.daemon, '_callout'):
+            self.daemon._callout(seen, admin)
+        else:
+            fp_say(self.daemon, seen)
+        return per
+
     def _check_party_wipe(self, by_id: dict, clients: list, now: float) -> bool:
         if self.stage not in (1, 2, 3):
             return False
@@ -1124,7 +1214,7 @@ class FlashpointEncounterManager:
             if bid is not None and (bobj is None or bobj.get('dead')):
                 self._finish_flashpoint(clients)
             elif bobj is not None and self.daemon.boss:
-                hp = int(bobj.get('hp') or 0)
+                hp = self._advance_hp_layer(bid, bobj, int(bobj.get('hp') or 0))
                 mhp = max(self.daemon.boss['maxhp'], int(bobj.get('maxhp') or 1))
                 self.daemon.boss['maxhp'] = mhp
                 if self.daemon.boss.get('ward_active'):
@@ -1567,10 +1657,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         if res:
             cid, tpl, _ = res
             self.boss_id = int(cid)
-            tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=t_lvl,
-            )
-            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
+            maxhp = self._tune_layered_boss(self.boss_id, tpl, target_hp, pcount, target_level=t_lvl)
             try:
                 self.daemon._sandbox_op('vfx', 1011, self.boss_id)
             except Exception:
@@ -1608,7 +1695,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 duration=4.5,
             )
             fp_say(self.daemon, 
-                f'[STAR FORGE ENDGAME] Darth Malak ({maxhp} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
+                f'[STAR FORGE ENDGAME] Darth Malak ({self._boss_total_hp(self.boss_id, maxhp)} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
             )
 
     def _sever_stasis_tank(self, actor_name: str, client_entry, target_id: int, *, dark_drain: bool = False):
@@ -1772,10 +1859,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         if res:
             cid, tpl, _ = res
             self.boss_id = int(cid)
-            tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=t_lvl,
-            )
-            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
+            maxhp = self._tune_layered_boss(self.boss_id, tpl, target_hp, pcount, target_level=t_lvl)
             try:
                 self.daemon._sandbox_op('vfx', 4004, self.boss_id)
             except Exception:
@@ -1814,7 +1898,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                     kind='flashpoint', phase='awake', key='revan:star_forge', name='Darth Revan',
                     what='the Rakatan Crucible on the Star Forge has ignited and Darth Revan walks there again')
             fp_say(self.daemon, 
-                f'[SECRET BOSS SUMMONED!] DARTH REVAN — Dark Lord of the Sith ({maxhp} HP, {lvl_lbl}) takes command of the Star Forge!'
+                f'[SECRET BOSS SUMMONED!] DARTH REVAN — Dark Lord of the Sith ({self._boss_total_hp(self.boss_id, maxhp)} HP, {lvl_lbl}) takes command of the Star Forge!'
             )
 
     def _run_malak_telegraphs(self, bpos, ppts, now: float):
@@ -2077,11 +2161,12 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 mhp = max(self.daemon.boss['maxhp'], int(bobj.get('maxhp') or 1))
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
-                if self.revan_phase == 'none' and self._is_lv50_mode() and not self.phase3_shatterpoint and hp <= int(mhp * 0.33):
+                ehp, emhp = self._effective_hp(bid, hp, mhp)
+                if self.revan_phase == 'none' and self._is_lv50_mode() and not self.phase3_shatterpoint and ehp <= int(emhp * 0.33):
                     self.phase3_shatterpoint = True
                     fp_say(self.daemon, "[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
                 self._run_malak_telegraphs(bpos, ppts, now)
-                if self.revan_phase == 'none' and self.stasis_tanks and hp <= int(mhp * 0.55) and now >= self.next_drain_at:
+                if self.revan_phase == 'none' and self.stasis_tanks and ehp <= int(emhp * 0.55) and now >= self.next_drain_at:
                     tid = self.stasis_tanks.pop(0)
                     self._remove_prop(tid)
                     healed_hp = min(mhp, hp + (5500 if self._is_lv50_mode() else 3500))
@@ -2226,10 +2311,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
         if res:
             cid, tpl, _ = res
             self.boss_id = int(cid)
-            tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=50,
-            )
-            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
+            maxhp = self._tune_layered_boss(self.boss_id, tpl, target_hp, pcount, target_level=50)
             self.daemon.boss = dict(
                 name='Darth Nihilus (Lv 50)',
                 tpl=tpl,
@@ -2258,7 +2340,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 sound_entry=11, style=2, duration=4.5,
             )
             fp_say(self.daemon, 
-                f'[RAVAGER ENDGAME] Darth Nihilus ({maxhp} HP, Lv 50) manifests! Dodge Drain Life circles & share 2P Void Breach soaks!'
+                f'[RAVAGER ENDGAME] Darth Nihilus ({self._boss_total_hp(self.boss_id, maxhp)} HP, Lv 50) manifests! Dodge Drain Life circles & share 2P Void Breach soaks!'
             )
 
     def _cleanup_all_encounter_entities(self):
@@ -2363,7 +2445,8 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 mhp = max(self.daemon.boss['maxhp'], int(bobj.get('maxhp') or 1))
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
-                if not self.phase2_hunger and hp <= int(mhp * 0.50):
+                ehp, emhp = self._effective_hp(bid, hp, mhp)
+                if not self.phase2_hunger and ehp <= int(emhp * 0.50):
                     self.phase2_hunger = True
                     fp_say(self.daemon, '[PHASE 2 — FORCE HUNGER!] Nihilus devours ambient Force energy! Never soak alone!')
                 self._run_nihilus_telegraphs(bpos, ppts, now)
@@ -2472,10 +2555,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         if res:
             cid, tpl, _ = res
             self.boss_id = int(cid)
-            tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=50,
-            )
-            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
+            maxhp = self._tune_layered_boss(self.boss_id, tpl, target_hp, pcount, target_level=50)
             self.daemon.boss = dict(
                 name='Darth Traya (Lv 50)',
                 tpl=tpl,
@@ -2499,7 +2579,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 flashpoint_managed=True,
             )
             fp_say(self.daemon, 
-                f'[TRAYUS CORE ENDGAME] Darth Traya ({maxhp} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
+                f'[TRAYUS CORE ENDGAME] Darth Traya ({self._boss_total_hp(self.boss_id, maxhp)} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
             )
 
     def _cleanup_all_encounter_entities(self):
@@ -2935,10 +3015,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             cid, tpl, _ = res
             self.reborn_id = int(cid)
             self.boss_id = int(cid)
-            tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=42000, player_count=pcount, target_level=50,
-            )
-            maxhp = int(tuned) if (tuned and int(tuned) > 0) else 30000
+            maxhp = self._tune_layered_boss(self.boss_id, tpl, 42000, pcount, target_level=50)
             self.daemon.boss = dict(
                 name='Revan Reborn (Lv 50 Apex)',
                 tpl=tpl,

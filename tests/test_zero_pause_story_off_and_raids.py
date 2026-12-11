@@ -42,6 +42,8 @@ class _FakeHost:
             return {'id': 9101}
         if op == 'tune_npc':
             return {'maxhp': 42000, 'level': int(args[6]) if len(args) >= 7 else 20}
+        if op == 'min_one_hp':
+            return {'ok': True, 'id': int(args[0]), 'min_one_hp': str(args[1]) == '1'}
         if op == 'aoe_resolve':
             # Default: return 1 player inside unless mocked.
             return {'ok': True, 'hit_count': 1, 'inside_count': 1, 'hit': ['SoloHero'], 'inside': ['SoloHero'], 'missed': []}
@@ -260,18 +262,19 @@ def test_lv50_raid_encounter_managers_and_telegraph_soak_mechanics():
     eng.tick(201.5, d_tg.host.state('netstatus')['clients'])
     assert soak_state['passed'] == 1
 
-    # Soak fail punishment sends additive +heal (never overwrites max HP) and boss announcements respect 30k ceiling.
+    # Soak fail punishment sends additive +heal (never overwrites max HP). #208: a boss designed above the engine's
+    # 30k ceiling is held as layers under it, and the announcement gives the whole designed HP.
     d_sf = _FakeDaemon('raid_star_forge', 'combined')
-    d_sf._tune_npc_combat_ai = lambda *a, **k: 30000
+    d_sf._tune_npc_combat_ai = lambda *a, **k: min(int(k.get('hp_override') or 1000), 30000)
     d_sf._spawn_hostile_creature = lambda *a, **k: (777, 'n_darthmalak01', 30000)
     sf_mgr = fp_mod.create_encounter_manager(d_sf)
     sf_mgr.boss_id = 777
     sf_mgr._soak_punish_callback('Darth Malak', 1.0, 2.0, 0.0, 460, 1800)(0, 2)
     assert any(op == 'tune_npc' and args[0] == 777 and args[1] == '+1800' for op, args in d_sf.host.ops)
     sf_mgr._start_stage3()
-    assert d_sf.boss['maxhp'] == 30000
-    assert any('(30000 HP,' in m for m in d_sf.messages)
-    assert not any('(36000 HP,' in m for m in d_sf.messages)
+    assert d_sf.boss['maxhp'] == 18000                        # 36,000 designed: two layers of 18,000
+    assert any('(36000 HP,' in m for m in d_sf.messages)
+    assert any(op == 'min_one_hp' and args == (777, 1) for op, args in d_sf.host.ops)
 
 
 def test_quick_local_solo_no_story_wiring():

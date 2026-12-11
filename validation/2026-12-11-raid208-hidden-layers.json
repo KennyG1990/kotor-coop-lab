@@ -1,0 +1,205 @@
+{
+  "spec": "#208",
+  "date": "2026-12-11",
+  "tool": "tools/raid208_hidden_check.py",
+  "zone": "raid_ravager (852nih, combined)",
+  "engine": "staged play/fork build from 93a139c (2026-12-10 13:23 UTC), before 498e787 added min_one_hp",
+  "runs": [
+    {
+      "label": "layers forced on (before the old-engine fallback)",
+      "run": "20261211T113943Z",
+      "passed": 3,
+      "failed": 1,
+      "checks": [
+        {
+          "name": "The boss is held as layers under the engine cap",
+          "passed": true,
+          "detail": {
+            "boss": "Darth Nihilus (Lv 50)",
+            "designed_hp": 50000,
+            "layers": {
+              "boss_id": 292,
+              "total": 2,
+              "left": 2,
+              "layer_hp": 25650
+            },
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "engine_hp": 25650,
+            "engine_maxhp": 25650
+          }
+        },
+        {
+          "name": "A blow bigger than a layer leaves the boss standing, and the host refills it",
+          "passed": true,
+          "detail": {
+            "layer": 1,
+            "before": 25650,
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "after_blow": {
+              "hp": 25650,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 25650,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          }
+        },
+        {
+          "name": "On the last layer the boss falls and the raid moves on",
+          "passed": false,
+          "detail": {
+            "layer": 2,
+            "before": 25650,
+            "status": {
+              "hp": 1,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "after_blow": {
+              "hp": 1,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 1,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          }
+        },
+        {
+          "name": "Admins see each layer break",
+          "passed": true,
+          "detail": [
+            "[RAID LAYER] Darth Nihilus (Lv 50): a layer broke, 1 of 2 left (25650 HP each)."
+          ]
+        }
+      ],
+      "evidence": {
+        "start": {
+          "boss": "Darth Nihilus (Lv 50)",
+          "designed_hp": 50000,
+          "layers": {
+            "boss_id": 292,
+            "total": 2,
+            "left": 2,
+            "layer_hp": 25650
+          },
+          "status": {
+            "hp": 25650,
+            "maxhp": 25650,
+            "dead": false,
+            "min_one_hp": null
+          },
+          "engine_hp": 25650,
+          "engine_maxhp": 25650
+        },
+        "rounds": [
+          {
+            "layer": 1,
+            "before": 25650,
+            "status": {
+              "hp": 25650,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "after_blow": {
+              "hp": 25650,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 25650,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          },
+          {
+            "layer": 2,
+            "before": 25650,
+            "status": {
+              "hp": 1,
+              "maxhp": 25650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "after_blow": {
+              "hp": 1,
+              "dead": false
+            },
+            "after_tick": {
+              "hp": 1,
+              "dead": false
+            },
+            "layers_left": 1,
+            "stage": 3
+          }
+        ],
+        "admin_lines": [
+          "[RAID LAYER] Darth Nihilus (Lv 50): a layer broke, 1 of 2 left (25650 HP each)."
+        ]
+      }
+    },
+    {
+      "label": "with the old-engine fallback",
+      "run": "20261211T114321Z",
+      "passed": 1,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "An engine without min_one_hp keeps one bar at the cap",
+          "passed": true,
+          "detail": {
+            "boss": "Darth Nihilus (Lv 50)",
+            "designed_hp": 50000,
+            "layers": {},
+            "status": {
+              "hp": 30650,
+              "maxhp": 30650,
+              "dead": false,
+              "min_one_hp": null
+            },
+            "engine_hp": 30650,
+            "engine_maxhp": 30650
+          }
+        }
+      ],
+      "evidence": {
+        "start": {
+          "boss": "Darth Nihilus (Lv 50)",
+          "designed_hp": 50000,
+          "layers": {},
+          "status": {
+            "hp": 30650,
+            "maxhp": 30650,
+            "dead": false,
+            "min_one_hp": null
+          },
+          "engine_hp": 30650,
+          "engine_maxhp": 30650
+        },
+        "engine_has_min_one_hp": false
+      }
+    }
+  ],
+  "notes": [
+    "Run 1 forced layers on the staged engine. A 99,999 blow left Darth Nihilus at 1 HP, and the host refilled him for the second layer (sethp works). On the last layer the same blow left him at 1 HP again, because this engine build has no min_one_hp op: npc_status returns no min_one_hp field. The first layer only held because the retail template keeps him at 1 HP.",
+    "Fix: a boss is only layered when the engine answers min_one_hp. An older engine keeps one bar at the cap, as before #208. Run 2 confirms this on the staged engine: one bar of 30,650 HP (the engine adds about 650 at level 50).",
+    "Full layered play, including the last layer falling, needs an engine built from 498e787 or later staged in play/fork. The krayt hunt's hide layers (EVENT-2) need the same build."
+  ]
+}

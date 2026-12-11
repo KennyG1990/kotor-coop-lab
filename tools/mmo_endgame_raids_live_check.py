@@ -172,7 +172,7 @@ def main():
             and not ds_sf_c.get('movie')
             and ds_sf_h.get('conversation') is None
             and int(sf_fp.stage) == 3
-            and int(sf_boss.get('maxhp') or 0) >= 30000
+            and sf_fp._boss_total_hp(sf_fp.boss_id, int(sf_boss.get('maxhp') or 0)) >= 30000   # #208: layers
             and len(getattr(sf_fp, 'stasis_tanks', ())) == 2
             and shots['star_forge']['bytes'] > 25000
             and max(shots['star_forge']['mean_rgb']) > 10,
@@ -234,7 +234,7 @@ def main():
             and ds_rv_c.get('conversation') is None
             and not ds_rv_c.get('movie')
             and ds_rv_h.get('conversation') is None
-            and int(rv_boss.get('maxhp') or 0) >= 30000
+            and rv_fp._boss_total_hp(rv_fp.boss_id, int(rv_boss.get('maxhp') or 0)) >= 30000   # #208: layers
             and 'nihilus' in str(rv_boss.get('name') or '').lower()
             and int(rv_fp.stage) == 1
             and rv_daemon.boss is None
@@ -283,7 +283,7 @@ def main():
             and not ds_tr_c.get('movie')
             and ds_tr_h.get('conversation') is None
             and bool(sion_id)
-            and int(tr_boss.get('maxhp') or 0) >= 30000
+            and tr_fp._boss_total_hp(tr_fp.boss_id, int(tr_boss.get('maxhp') or 0)) >= 30000   # #208: layers
             and 'traya' in str(tr_boss.get('name') or '').lower()
             and saber_count == 3
             and int(tr_fp.stage) == 1
