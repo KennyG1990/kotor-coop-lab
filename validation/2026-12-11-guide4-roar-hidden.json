@@ -1,0 +1,166 @@
+{
+  "spec": "GUIDE-4 sound op (#269)",
+  "date": "20261211",
+  "tool": "tools/guide4_roar_hidden_check.py",
+  "run": "20261211T161716Z",
+  "zone": "tat_m18aa",
+  "passed": 4,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "the stirring krayt shakes Near and plays its roar at Near's feet; the host names Near as hearing it",
+      "passed": true,
+      "detail": {
+        "sounds": [
+          {
+            "args": [
+              "sound",
+              "c_kraytdrg_bat1",
+              "190.85",
+              "178.88",
+              "25.43",
+              "4",
+              "100"
+            ],
+            "res": {
+              "ok": true,
+              "sound": "c_kraytdrg_bat1",
+              "radius": 4.0,
+              "loudness": 100,
+              "heard": [
+                "Near"
+              ]
+            }
+          }
+        ],
+        "cues": [
+          {
+            "kind": "tremor",
+            "player": "Near",
+            "row": 6002,
+            "id": "krayt:roarcheck",
+            "zone": "tat_m18aa"
+          },
+          {
+            "kind": "roar",
+            "player": "Near",
+            "sound": "c_kraytdrg_bat1",
+            "loudness": 100,
+            "id": "krayt:roarcheck",
+            "zone": "tat_m18aa"
+          }
+        ],
+        "near_cues": [
+          {
+            "tick": 856,
+            "category": "world",
+            "resref": "c_kraytdrg_bat1"
+          }
+        ],
+        "far_cues": [],
+        "before": {
+          "Near": 0,
+          "Far": 0
+        }
+      }
+    },
+    {
+      "name": "Near's own game played the roar (its sound-cue log)",
+      "passed": true,
+      "detail": {
+        "before": 0,
+        "after": 1,
+        "cues": [
+          {
+            "tick": 856,
+            "category": "world",
+            "resref": "c_kraytdrg_bat1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Far, 40 m off, did not hear that roar",
+      "passed": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "name": "an unknown sound and a negative reach are refused",
+      "passed": true,
+      "detail": {
+        "unknown sound": {
+          "error": "Game refused coopsandbox: Command failed: coopsandbox sound: unknown sound"
+        },
+        "negative reach": {
+          "error": "Game refused coopsandbox: Command failed: coopsandbox sound: invalid arguments"
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "tick": {
+      "sounds": [
+        {
+          "args": [
+            "sound",
+            "c_kraytdrg_bat1",
+            "190.85",
+            "178.88",
+            "25.43",
+            "4",
+            "100"
+          ],
+          "res": {
+            "ok": true,
+            "sound": "c_kraytdrg_bat1",
+            "radius": 4.0,
+            "loudness": 100,
+            "heard": [
+              "Near"
+            ]
+          }
+        }
+      ],
+      "cues": [
+        {
+          "kind": "tremor",
+          "player": "Near",
+          "row": 6002,
+          "id": "krayt:roarcheck",
+          "zone": "tat_m18aa"
+        },
+        {
+          "kind": "roar",
+          "player": "Near",
+          "sound": "c_kraytdrg_bat1",
+          "loudness": 100,
+          "id": "krayt:roarcheck",
+          "zone": "tat_m18aa"
+        }
+      ],
+      "near_cues": [
+        {
+          "tick": 856,
+          "category": "world",
+          "resref": "c_kraytdrg_bat1"
+        }
+      ],
+      "far_cues": [],
+      "before": {
+        "Near": 0,
+        "Far": 0
+      }
+    },
+    "refusals": {
+      "unknown sound": {
+        "error": "Game refused coopsandbox: Command failed: coopsandbox sound: unknown sound"
+      },
+      "negative reach": {
+        "error": "Game refused coopsandbox: Command failed: coopsandbox sound: invalid arguments"
+      }
+    }
+  }
+}
