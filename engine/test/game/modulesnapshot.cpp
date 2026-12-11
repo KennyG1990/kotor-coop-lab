@@ -400,6 +400,50 @@ TEST_F(SnapshotFixture, k1_active_member_exclusion_is_unchanged) {
     EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
 }
 
+TEST_F(SnapshotFixture, a_saved_creature_keeps_its_spent_charge_pools) {
+    auto worldCreature = game.newCreature();
+    worldCreature->setTag("pooled");
+    worldCreature->setChargePool("superiority", 4, sw5e::RestKind::Short, 0);
+    worldCreature->setChargePool("luck", 3, sw5e::RestKind::Long, 2);
+    ASSERT_TRUE(worldCreature->spendCharge("superiority", 3));
+    TestGameModule::addSnapshotObject(*area, worldCreature);
+    auto plain = game.newCreature();
+    plain->setTag("plain");
+    TestGameModule::addSnapshotObject(*area, plain);
+
+    auto saved = ModuleSnapshotBuilder(game, "module_pools").build();
+    ASSERT_TRUE(saved) << saved.message;
+    std::shared_ptr<Gff> pooledRecord;
+    std::shared_ptr<Gff> plainRecord;
+    for (const auto &record : saved.snapshot->git->getList("Creature List")) {
+        if (record->getString("Tag") == "pooled") {
+            pooledRecord = record;
+        } else if (record->getString("Tag") == "plain") {
+            plainRecord = record;
+        }
+    }
+    ASSERT_TRUE(pooledRecord);
+    ASSERT_TRUE(plainRecord);
+    EXPECT_TRUE(plainRecord->getList("COOPChargePools").empty()) << "a creature without pools writes no list";
+    auto pools = pooledRecord->getList("COOPChargePools");
+    ASSERT_EQ(2u, pools.size());
+    EXPECT_EQ("superiority", pools[0]->getString("Id"));
+    EXPECT_EQ(4u, pools[0]->getUint("Max"));
+    EXPECT_EQ(1u, pools[0]->getUint("Current"));
+    EXPECT_EQ(0u, pools[0]->getUint("Refill"));
+    EXPECT_EQ(1u, pools[1]->getUint("Refill"));
+    EXPECT_EQ(2u, pools[1]->getUint("Amount"));
+
+    auto loaded = game.newCreature();
+    loaded->deserialize(*pooledRecord, SerializedIdentityContext::moduleGraph("module_pools"));
+    ASSERT_TRUE(loaded->chargePool("superiority"));
+    EXPECT_EQ(1, loaded->chargePool("superiority")->current) << "loading a save does not refill a pool";
+    EXPECT_EQ(sw5e::RestKind::Short, loaded->chargePool("superiority")->refill);
+    ASSERT_TRUE(loaded->chargePool("luck"));
+    EXPECT_EQ(3, loaded->chargePool("luck")->current);
+    EXPECT_EQ(2, loaded->chargePool("luck")->refillAmount);
+}
+
 TEST_F(SnapshotFixture, a_shepard_cameo_is_never_saved) {
     auto cameo = game.newCreature();
     cameo->setTag("coop_cameo");
