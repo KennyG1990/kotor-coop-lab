@@ -4413,6 +4413,65 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "";
     }
 
+    if (op == "sound") {
+        // GUIDE-4 (#269): a sound at a place, heard by the players near it (a distant roar, a siren).
+        if (args.size() < 6) {
+            return "Usage: coopsandbox sound <resref> <x> <y> <z> <radius_m|0 for the whole area> [loudness_percent]";
+        }
+        std::string resRef(boost::to_lower_copy(args[1]));
+        bool validName = !resRef.empty() && resRef.size() <= 16 &&
+                         std::all_of(resRef.begin(), resRef.end(), [](char c) {
+                             return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-';
+                         });
+        float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f;
+        int loudness = 100;
+        auto number = [](const std::string &text, float &value) {
+            try {
+                size_t used = 0;
+                value = std::stof(text, &used);
+                return used == text.size() && std::isfinite(value);
+            } catch (...) {
+                return false;
+            }
+        };
+        if (!validName || !number(args[2], x) || !number(args[3], y) || !number(args[4], z) ||
+            !number(args[5], radius) || radius < 0.0f || radius > net::kMaxSoundRadius ||
+            (args.size() >= 7 && (!parseInt(args[6], loudness) || loudness < 1 || loudness > 100))) {
+            return "coopsandbox sound: invalid arguments";
+        }
+        if (!_game._services.resource.audioClips.get(resRef)) {
+            return "coopsandbox sound: unknown sound";
+        }
+        glm::vec3 at(x, y, z);
+        boost::json::array heard;
+        for (auto &[connection, client] : _clients) {
+            if (!client.guestId) {
+                continue;
+            }
+            auto guest = _game.getObjectById(client.guestId);
+            if (guest && (radius <= 0.0f || glm::distance(guest->position(), at) <= radius)) {
+                heard.emplace_back(client.name);
+            }
+        }
+        if (!_config.dedicated) {
+            auto leader = _game.party().getLeader();
+            if (leader && (radius <= 0.0f || glm::distance(leader->position(), at) <= radius)) {
+                float gain = loudness / 100.0f;
+                if (radius > 0.0f) {
+                    gain *= 1.0f - 0.7f * glm::distance(leader->position(), at) / radius;
+                }
+                _game.playSoundCue("world", resRef, std::nullopt, audio::AudioType::Sound, false, gain);
+            }
+        }
+        onSoundAt(resRef, at, radius, loudness);
+        out["ok"] = true;
+        out["sound"] = resRef;
+        out["radius"] = radius;
+        out["loudness"] = loudness;
+        out["heard"] = std::move(heard);
+        return "";
+    }
+
     if (op == "npc_bark") {
         if (args.size() < 6) {
             return "Usage: coopsandbox npc_bark <obj_id> <sound_entry> <style> <duration> <text...>";

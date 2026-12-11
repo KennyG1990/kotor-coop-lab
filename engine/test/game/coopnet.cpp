@@ -1354,6 +1354,26 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     EXPECT_EQ(2, batches[0].events[0].flags);
 }
 
+TEST_F(CoopSessionTest, a_sound_at_a_place_goes_to_guests_as_an_event) {
+    // GUIDE-4 (#269): `coopsandbox sound` queues this; each guest plays it if near enough.
+    _client.send(hello());
+    exchange();
+    tick();
+    _session->onSoundAt("as_an_kraytroar", glm::vec3(10.0f, 20.0f, 1.0f), 300.0f, 70);
+    _client.inbox.clear();
+    tick();
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(1u, batches[0].events.size());
+    const auto &event = batches[0].events[0];
+    EXPECT_EQ(net::EventKind::SoundAt, event.kind);
+    EXPECT_EQ("as_an_kraytroar", event.sound);
+    EXPECT_EQ(10.0f, event.location.x);
+    EXPECT_EQ(20.0f, event.location.y);
+    EXPECT_EQ(300.0f, event.facing);
+    EXPECT_EQ(70, event.flags);
+}
+
 TEST_F(CoopSessionTest, a_beam_event_names_its_source_so_guests_can_draw_it) {
     // Design note v14_programmed_effects, section 6.
     _client.send(hello());
@@ -6867,6 +6887,37 @@ TEST_F(CoopNetTest, host_sandbox_perk_validates_args_and_unknown_player) {
 
     std::string errMissing = hostSession->hostSandboxOp({"perk", "MissingPlayer", "84", "-", "0"}, out);
     EXPECT_EQ("no such player", errMissing);
+}
+
+TEST_F(CoopNetTest, host_sandbox_sound_validates_its_arguments) {
+    // GUIDE-4 (#269).
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-sound";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    EXPECT_NE(std::string::npos, hostSession->hostSandboxOp({"sound", "roar"}, out).find("Usage: coopsandbox sound"));
+    const std::vector<std::vector<std::string>> bad {
+        {"sound", "roar!", "0", "0", "0", "10"},
+        {"sound", std::string(17, 'a'), "0", "0", "0", "10"},
+        {"sound", "roar", "nan", "0", "0", "10"},
+        {"sound", "roar", "1x", "0", "0", "10"},
+        {"sound", "roar", "0", "0", "0", "-1"},
+        {"sound", "roar", "0", "0", "0", "1001"},
+        {"sound", "roar", "0", "0", "0", "10", "0"},
+        {"sound", "roar", "0", "0", "0", "10", "101"},
+    };
+    for (const auto &args : bad) {
+        EXPECT_EQ("coopsandbox sound: invalid arguments", hostSession->hostSandboxOp(args, out)) << args[1] << " " << args[2];
+    }
+    EXPECT_EQ("coopsandbox sound: unknown sound",
+              hostSession->hostSandboxOp({"sound", "no_such_sound", "0", "0", "0", "10"}, out));
 }
 
 TEST_F(CoopNetTest, host_sandbox_abort_dialog_noop_when_idle) {

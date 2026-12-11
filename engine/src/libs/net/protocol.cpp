@@ -84,7 +84,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::ReviveChannel);
+           value <= static_cast<uint8_t>(EventKind::SoundAt);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -1171,6 +1171,12 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u8(event.flags);
             w.f32(event.facing);
             break;
+        case EventKind::SoundAt:
+            w.str(event.sound);
+            writeVec3(w, event.location);
+            w.f32(event.facing);
+            w.u8(event.flags);
+            break;
         }
     }
     return w.take();
@@ -1256,6 +1262,17 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.facing = r.f32();
             if (event.a == 0 || event.b == 0 || event.flags > 2 || !std::isfinite(event.facing) ||
                 event.facing < 0.0f || event.facing > 1.0f) {
+                return false;
+            }
+            break;
+        case EventKind::SoundAt:
+            event.sound = r.str();
+            event.location = readVec3(r);
+            event.facing = r.f32();
+            event.flags = r.u8();
+            if (!validResRef(event.sound) || !std::isfinite(event.location.x) || !std::isfinite(event.location.y) ||
+                !std::isfinite(event.location.z) || !std::isfinite(event.facing) || event.facing < 0.0f ||
+                event.facing > kMaxSoundRadius || event.flags < 1 || event.flags > 100) {
                 return false;
             }
             break;

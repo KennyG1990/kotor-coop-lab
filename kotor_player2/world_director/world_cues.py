@@ -136,18 +136,37 @@ class WorldCuesMixin:
             if felt and now >= self._next_tremor_at.get(pname, 0.0):
                 how, item = max(felt, key=lambda f: (f[0] == 'heavy', f[1].get('priority', 0)))
                 self._next_tremor_at[pname] = now + self.rng.uniform(*news_mod.TREMOR_GAP_SEC)
-                self._shake_player(pname, heavy=how == 'heavy', item=item)
+                self._shake_player(pname, heavy=how == 'heavy', item=item, pos=g.get('position'))
             for item in items:
                 if 'call' in news_mod.cues_for(item, zid):
                     self._maybe_event_call(pname, c, item, now)
 
-    def _shake_player(self, pname: str, *, heavy: bool, item: dict) -> bool:
+    def _shake_player(self, pname: str, *, heavy: bool, item: dict, pos=None) -> bool:
         row = news_mod.SHAKE_HEAVY if heavy else news_mod.SHAKE_LIGHT
         try:
             self._sandbox_op('vfx', row, pname)
         except RuntimeError:
             return False
         self._cue_log(kind='tremor', player=pname, row=row, id=item.get('id'), zone=self.zone.zone_id)
+        self._roar_at(pname, item, 'heavy' if heavy else 'light', pos)
+        return True
+
+    def _roar_at(self, pname: str, item: dict, how: str, pos) -> bool:
+        """The tremor's sound, at the player's feet (GUIDE-4 #269). An engine without the op just stays quiet."""
+        sound = news_mod.sound_for(item, how)
+        try:
+            x, y, z = (float(v) for v in (pos or ())[:3])
+        except (TypeError, ValueError):
+            return False
+        if not sound:
+            return False
+        try:
+            self._sandbox_op('sound', sound[0], f'{x:.2f}', f'{y:.2f}', f'{z:.2f}', f'{news_mod.SOUND_REACH_M:g}',
+                             sound[1])
+        except RuntimeError:
+            return False
+        self._cue_log(kind='roar', player=pname, sound=sound[0], loudness=sound[1], id=item.get('id'),
+                      zone=self.zone.zone_id)
         return True
 
     def _news_remark(self, speaker: dict) -> str:

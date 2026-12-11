@@ -85,6 +85,14 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(news_mod.cues_for(k, 'manm26aa'), set())          # another planet hears nothing
         self.assertEqual(news_mod.tremor_for(dict(k, phase='fallen'), 'tat_m18aa'), '')
 
+    def test_only_the_krayt_roars_loud_close_faint_far(self):
+        k = _item()
+        self.assertEqual(news_mod.sound_for(k, 'heavy'), (news_mod.ROAR_SOUND, 100))
+        self.assertEqual(news_mod.sound_for(k, 'light'), (news_mod.ROAR_SOUND, 40))
+        self.assertIsNone(news_mod.sound_for(k, ''))
+        self.assertIsNone(news_mod.sound_for(_item('boss', 'tar_m03aa', 'awake'), 'heavy'))
+        self.assertLessEqual(len(news_mod.ROAR_SOUND), 16)
+
     def test_a_boss_is_felt_by_its_footfalls_closer_is_harder(self):
         b = _item('boss', 'tar_m03aa', 'awake', pos=(100.0, 100.0, 0.0), name='Swoop Syndicate Enforcer')
         self.assertEqual(news_mod.tremor_for(b, 'tar_m03aa', (110.0, 100.0, 0.0)), 'heavy')
@@ -167,6 +175,10 @@ class ServerCueTests(unittest.TestCase):
                                           what='something enormous is moving deep under the Dune Sea'))
             daemon._tick_world_cues(1000.0, host.clients)
             self.assertIn(('vfx', news_mod.SHAKE_LIGHT, 'Aria'), ops)
+            # ...and heard: a faint roar at Aria's feet (GUIDE-4 #269).
+            roars = [o for o in ops if o[0] == 'sound']
+            self.assertEqual(len(roars), 1, ops)
+            self.assertEqual((roars[0][1], roars[0][-1]), (news_mod.ROAR_SOUND, news_mod.ROAR_LOUDNESS['light']))
             line = daemon._ambient_event_remark(daemon._hub_greeter())
             self.assertIn('Dune Sea', line)
             self.assertLessEqual(len(line), news_mod.BARK_MAX)
@@ -235,6 +247,7 @@ class ServerCueTests(unittest.TestCase):
             daemon._next_tremor_at.clear()        # the boot tick ran on the real clock
             daemon._tick_world_cues(2000.0, host.clients)
             self.assertIn(('vfx', news_mod.SHAKE_HEAVY, 'Aria'), ops)
+            self.assertFalse([o for o in ops if o[0] == 'sound'])     # a boss's footfalls make no roar
             aria['position'] = [boss['anchor'][0] + 400.0, boss['anchor'][1], boss['anchor'][2]]
             daemon._next_tremor_at.clear()
             ops.clear()

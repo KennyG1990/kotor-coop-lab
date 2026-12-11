@@ -2137,6 +2137,19 @@ void CoopSession::onVisualEffectBegin(const std::shared_ptr<VisualEffectPresente
     _hostVfx.push_back({event.handle, request});
 }
 
+void CoopSession::onSoundAt(const std::string &resRef, const glm::vec3 &position, float radius, int gainPercent) {
+    if (!isHost() || resRef.empty() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::SoundAt;
+    event.sound = resRef;
+    event.location = {position.x, position.y, position.z};
+    event.facing = std::clamp(radius, 0.0f, net::kMaxSoundRadius);
+    event.flags = static_cast<uint8_t>(std::clamp(gainPercent, 1, 100));
+    _pendingEvents.push_back(event);
+}
+
 void CoopSession::onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss) {
     if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2) {
         return;
@@ -3976,6 +3989,25 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
                 }
             }
         }
+        break;
+    }
+    case net::EventKind::SoundAt: {
+        // Heard as a cue, not from a point: a roar 300 m off must still carry, so it fades with distance in
+        // loudness (to 30% at the edge) instead of through the 3D falloff.
+        float gain = event.flags / 100.0f;
+        if (event.facing > 0.0f) {
+            auto leader = _game.party().getLeader();
+            if (!leader) {
+                break;
+            }
+            glm::vec3 at(event.location.x, event.location.y, event.location.z);
+            float distance = glm::distance(leader->position(), at);
+            if (distance > event.facing) {
+                break;
+            }
+            gain *= 1.0f - 0.7f * distance / event.facing;
+        }
+        _game.playSoundCue("world", event.sound, std::nullopt, audio::AudioType::Sound, false, gain);
         break;
     }
     }

@@ -274,6 +274,48 @@ TEST(NetRoundTrip, event_batch_with_every_kind) {
     expectRoundTrip(EventBatch {}, "no events");
 }
 
+TEST(NetRoundTrip, a_sound_at_a_place_roundtrips_and_refuses_bad_values) {
+    // GUIDE-4 (#269): a roar or a siren heard near a place.
+    EventBatch b;
+    b.tick = 7;
+    NetEvent e;
+    e.kind = EventKind::SoundAt;
+    e.sound = "as_an_kraytroar";
+    e.location = {120.5f, -40.0f, 3.0f};
+    e.facing = 300.0f;
+    e.flags = 80;
+    b.events.push_back(e);
+    expectRoundTrip(b, "sound at a place");
+    EventBatch out;
+    ASSERT_TRUE(decode(encode(b), out));
+    ASSERT_EQ(1u, out.events.size());
+    EXPECT_EQ("as_an_kraytroar", out.events[0].sound);
+    EXPECT_EQ(120.5f, out.events[0].location.x);
+    EXPECT_EQ(300.0f, out.events[0].facing);
+    EXPECT_EQ(80, out.events[0].flags);
+
+    EventBatch whole = b;
+    whole.events[0].facing = 0.0f; // the whole area
+    whole.events[0].flags = 1;
+    expectRoundTrip(whole, "sound over the whole area, quietest");
+
+    auto refused = [&](auto change, const char *what) {
+        EventBatch bad = b;
+        change(bad.events[0]);
+        EventBatch o;
+        EXPECT_FALSE(decode(encode(bad), o)) << what;
+    };
+    refused([](NetEvent &x) { x.sound.clear(); }, "no sound");
+    refused([](NetEvent &x) { x.sound = std::string(17, 'a'); }, "a name over 16 characters");
+    refused([](NetEvent &x) { x.sound = "roar!"; }, "a name with a stray character");
+    refused([](NetEvent &x) { x.facing = -1.0f; }, "a negative reach");
+    refused([](NetEvent &x) { x.facing = kMaxSoundRadius + 1.0f; }, "past the farthest reach");
+    refused([](NetEvent &x) { x.facing = std::numeric_limits<float>::quiet_NaN(); }, "no reach");
+    refused([](NetEvent &x) { x.flags = 0; }, "silent");
+    refused([](NetEvent &x) { x.flags = 101; }, "louder than full");
+    refused([](NetEvent &x) { x.location.y = std::numeric_limits<float>::infinity(); }, "nowhere");
+}
+
 TEST(NetRoundTrip, snapshot_ack) {
     expectRoundTrip(SnapshotAck {UINT32_MAX, UINT32_MAX}, "max ack");
     expectRoundTrip(SnapshotAck {0, 1}, "smallest ack");
@@ -961,6 +1003,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         event.flags = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
+        // A SoundAt event must name its sound, so this bare one is refused like an unknown kind.
         EXPECT_EQ(value >= 1 && value <= static_cast<int>(EventKind::ReviveChannel), decode(encode(batch), batchOut)) << "event kind " << value;
 
         ReadyCheck check;

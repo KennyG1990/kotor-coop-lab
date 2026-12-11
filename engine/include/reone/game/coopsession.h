@@ -229,6 +229,8 @@ public:
     bool interceptClick(const std::shared_ptr<Object> &object);
     /** Host: a visual effect started; replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
+    /** Host: every guest within `radius` metres of `position` (0: the whole area) hears `resRef` (GUIDE-4). */
+    void onSoundAt(const std::string &resRef, const glm::vec3 &position, float radius, int gainPercent);
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /** Host: a combat attack or deflection landed (for client 3D audio sync). */

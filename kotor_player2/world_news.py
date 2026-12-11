@@ -29,6 +29,11 @@ from pathlib import Path
 SHAKE_HEAVY = 6002          # visualeffects.2da VFX_IMP_SCREEN_SHAKE: shaketype 2, 1 s, no model
 SHAKE_LIGHT = 6003          # visualeffects.2da VFX_IMP_OVERKILL: shaketype 1
 SHAKE_REACH_M = 30.0        # the engine shakes cameras within this distance of the effect
+# GUIDE-4 (#269): what a tremor sounds like (`coopsandbox sound`). The krayt's battle cry is a stock creature sound;
+# a heavy tremor is close (full loudness), a light one is the next zone over (faint).
+ROAR_SOUND = 'c_kraytdrg_bat1'
+ROAR_LOUDNESS = {'heavy': 100, 'light': 40}
+SOUND_REACH_M = 4.0         # played at the player's feet: the one feeling the tremor hears it, and whoever stands by
 
 PRIORITY = {'krayt': 90, 'boss': 80, 'flashpoint': 70, 'galaxy_event': 60, 'rift': 55, 'conquest': 40}
 DEFAULT_TTL = {'krayt': 1800.0, 'boss': 1800.0, 'flashpoint': 1200.0, 'galaxy_event': 900.0, 'rift': 900.0,
@@ -139,6 +144,13 @@ def tremor_for(item: dict, zone_id: str, player_pos=None) -> str:
     if d <= FOOTFALL_HEAVY_M:
         return 'heavy'
     return 'light' if d <= FOOTFALL_LIGHT_M else ''
+
+
+def sound_for(item: dict, how: str):
+    """(resref, loudness percent) heard with a tremor of strength `how` from item, or None."""
+    if not item or how not in ROAR_LOUDNESS or item.get('kind') != 'krayt':
+        return None
+    return ROAR_SOUND, ROAR_LOUDNESS[how]
 
 
 def lead_item(items, zone_id: str):

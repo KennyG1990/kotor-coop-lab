@@ -443,8 +443,13 @@ enum class EventKind : uint8_t {
     CombatHit = 4,     // a: attacker, b: target, location: hit pos, flags: bit0 ranged, bit1 landed, bit2 deflected, bit3 parried, bit4 crit
     SaberThrow = 5,    // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
     ForceBlades = 6,   // a: caster, flags: bladeCount (0-3, 0=clear), facing: durationSec
-    ReviveChannel = 7  // a: rescuer, b: downed ally, flags: 0 cancel | 1 active | 2 complete, facing: progress 0..1
+    ReviveChannel = 7, // a: rescuer, b: downed ally, flags: 0 cancel | 1 active | 2 complete, facing: progress 0..1
+    SoundAt = 8        // sound: resref, location: where, facing: heard within this many metres (0: the whole area),
+                       // flags: loudness in percent (1-100)
 };
+
+/** The farthest a SoundAt event may reach, in metres. */
+constexpr float kMaxSoundRadius = 1000.0f;
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
 constexpr uint8_t kMaxVfxBodyNode = 4;
@@ -458,6 +463,7 @@ struct NetEvent {
     Vec3 location;
     float facing {0.0f};
     uint8_t flags {0};
+    std::string sound; // SoundAt only: the sound's resref
 };
 
 /**
