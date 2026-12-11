@@ -126,8 +126,17 @@ class PlayerRecordsMixin:
         try:
             res = self._sandbox_op('vault_import', name, tok, b64)
             return bool((res or {}).get('ok', True))
-        except Exception:
+        except Exception as exc:
+            self._log_vault_refusal(name, exc)
             return False
+
+    def _log_vault_refusal(self, name: str, exc: Exception) -> None:
+        """#275: the world refused the saved character, so the player arrives with a fresh one. Admins hear why."""
+        why = str(exc or '').rsplit('vault_import:', 1)[-1].strip() or 'no reason given'
+        log_admin = getattr(self, '_log_admin', None)
+        if callable(log_admin):
+            log_admin(f"[VAULT] {self.zone.zone_id} refused {name}'s saved character ({why[:100]}); "
+                      'they arrive with a fresh one.')
 
     def _players_path(self):
         return self.server_dir / 'players.json'

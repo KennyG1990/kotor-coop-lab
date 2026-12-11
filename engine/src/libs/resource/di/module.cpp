@@ -63,7 +63,10 @@ void ResourceModule::init() {
         loadtelemetry::emitStage("merge_2da", "", "merging KotOR I + II 2DA tables");
         _k2DataTwoDas = std::make_unique<TwoDAs>(*_k2DataResources);
         _mergedTwoDas = std::make_unique<K2MergedTwoDAs>(*_twoDas, *_k2DataTwoDas);
-    } else if (_gameId == GameID::KotOR) {
+    } else {
+        // Our own power rows for a game without the merge: K1's forms and
+        // Wave 2 rows, or K2's Wave 2 rows (K2 has its forms). Without them a
+        // K2 world refuses a character who learned a Wave 2 power (#275).
         loadtelemetry::emitStage("merge_2da", "", "applying standalone forms 2DA table");
         _standaloneFormsTwoDas = std::make_unique<StandaloneFormsTwoDAs>(*_twoDas);
     }

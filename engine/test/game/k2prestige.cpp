@@ -580,6 +580,39 @@ TEST(K2Forms, standalone_forms_injects_258_to_268_without_k2_merge) {
     }
 }
 
+TEST(K2Forms, kotor2_table_gets_wave2_rows_and_keeps_its_own_forms) {
+    // #275: a KotOR II world must know powers 300..311, or it refuses a
+    // character who learned one. Its own rows, forms included, stay as they are.
+    struct StubTwoDAs : public resource::ITwoDAs {
+        void clear() override {}
+        std::shared_ptr<resource::TwoDA> get(const std::string &key) override {
+            return key == "spells" ? base : nullptr;
+        }
+        std::shared_ptr<resource::TwoDA> base;
+    } k2;
+
+    resource::TwoDA::Builder b;
+    b.columns({"label", "name", "spelldesc", "iconresref", "usertype", "forcepoints", "pips", "prerequisites", "hostilesetting", "conjtime", "casttime"});
+    for (int i = 0; i < 282; ++i) {
+        b.row({"K2_SPELL_" + std::to_string(i), std::to_string(i), std::to_string(i), "", "1", "10", "1", "****", "0", "0", "0"});
+    }
+    k2.base = b.build();
+
+    resource::StandaloneFormsTwoDAs wrapped(k2);
+    auto spells = wrapped.get("spells");
+    ASSERT_NE(nullptr, spells);
+    EXPECT_EQ(312, spells->getRowCount());
+    for (int row : {0, forms::kShiiCho, forms::kMastery, 281}) {
+        EXPECT_EQ("K2_SPELL_" + std::to_string(row), spells->getString(row, "label"));
+        EXPECT_EQ(row, spells->getInt(row, "name", -1));
+    }
+    EXPECT_EQ("SW_TACTICAL_ROLL", spells->getString(tactical_abilities::kTacticalRoll, "label"));
+    EXPECT_EQ("SW_VOID_DRAIN", spells->getString(tactical_abilities::kVoidDrain, "label"));
+    for (int a = tactical_abilities::kFirstAbility; a <= tactical_abilities::kLastAbility; ++a) {
+        EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(a, "name", -1)));
+    }
+}
+
 // --- Wave 2 tactical combat & Force abilities (COMBAT-1 / FORCE-1) ----------
 
 namespace {

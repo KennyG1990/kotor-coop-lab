@@ -198,9 +198,11 @@ private:
 };
 
 /**
- * Wraps standalone K1 TwoDAs when K2 data is absent, appending rows 258..268
- * (`kShiiCho..kMastery`) onto `spells` so Lightsaber & Force Forms work even
- * without a KotOR II install (without setting `_services->k2Merge`).
+ * Wraps a game's TwoDAs when no K2 merge applies, appending our own `spells`
+ * rows. A standalone K1 gets rows 258..268 (`kShiiCho..kMastery`), so
+ * Lightsaber & Force Forms work without a KotOR II install (without setting
+ * `_services->k2Merge`). Both K1 and a KotOR II game get the Wave 2 rows
+ * 300..311; KotOR II already has its own forms at 258..268 (#275).
  */
 class StandaloneFormsTwoDAs : public ITwoDAs, boost::noncopyable {
 public:
