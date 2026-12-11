@@ -1,0 +1,475 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "phase": 0,
+  "date": "20261211",
+  "tool": "tools/gearcheck_chain_hidden_check.py",
+  "run": "20261211T130954Z",
+  "zone": "tar_m02aa",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Without gear the player is unprotected against a Mind check",
+      "passed": true,
+      "detail": {
+        "profile": {
+          "ok": true,
+          "id": 224,
+          "saves": {
+            "fortitude": 4,
+            "reflex": 2,
+            "will": 1
+          },
+          "immunities": [],
+          "damage_resistance": {},
+          "damage_reduction": 0,
+          "force_resistance": 0,
+          "dead": false
+        },
+        "check_mind": {
+          "ok": true,
+          "protected": [],
+          "unprotected": [
+            "Warden"
+          ],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        }
+      }
+    },
+    {
+      "name": "The crafted ward was forged and the player wears it",
+      "passed": true,
+      "detail": {
+        "forge": {
+          "ok": true,
+          "guest": "Warden",
+          "id": 232,
+          "resref": "g_a_class6001",
+          "craftId": "gc261211130954",
+          "name": "Warded Combat Suit",
+          "propCount": 3,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_reply": {
+          "id": 9,
+          "cmd": "coopequip g_a_class6001 1",
+          "ok": true,
+          "output": [
+            "coop equip slot=1 host_item=232"
+          ],
+          "frame": 361,
+          "time": 6.016666980460286,
+          "tick": 180
+        },
+        "worn": [
+          {
+            "resref": "g_a_class6001",
+            "name": "Warded Combat Suit",
+            "tag": "g_a_class6001",
+            "stack": 1,
+            "equipped": true,
+            "slot": 1,
+            "craftId": "gc261211130954",
+            "makerMark": "GEARCHECK-1 check",
+            "durability": 100,
+            "craftFlags": 0,
+            "attenuated": false,
+            "customProps": [
+              {
+                "propertyName": 24,
+                "subtype": 1,
+                "costTable": 0,
+                "costValue": 0,
+                "paramTable": 0,
+                "paramValue": 0
+              },
+              {
+                "propertyName": 24,
+                "subtype": 2,
+                "costTable": 0,
+                "costValue": 0,
+                "paramTable": 0,
+                "paramValue": 0
+              },
+              {
+                "propertyName": 17,
+                "subtype": 7,
+                "costTable": 7,
+                "costValue": 2,
+                "paramTable": 0,
+                "paramValue": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "gear_profile sees the ward: Mind and Poison immunity, electrical resistance 10",
+      "passed": true,
+      "detail": {
+        "ok": true,
+        "id": 224,
+        "saves": {
+          "fortitude": 4,
+          "reflex": 2,
+          "will": 1
+        },
+        "immunities": [
+          "mind",
+          "poison"
+        ],
+        "damage_resistance": {
+          "electrical": 10
+        },
+        "damage_reduction": 0,
+        "force_resistance": 0,
+        "dead": false
+      }
+    },
+    {
+      "name": "A Mind check now finds the player protected, and a Stun check still does not",
+      "passed": true,
+      "detail": {
+        "mind": {
+          "ok": true,
+          "protected": [
+            "Warden"
+          ],
+          "unprotected": [],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        },
+        "stun": {
+          "ok": true,
+          "protected": [],
+          "unprotected": [
+            "Warden"
+          ],
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        }
+      }
+    },
+    {
+      "name": "Venom does not take hold through Poison immunity, though the hit lands",
+      "passed": true,
+      "detail": {
+        "result": {
+          "ok": true,
+          "immune": {
+            "Warden": [
+              "poison"
+            ]
+          },
+          "hit_count": 1,
+          "inside_count": 1,
+          "hit": [
+            "Warden"
+          ],
+          "inside": [
+            "Warden"
+          ],
+          "missed": []
+        }
+      }
+    },
+    {
+      "name": "The worn armour carries its crafted properties",
+      "passed": true,
+      "detail": [
+        {
+          "resref": "g_a_class6001",
+          "name": "Warded Combat Suit",
+          "tag": "g_a_class6001",
+          "stack": 1,
+          "equipped": true,
+          "slot": 1,
+          "craftId": "gc261211130954",
+          "makerMark": "GEARCHECK-1 check",
+          "durability": 100,
+          "craftFlags": 0,
+          "attenuated": false,
+          "customProps": [
+            {
+              "propertyName": 24,
+              "subtype": 1,
+              "costTable": 0,
+              "costValue": 0,
+              "paramTable": 0,
+              "paramValue": 0
+            },
+            {
+              "propertyName": 24,
+              "subtype": 2,
+              "costTable": 0,
+              "costValue": 0,
+              "paramTable": 0,
+              "paramValue": 0
+            },
+            {
+              "propertyName": 17,
+              "subtype": 7,
+              "costTable": 7,
+              "costValue": 2,
+              "paramTable": 0,
+              "paramValue": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A frame of the warded player was captured",
+      "passed": true,
+      "detail": {
+        "width": 1024,
+        "height": 768,
+        "bytes": 1079345,
+        "mean_rgb": [
+          54.2,
+          74.3,
+          71.2
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "before": {
+      "profile": {
+        "ok": true,
+        "id": 224,
+        "saves": {
+          "fortitude": 4,
+          "reflex": 2,
+          "will": 1
+        },
+        "immunities": [],
+        "damage_resistance": {},
+        "damage_reduction": 0,
+        "force_resistance": 0,
+        "dead": false
+      },
+      "check_mind": {
+        "ok": true,
+        "protected": [],
+        "unprotected": [
+          "Warden"
+        ],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      }
+    },
+    "forged": {
+      "forge": {
+        "ok": true,
+        "guest": "Warden",
+        "id": 232,
+        "resref": "g_a_class6001",
+        "craftId": "gc261211130954",
+        "name": "Warded Combat Suit",
+        "propCount": 3,
+        "equipped": false,
+        "durability": 100,
+        "attenuated": false
+      },
+      "equip_reply": {
+        "id": 9,
+        "cmd": "coopequip g_a_class6001 1",
+        "ok": true,
+        "output": [
+          "coop equip slot=1 host_item=232"
+        ],
+        "frame": 361,
+        "time": 6.016666980460286,
+        "tick": 180
+      },
+      "worn": [
+        {
+          "resref": "g_a_class6001",
+          "name": "Warded Combat Suit",
+          "tag": "g_a_class6001",
+          "stack": 1,
+          "equipped": true,
+          "slot": 1,
+          "craftId": "gc261211130954",
+          "makerMark": "GEARCHECK-1 check",
+          "durability": 100,
+          "craftFlags": 0,
+          "attenuated": false,
+          "customProps": [
+            {
+              "propertyName": 24,
+              "subtype": 1,
+              "costTable": 0,
+              "costValue": 0,
+              "paramTable": 0,
+              "paramValue": 0
+            },
+            {
+              "propertyName": 24,
+              "subtype": 2,
+              "costTable": 0,
+              "costValue": 0,
+              "paramTable": 0,
+              "paramValue": 0
+            },
+            {
+              "propertyName": 17,
+              "subtype": 7,
+              "costTable": 7,
+              "costValue": 2,
+              "paramTable": 0,
+              "paramValue": 0
+            }
+          ]
+        }
+      ]
+    },
+    "after": {
+      "ok": true,
+      "id": 224,
+      "saves": {
+        "fortitude": 4,
+        "reflex": 2,
+        "will": 1
+      },
+      "immunities": [
+        "mind",
+        "poison"
+      ],
+      "damage_resistance": {
+        "electrical": 10
+      },
+      "damage_reduction": 0,
+      "force_resistance": 0,
+      "dead": false
+    },
+    "checks_after": {
+      "mind": {
+        "ok": true,
+        "protected": [
+          "Warden"
+        ],
+        "unprotected": [],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      },
+      "stun": {
+        "ok": true,
+        "protected": [],
+        "unprotected": [
+          "Warden"
+        ],
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      }
+    },
+    "venom": {
+      "result": {
+        "ok": true,
+        "immune": {
+          "Warden": [
+            "poison"
+          ]
+        },
+        "hit_count": 1,
+        "inside_count": 1,
+        "hit": [
+          "Warden"
+        ],
+        "inside": [
+          "Warden"
+        ],
+        "missed": []
+      }
+    },
+    "inventory_worn": [
+      {
+        "resref": "g_a_class6001",
+        "name": "Warded Combat Suit",
+        "tag": "g_a_class6001",
+        "stack": 1,
+        "equipped": true,
+        "slot": 1,
+        "craftId": "gc261211130954",
+        "makerMark": "GEARCHECK-1 check",
+        "durability": 100,
+        "craftFlags": 0,
+        "attenuated": false,
+        "customProps": [
+          {
+            "propertyName": 24,
+            "subtype": 1,
+            "costTable": 0,
+            "costValue": 0,
+            "paramTable": 0,
+            "paramValue": 0
+          },
+          {
+            "propertyName": 24,
+            "subtype": 2,
+            "costTable": 0,
+            "costValue": 0,
+            "paramTable": 0,
+            "paramValue": 0
+          },
+          {
+            "propertyName": 17,
+            "subtype": 7,
+            "costTable": 7,
+            "costValue": 2,
+            "paramTable": 0,
+            "paramValue": 0
+          }
+        ]
+      }
+    ]
+  },
+  "frame": "gearcheck-warded.png"
+}
