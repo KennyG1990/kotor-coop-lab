@@ -27,11 +27,23 @@ def _zakkeg_goring_charge() -> fp_mod.BossGearCheck:
     )
 
 
+def _storm_sovereign_tempest() -> fp_mod.BossGearCheck:
+    return fp_mod.BossGearCheck(
+        'lightning', 'the Shattered Storm Sovereign', 'Lightning Tempest',
+        warning=('The Storm Sovereign gathers the storm into his hands. The lightning will burn through anyone '
+                 'without an insulated weave.'),
+        threat='He commands the storm: only an insulated weave holds against his lightning.',
+        killed_phrase='The lightning tempest burns through', radius=14.0, first_sec=25.0, every_sec=(45.0, 60.0),
+        tag='storm_tempest',
+    )
+
+
 # World boss name (world_director.catalog.BOSS_BY_ZONE) -> the checks it runs, and its row in boss_checks.BOSS_CHECKS.
 # The spec's example, the Mandalorian Arena Champion, is listed for 402dxn, a safe HQ where no world boss spawns, so
 # the Precision check went to the Elder Dxun Zakkeg on the same moon (401dxn, level 38).
 WORLD_BOSS_CHECKS = {
     'Elder Dxun Zakkeg': dict(boss_key='zakkeg', checks=(_zakkeg_goring_charge,)),
+    'Shattered Storm Sovereign': dict(boss_key='storm_sovereign', checks=(_storm_sovereign_tempest,)),
 }
 
 

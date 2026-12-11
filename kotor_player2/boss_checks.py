@@ -15,8 +15,10 @@ should feel it). This module reads the answer and kills the unprotected through 
 A Void check reads Force resistance instead of an immunity: `check:force_resistance:<dc>` passes players whose
 Force resistance from crafted gear or a non-item source reaches the DC.
 
-Element and Resolve checks come with their wards in later slices. World bosses run theirs through
-`world_director/boss_gear_checks.py`.
+An Element check reads resistance to one damage type: `check:resist:<type>:<n>` passes players whose resistance
+to that type from crafted gear or a non-item source reaches n. The Lightning check is the first (electrical).
+
+Resolve checks come in a later slice. World bosses run theirs through `world_director/boss_gear_checks.py`.
 """
 from __future__ import annotations
 
@@ -32,7 +34,9 @@ class CheckKind:
     ward: str       # the crafting essence that answers it
     ward_name: str  # how players hear the ward named
     threat: str     # how the world names the threat, in plain words
-    dc: int = 0     # a threshold check (Void: Force resistance) passes at this value or more; 0 for an immunity
+    dc: int = 0     # a threshold check (Void: Force resistance; Element: resistance) passes at this value or more;
+                    # 0 for an immunity
+    prop: str = ''  # for a threshold check, the ward's property kind when it differs from `immunity`
 
 
 CHECK_KINDS: dict[str, CheckKind] = {
@@ -43,6 +47,9 @@ CHECK_KINDS: dict[str, CheckKind] = {
     'precision': CheckKind('precision', 'crit', 'crit_plating', 'crit plating', 'an execution strike'),
     'void': CheckKind('void', 'force_resistance', 'void_weave', 'a void-warded weave', 'a hunger for the Force',
                       dc=22),
+    # Element checks: resistance 10 to one damage type (the forge's damage_resistance tops out at 10).
+    'lightning': CheckKind('lightning', 'resist:electrical', 'insulated_weave', 'an insulated weave',
+                           'a lightning storm', dc=10, prop='damage_resistance'),
 }
 
 # Which checks each boss runs (the ladder is data, not code). Tier III: the krayt, Darth Traya (Trayus).
@@ -53,6 +60,7 @@ BOSS_CHECKS: dict[str, dict] = {
     'sion': dict(tier=3, checks=('void',)),
     'malak': dict(tier=2, checks=('stasis',)),
     'zakkeg': dict(tier=2, checks=('precision',)),   # world boss: the Elder Dxun Zakkeg (401dxn, level 38)
+    'storm_sovereign': dict(tier=2, checks=('lightning',)),   # world boss: Malachor (901mal, level 42)
 }
 
 # Decision 4: a ward drops from the bosses one tier below the first boss that checks it. World bosses at level 30
@@ -67,6 +75,7 @@ WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     # GEARCHECK-2 (#271) settles what the first band checks.
     'stasis_dampener': 10,  # Star Forge Malak (tier II) checks stasis
     'crit_plating': 10,     # the Elder Dxun Zakkeg (tier II world boss) checks precision
+    'insulated_weave': 10,  # the Shattered Storm Sovereign (tier II world boss) checks lightning
 }
 WARD_DROP_CHANCE = 0.35
 

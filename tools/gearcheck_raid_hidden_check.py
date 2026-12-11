@@ -10,6 +10,8 @@ ground is marked, and 3 s later Bare dies and the warded player holds.
     --boss malak     Stasis: Stasis Field, Star Forge stage 3 (sta_m45ad, K1); paralysis immunity (a Stasis Dampener)
     --boss zakkeg    Precision: Goring Charge, the Elder Dxun Zakkeg, a world boss on Dxun (401dxn, K2);
                      critical-hit immunity (Crit Plating). The harness wounds the boss so its fight counts as begun.
+    --boss storm     Element (lightning): Lightning Tempest, the Shattered Storm Sovereign, a world boss on Malachor
+                     (901mal, K2); electrical resistance 10 (an Insulated Weave).
 
 Robes need Jedi Defense, which these soldiers lack, so the Void ward goes on armour (the weave fits both).
 Until the check lands, the harness tops up both players' health, so only the check decides who dies.
@@ -50,6 +52,10 @@ VOID = dict(kind='void', warded='Weave', item='Void-Warded Cuirass', ward='void-
 STASIS = dict(kind='stasis', warded='Damp', item='Stasis-Dampened Cuirass', ward='stasis dampener',
               threat='only a stasis dampener holds', props=[dict(kind='immunity', subtype='paralysis')],
               gear='a crafted stasis dampener')
+LIGHTNING = dict(kind='lightning', warded='Wove', item='Insulated Cuirass', ward='insulated weave',
+                 threat='only an insulated weave holds',
+                 props=[dict(kind='damage_resistance', subtype='electrical', value=10)],
+                 gear='crafted electrical resistance 10')
 PRECISION = dict(kind='precision', warded='Plate', item='Crit-Plated Cuirass', ward='crit plating',
                  threat='only crit plating holds', props=[dict(kind='immunity', subtype='critical_hit')],
                  gear='crafted crit plating')
@@ -66,12 +72,17 @@ BOSSES = {
     'zakkeg': dict(PRECISION, name='Elder Dxun Zakkeg', zone='401dxn', module='401dxn', game='k2',
                    raid='Dxun world boss', seed=2706, world=True, label='Goring Charge',
                    killed='goring charge finds the gap in'),
+    'storm': dict(LIGHTNING, name='Shattered Storm Sovereign', zone='901mal', module='901mal', game='k2',
+                  raid='Malachor world boss', seed=2707, world=True, label='Lightning Tempest',
+                  killed='lightning tempest burns through'),
 }
 
 
 def _gear_passes(boss: dict, profile: dict) -> bool:
     if boss['kind'] == 'void':
         return int(profile.get('check_fr') or 0) >= 22
+    if boss['kind'] == 'lightning':
+        return int((profile.get('check_resist') or {}).get('electrical') or 0) >= 10
     word = {'stasis': 'paralysis', 'precision': 'crit'}[boss['kind']]
     return word in (profile.get('check_passes') or [])
 
@@ -186,6 +197,8 @@ def main():
             prof = daemon._sandbox_op('gear_profile', spec['name']) or {}
             profiles[spec['name']] = dict(check_fr=prof.get('check_force_resistance'), fr=prof.get('force_resistance'),
                                           check_passes=prof.get('check_passes'),
+                                          check_resist=prof.get('check_damage_resistance'),
+                                          resist=prof.get('damage_resistance'),
                                           forged=spec.get('forged'), equip_error=spec.get('equip_error'),
                                           equipment=(spec['ch'].state().get('sheet') or {}).get('equipment'))
         evidence['setup'] = profiles

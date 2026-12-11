@@ -41,6 +41,7 @@
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/damageresistance.h"
+#include "reone/game/effect/savingthrowincrease.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/forceresistanceincrease.h"
 #include "reone/game/effect/stunned.h"
@@ -8719,6 +8720,32 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_EQ(1u, out.at("unprotected").as_array().size());
     EXPECT_EQ(460, alice->currentHitPoints());
 
+    // The Element check: resistance to the named damage type of at least n.
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:resist:sonic:10"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    alice->applyEffect(std::make_shared<DamageResistanceEffect>(DamageType::Sonic, 10, 0), DurationType::Temporary, 60.0f);
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:resist:sonic:10"));
+    EXPECT_EQ(1u, out.at("protected").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:resist:cold:10"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:resist:sonic:15"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    EXPECT_NE("", aoe("circle", 3.0f, "check:resist:fire"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:resist:plasma:10"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:resist:sonic:0"));
+
+    // The Resolve check: a save total of at least the DC, no die roll.
+    alice->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(0, 6, SavingThrowType::All), DurationType::Temporary, 60.0f);
+    const int will = alice->getSavingThrow(3);
+    ASSERT_GE(will, 1);
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:save:will:" + std::to_string(will)));
+    EXPECT_EQ(1u, out.at("protected").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:save:will:" + std::to_string(will + 1)));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    EXPECT_NE("", aoe("circle", 3.0f, "check:save:luck:10"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check:save:will"));
+    EXPECT_EQ(460, alice->currentHitPoints());
+
     // (A non-item immunity, as a Force power gives, passes a check; only items must be crafted.)
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Permanent);
     alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Fear), DurationType::Permanent);
@@ -8760,6 +8787,9 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_EQ(15, out.at("damage_resistance").as_object().at("electrical").as_int64());
     EXPECT_FALSE(out.at("damage_resistance").as_object().contains("fire"));
     EXPECT_TRUE(out.at("saves").as_object().contains("will"));
+    EXPECT_EQ(15, out.at("check_damage_resistance").as_object().at("electrical").as_int64()) << "a non-item resistance counts";
+    EXPECT_EQ(out.at("saves").as_object().at("will").as_int64(), out.at("check_saves").as_object().at("will").as_int64())
+        << "no retail item worn: the check's save equals the full save";
     EXPECT_TRUE(out.contains("force_resistance"));
     EXPECT_NE("", _session->hostSandboxOp({"gear_profile", "Nobody"}, out));
     EXPECT_NE("", _session->hostSandboxOp({"gear_profile"}, out));

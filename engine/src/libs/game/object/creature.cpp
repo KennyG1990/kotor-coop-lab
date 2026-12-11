@@ -4480,6 +4480,25 @@ int Creature::gearCheckForceResistance() const {
     return std::max(0, best - decrease);
 }
 
+int Creature::gearCheckDamageResistance(DamageType damageType, bool retail) const {
+    int best = 0;
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
+        if (!applied.hasLiveRuntimeSource() || applied.type() != EffectType::DamageResistance ||
+            !damageTypeMatches(applied.integerParameter(0), static_cast<int>(damageType))) {
+            continue;
+        }
+        if (!retail && applied.durationType() == DurationType::Equipped) {
+            auto item = std::dynamic_pointer_cast<Item>(applied.boundCreator());
+            if (item && !item->hasCraftMetadata()) {
+                continue;
+            }
+        }
+        best = std::max(best, applied.integerParameter(1));
+    }
+    return best;
+}
+
 bool Creature::passesGearCheck(ImmunityType immunityType) const {
     std::optional<bool> craftedCounts;
     for (const EffectInstance *appliedPtr : flatEffects()) {
@@ -5226,6 +5245,14 @@ int Creature::getDefense() const {
 }
 
 int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) const {
+    return savingThrowTotal(savingThrow, savingThrowType, false);
+}
+
+int Creature::gearCheckSavingThrow(int savingThrow) const {
+    return savingThrowTotal(savingThrow, SavingThrowType::All, true);
+}
+
+int Creature::savingThrowTotal(int savingThrow, SavingThrowType savingThrowType, bool craftedItemsOnly) const {
     // Effects from one spell cast on this creature again do not add up; those
     // of different spells, items and scripts do.
     EffectModifierReducer effectModifiers;
@@ -5233,6 +5260,12 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
         const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
+        }
+        if (craftedItemsOnly && applied.durationType() == DurationType::Equipped) {
+            auto item = std::dynamic_pointer_cast<Item>(applied.boundCreator());
+            if (item && !item->hasCraftMetadata()) {
+                continue; // GEARCHECK-1: a retail item's save effect does not count
+            }
         }
         switch (applied.type()) {
         case EffectType::SavingThrowIncrease: {
@@ -5267,6 +5300,9 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
     for (const auto &[slot, item] : _equipment) {
         if (!item || !equippedItemPropertiesAreActive(slot)) {
             continue;
+        }
+        if (craftedItemsOnly && !item->hasCraftMetadata()) {
+            continue; // GEARCHECK-1: a retail item's save properties do not count
         }
 
         int itemBonus = 0;

@@ -792,6 +792,16 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'bind_on_pickup': True,
         'answers': 'precision',
     },
+    # Element wards: resistance to one damage type. Armour and robes.
+    'insulated_weave': {
+        'name': 'Insulated Weave Essence',
+        'families': ('armor', 'robe'),
+        'prop': {'kind': 'damage_resistance', 'subtype': 'electrical', 'value': 10},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'lightning',
+    },
     'stasis_dampener': {
         'name': 'Stasis Dampener Essence',
         'families': ('armor', 'implant'),

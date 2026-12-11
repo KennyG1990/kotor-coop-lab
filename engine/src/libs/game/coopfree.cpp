@@ -2753,7 +2753,23 @@ struct AoeEffectPart {
     float first {0.0f};
     float second {0.0f};
     std::string word; // check:<kind>
+    std::string sub;  // check:resist:<damage type>:<n> and check:save:<save>:<dc>
 };
+
+// GEARCHECK-1 Element check: the damage types a check:resist can name.
+static const std::map<std::string, DamageType> &gearCheckDamageTypes() {
+    static const std::map<std::string, DamageType> table {
+        {"acid", DamageType::Acid}, {"cold", DamageType::Cold}, {"electrical", DamageType::Electrical},
+        {"fire", DamageType::Fire}, {"sonic", DamageType::Sonic}, {"ion", DamageType::Ion},
+        {"blaster", DamageType::Blaster}, {"dark_side", DamageType::DarkSide}, {"light_side", DamageType::LightSide}};
+    return table;
+}
+
+// GEARCHECK-1 Resolve check: the saves a check:save can name (nwscript SAVING_THROW_*).
+static const std::map<std::string, int> &gearCheckSaves() {
+    static const std::map<std::string, int> table {{"fortitude", 1}, {"reflex", 2}, {"will", 3}};
+    return table;
+}
 
 // GEARCHECK-1: the immunities a boss gear check can ask about.
 static const std::map<std::string, ImmunityType> &gearCheckImmunities() {
@@ -2816,6 +2832,15 @@ std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> 
             auto word = fields.size() >= 2 ? boost::trim_copy(fields[1]) : std::string();
             if (word == "force_resistance") {
                 ok = fields.size() == 3 && number(2, 0.0f, 1.0f, 99.0f, part.first);
+            } else if (word == "resist" || word == "save") {
+                // check:resist:<damage type>:<amount> (the Element check) and
+                // check:save:<fortitude|reflex|will>:<dc> (the Resolve check).
+                auto sub = fields.size() == 4 ? boost::trim_copy(fields[2]) : std::string();
+                bool known = word == "resist" ? gearCheckDamageTypes().count(sub) > 0 : gearCheckSaves().count(sub) > 0;
+                ok = known && number(3, 0.0f, 1.0f, 99.0f, part.first);
+                if (ok) {
+                    part.sub = sub;
+                }
             } else {
                 ok = fields.size() == 2 && gearCheckImmunities().count(word) > 0;
             }
@@ -5917,6 +5942,20 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                         const int dc = static_cast<int>(part.first);
                         passes = creature->gearCheckForceResistance() >= dc;
                         retailOnly = !passes && creature->getForceResistance() >= dc;
+                    } else if (part.word == "resist") {
+                        const int need = static_cast<int>(part.first);
+                        const DamageType type = gearCheckDamageTypes().at(part.sub);
+                        passes = creature->gearCheckDamageResistance(type) >= need;
+                        retailOnly = !passes && creature->gearCheckDamageResistance(type, true) >= need;
+                    } else if (part.word == "save") {
+                        const int dc = static_cast<int>(part.first);
+                        const int save = gearCheckSaves().at(part.sub);
+                        try {
+                            passes = creature->gearCheckSavingThrow(save) >= dc;
+                            retailOnly = !passes && creature->getSavingThrow(save) >= dc;
+                        } catch (const std::logic_error &) {
+                            // A class table with no saving-throw row for this level: unprotected.
+                        }
                     } else {
                         auto immunity = gearCheckImmunities().at(part.word);
                         passes = creature->passesGearCheck(immunity);
@@ -6068,6 +6107,25 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["force_resistance"] = creature->getForceResistance();
         // GEARCHECK-1 Void check: Force resistance from crafted gear and non-item sources only.
         out["check_force_resistance"] = creature->gearCheckForceResistance();
+        // GEARCHECK-1 Element and Resolve checks: resistances and save totals that
+        // count crafted gear and non-item sources only.
+        boost::json::object checkResistance;
+        for (const auto &[name, type] : gearCheckDamageTypes()) {
+            int amount = creature->gearCheckDamageResistance(type);
+            if (amount > 0) {
+                checkResistance[name] = amount;
+            }
+        }
+        out["check_damage_resistance"] = std::move(checkResistance);
+        boost::json::object checkSaves;
+        try {
+            for (const auto &[name, save] : gearCheckSaves()) {
+                checkSaves[name] = creature->gearCheckSavingThrow(save);
+            }
+        } catch (const std::logic_error &) {
+            // A class table with no saving-throw row for this level: report none rather than fail.
+        }
+        out["check_saves"] = std::move(checkSaves);
         out["dead"] = creature->isDead();
         return "";
     }

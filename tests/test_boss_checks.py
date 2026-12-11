@@ -50,7 +50,9 @@ class CheckModuleTest(unittest.TestCase):
             prop = AUGMENT_ESSENCES[kind.ward]['prop']
             if kind.dc:
                 # A threshold check: the ward carries that stat at the DC or more.
-                self.assertEqual(kind.immunity, prop['kind'], kind.key)
+                self.assertEqual(kind.prop or kind.immunity, prop['kind'], kind.key)
+                if kind.prop == 'damage_resistance':
+                    self.assertEqual(kind.immunity, f"resist:{prop['subtype']}", kind.key)
                 self.assertGreaterEqual(int(prop['value']), kind.dc, kind.key)
             else:
                 self.assertEqual('immunity', prop['kind'], kind.key)
@@ -70,10 +72,11 @@ class WardEssenceTest(unittest.TestCase):
             self.assertIn('armor', spec['families'])
 
     def test_wards_drop_only_from_level_30_and_up(self):
-        self.assertEqual(('stasis_dampener', 'crit_plating'), checks_mod.wards_dropped_by(29))   # tier II's, from tier I
+        self.assertEqual(('stasis_dampener', 'crit_plating', 'insulated_weave'),
+                         checks_mod.wards_dropped_by(29))   # tier II's, from tier I
         self.assertEqual((), checks_mod.wards_dropped_by(9))
         self.assertEqual(('antitoxin_filter', 'steadfast_core', 'mind_ward', 'void_weave', 'stasis_dampener',
-                          'crit_plating'), checks_mod.wards_dropped_by(34))
+                          'crit_plating', 'insulated_weave'), checks_mod.wards_dropped_by(34))
 
     def test_dismantling_never_yields_a_ward(self):
         src = (ROOT / 'kotor_player2' / 'crafting' / 'mgr_repair.py').read_text(encoding='utf-8')

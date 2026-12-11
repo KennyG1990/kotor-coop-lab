@@ -15,6 +15,7 @@
 #include "reone/game/attack.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/d20/skill.h"
+#include "reone/game/effect/damageresistance.h"
 #include "reone/game/effect/forceresistanceincrease.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/game.h"
@@ -364,6 +365,79 @@ TEST_F(CraftForgeTest, a_void_check_reads_force_resistance_from_crafted_gear_and
     // Taking the saber off leaves the Force power.
     ASSERT_TRUE(wearer->takeEquippedItem(saber));
     EXPECT_EQ(25, wearer->gearCheckForceResistance());
+}
+
+TEST_F(CraftForgeTest, element_and_resolve_checks_read_crafted_gear_and_non_item_sources_only) {
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_resistcost"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeCraftTable({"name", "label", "amount"}, {{"0", "5", "5"}, {"1", "10", "10"}})));
+    auto wearer = addCreature();
+    const int will = wearer->getSavingThrow(3);
+    EXPECT_EQ(will, wearer->gearCheckSavingThrow(3));
+    EXPECT_EQ(0, wearer->gearCheckDamageResistance(DamageType::Electrical));
+
+    auto saveProp = [] {
+        Item::PropertyEntry p;
+        p.chanceAppear = 100;
+        p.propertyName = static_cast<uint16_t>(ItemProperty::ImprovedSavingThrow);
+        p.subtype = static_cast<uint16_t>(SavingThrowType::All);
+        p.costTable = 1;
+        p.costValue = 4; // +4 to every save
+        return p;
+    };
+    auto resistProp = [] {
+        Item::PropertyEntry p;
+        p.chanceAppear = 100;
+        p.propertyName = static_cast<uint16_t>(ItemProperty::DamageResistance);
+        p.subtype = 7; // Electrical
+        p.costTable = 7;
+        p.costValue = 1; // resist 10
+        return p;
+    };
+    auto gffProp = [](const Item::PropertyEntry &p) {
+        return Gff::Builder()
+            .field(Gff::Field::newWord("PropertyName", p.propertyName))
+            .field(Gff::Field::newWord("Subtype", p.subtype))
+            .field(Gff::Field::newByte("CostTable", p.costTable))
+            .field(Gff::Field::newWord("CostValue", p.costValue))
+            .field(Gff::Field::newByte("UpgradeType", 255))
+            .build();
+    };
+
+    // Retail armour with +4 saves and electrical resistance 10: it protects, but a check counts neither.
+    auto retailGff = Gff::Builder()
+                         .field(Gff::Field::newCExoString("Tag", "retail_ward_plate"))
+                         .field(Gff::Field::newInt("BaseItem", kArmour))
+                         .field(Gff::Field::newWord("StackSize", 1))
+                         .field(Gff::Field::newList("PropertiesList", {gffProp(saveProp()), gffProp(resistProp())}))
+                         .build();
+    auto retail = _game->newItem();
+    retail->deserialize(*retailGff, SerializedIdentityContext::templateResource());
+    ASSERT_FALSE(retail->hasCraftMetadata());
+    ASSERT_TRUE(wearer->equip(InventorySlots::body, retail));
+    EXPECT_EQ(will + 4, wearer->getSavingThrow(3)) << "the retail item still grants its saves";
+    EXPECT_EQ(will, wearer->gearCheckSavingThrow(3)) << "but a retail item never passes a check";
+    EXPECT_EQ(10, wearer->gearCheckDamageResistance(DamageType::Electrical, true));
+    EXPECT_EQ(0, wearer->gearCheckDamageResistance(DamageType::Electrical));
+
+    // The same properties on crafted armour count.
+    auto plate = makeBaseItem(kArmour, "cr_ward_plate");
+    std::vector<Item::PropertyEntry> props {saveProp(), resistProp()};
+    plate->setCraftMetadata("cr_ward_1", "Insulated Plate", "Forged by Kael", Item::kCraftFlagMasterwork, 100,
+                            std::move(props));
+    ASSERT_TRUE(wearer->takeEquippedItem(retail));
+    ASSERT_TRUE(wearer->equip(InventorySlots::body, plate));
+    EXPECT_EQ(will + 4, wearer->gearCheckSavingThrow(3));
+    EXPECT_EQ(will + 4, wearer->getSavingThrow(3));
+    EXPECT_EQ(10, wearer->gearCheckDamageResistance(DamageType::Electrical));
+    EXPECT_EQ(0, wearer->gearCheckDamageResistance(DamageType::Fire)) << "resistance answers only its own type";
+
+    // A non-item source counts, and the best resistance wins.
+    ASSERT_TRUE(wearer->takeEquippedItem(plate));
+    wearer->applyEffect(std::make_shared<DamageResistanceEffect>(DamageType::Fire, 15, 0), DurationType::Temporary, 30.0f);
+    EXPECT_EQ(15, wearer->gearCheckDamageResistance(DamageType::Fire));
+    EXPECT_EQ(0, wearer->gearCheckDamageResistance(DamageType::Electrical));
+    EXPECT_EQ(will, wearer->gearCheckSavingThrow(3));
 }
 
 TEST_F(CraftForgeTest, damage_vulnerability_tooltip_formats_percentage_instead_of_raw_row) {

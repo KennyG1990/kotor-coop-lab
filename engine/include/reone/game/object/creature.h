@@ -943,6 +943,20 @@ public:
      * crafted gear and non-item sources (a Force power, a feat) do.
      */
     int gearCheckForceResistance() const;
+    /**
+     * GEARCHECK-1 Element check: this creature's resistance to one damage type,
+     * as damage takes it (the best matching resistance; they do not stack).
+     * Unless retail is set, a resistance from an equipped retail, vendor or
+     * dropped item does not count; crafted gear and non-item sources do.
+     */
+    int gearCheckDamageResistance(DamageType damageType, bool retail = false) const;
+    /**
+     * GEARCHECK-1 Resolve check: the save total a boss check reads (savingThrow
+     * 1 = Fortitude, 2 = Reflex, 3 = Will). As getSavingThrow, but bonuses and
+     * penalties from equipped retail, vendor or dropped items do not count.
+     */
+    int gearCheckSavingThrow(int savingThrow) const;
+    int savingThrowTotal(int savingThrow, SavingThrowType savingThrowType, bool craftedItemsOnly) const;
     int getAbilityEffectModifier(Ability ability) const;
     int getEffectiveAbilityScore(Ability ability) const;
     int getEffectiveAbilityModifier(Ability ability) const;

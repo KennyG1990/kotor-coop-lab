@@ -97,7 +97,7 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
 | Terror | Immunity: Fear (new Steadfast Core) | The krayt's Frightful Presence; Dread Lord of Korriban |
 | Stasis | Immunity: Paralysis or Stun (new Stasis Dampener) | Star Forge Malak's Stasis Field; Sith Base Commander |
 | Void | Force resistance >= DC (Force Conduit, robes) | Nihilus's Force Hunger; Sion's Pain Wave |
-| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Star Forge plasma vent (fire); Storm Sovereign (electrical) |
+| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Star Forge plasma vent (fire); Storm Sovereign's Lightning Tempest (electrical, built) |
 | Resolve | A save total >= the check DC | Twin Revans' Force Crush (Fortitude); Nihilus's Wound (Will) |
 | Precision | Immunity: Critical Hits (new Crit Plating) | Elder Dxun Zakkeg's Goring Charge (built; the Arena Champion never spawns, #273) |
 
@@ -135,6 +135,10 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
     Elder Dxun Zakkeg's Goring Charge (401dxn, level 38, tier II). The Mandalorian Arena Champion was the example,
     but `BOSS_BY_ZONE` puts him in 402dxn, a safe HQ where world bosses never spawn (#273).
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
+  - Built 2026-12-11: the Insulated Weave (`insulated_weave`, electrical 10; the forge's damage resistance tops out
+    at 10, so the weaves are 10). It answers the Shattered Storm Sovereign's Lightning Tempest (901mal, level 42,
+    tier II) and drops from world bosses of level 10 and up. The Thermal and Heat-Sink Weaves wait until a boss
+    checks cold or fire, so no ward drops that no fight needs.
 - **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.
   - Proposed as robes only. Every robe needs Jedi Defense (`baseitems.2da` reqfeat0 = 55 in both games), so a
     robes-only weave would leave every non-Jedi without an answer to a Void check; it fits armour too (for Ken to
@@ -159,11 +163,18 @@ Each new essence drops only from the tier below's bosses (proposal 4a), or comes
       `check:force_resistance:<dc>`. The Void check reads `Creature::gearCheckForceResistance`: the best Force
       resistance from crafted gear and non-item sources (a Force power, a feat), less every decrease. A retail item's
       Force resistance still protects in play but never passes a check; such a player is named in `uncrafted[]`.
+    - Built 2026-12-11 for the Element check: `check:resist:<type>:<n>` (acid, cold, electrical, fire, sonic, ion,
+      blaster, dark_side, light_side). It reads `Creature::gearCheckDamageResistance`: the best resistance to that
+      type, as damage takes it, from crafted gear and non-item sources. Damage-resistance feats are left out.
+    - Built 2026-12-11 for the Resolve check: `check:save:<fortitude|reflex|will>:<dc>`, no die roll. It reads
+      `Creature::gearCheckSavingThrow`: the full save total, without the save bonuses and penalties of retail items.
   - `shocked:<secs>`: the effect Revan's Dark Lightning already sends, which does nothing today.
 - **`FrightenedEffect` and `PoisonEffect`:** check immunity on apply, as the others do.
 - **New `gear_profile <id>` op:** returns the player's Fortitude, Reflex and Will totals, immunities, damage resistance and reduction by type, Force resistance, and which crafted items supply each. The host uses it for checks and for the warnings; admins can read it.
   - `check_force_resistance` (built 2026-12-11) is the Force resistance a Void check reads; `force_resistance` stays
     the total from every source.
+  - `check_damage_resistance` and `check_saves` (built 2026-12-11) are what Element and Resolve checks read;
+    `damage_resistance` and `saves` stay the totals from every source.
 - **The forge allowlist adds immunity to knockdown and sleep.** Recipes add damage resistance.
 
 ### Python
