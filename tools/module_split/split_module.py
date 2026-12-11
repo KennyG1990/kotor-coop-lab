@@ -299,7 +299,7 @@ if P.get('keep_imports'):
             continue
         front += seg(n.lineno, n.end_lineno) + ('  # noqa: F401' if n.lineno == n.end_lineno else '') + '\n'
     front += '\n'
-order = [P['data_module']] + [m for m in P['front_order'] if m != P['data_module']]
+order = ([P['data_module']] if P['data_module'] in exports else []) + [m for m in P['front_order'] if m != P['data_module']]
 assert sorted(order) == sorted(exports), f'front_order mismatch: {sorted(set(exports) ^ set(order))}'
 for m in order:
     names = sorted(exports[m], key=lambda s: (s.lstrip('_').lower(), s))
