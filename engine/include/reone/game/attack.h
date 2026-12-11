@@ -233,6 +233,10 @@ private:
         int impactTimeMilliseconds {0};
         bool meleeSignaled {false};
         bool redirected {false};
+        // COMBAT-2: both dice when an edge applied (roll is the kept one).
+        int firstDie {0};
+        int secondDie {0};
+        int edge {0}; // sw5e::Edge as int: 0 none, 1 advantage, 2 disadvantage
         DamagePacket damage;
         DamagePacket redirectedDamage;
     };

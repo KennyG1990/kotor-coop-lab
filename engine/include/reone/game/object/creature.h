@@ -41,6 +41,7 @@
 
 #include "../d20/attributes.h"
 #include "../d20/itemattributes.h"
+#include "../d20/sw5erules.h"
 #include "../object.h"
 #include <unordered_map>
 
@@ -789,6 +790,13 @@ public:
     /** The cost recorded by the last cast of \p spell, if that was the last cast recorded. */
     std::optional<int> recordedSpellForcePointCost(SpellType spell) const;
 
+    // COMBAT-2: the one place an attack or save roll's edge is decided.
+    // No edge unless something grants one, so plain rolls are unchanged.
+    sw5e::Edge edgeFor(sw5e::RollKind kind, const Object *opponent = nullptr) const;
+    void grantEdge(sw5e::RollKind kind, sw5e::Edge edge, float seconds);
+    void clearEdgeGrants() { _edgeGrants.clear(); }
+    const std::vector<sw5e::EdgeGrant> &edgeGrants() const { return _edgeGrants; }
+
     // Wave 2 COMBAT-1 & FORCE-1 state
     float abilityCooldownRemaining(int spellId) const;
     void startAbilityCooldown(int spellId, float seconds);
@@ -1337,6 +1345,7 @@ private:
     void updateForceBlades(float dt);
 
     std::unordered_map<int, float> _abilityCooldowns;
+    std::vector<sw5e::EdgeGrant> _edgeGrants;
     int _sunderPenalty {0};
     float _sunderTimer {0.0f};
     uint32_t _tauntTargetId {0};

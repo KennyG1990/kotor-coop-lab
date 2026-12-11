@@ -218,6 +218,9 @@ static int getCriticalThreat(const Item *weapon, int threatBonus) {
 struct AttackResolution {
     AttackResultType result {AttackResultType::Invalid};
     int roll {0};
+    int firstDie {0};
+    int secondDie {0};
+    sw5e::Edge edge {sw5e::Edge::None};
     int defense {0};
     bool assuredHit {false};
     bool redirected {false};
@@ -347,8 +350,14 @@ static AttackResolution computeAttack(
                              ? targetCreature->getDefense(&attacker, damageFlags)
                              : 0;
 
-    // Attack roll
-    resolution.roll = randomInt(1, 20);
+    // Attack roll (COMBAT-2: through the attacker's edge; one die when none)
+    resolution.edge = attacker.edgeFor(sw5e::RollKind::Attack, &target);
+    {
+        auto d20 = sw5e::rollD20(resolution.edge);
+        resolution.roll = d20.kept;
+        resolution.firstDie = d20.first;
+        resolution.secondDie = d20.second;
+    }
 
     if (attacker.hasAssuredHit()) {
         resolution.result = AttackResultType::HitSuccessful;
@@ -769,6 +778,9 @@ void AttackBuffer::addPhysicalAttack(
         std::move(attackBonusBreakdown),
         resolution.defense,
         resolution.assuredHit);
+    _attacks.back().firstDie = resolution.firstDie;
+    _attacks.back().secondDie = resolution.secondDie;
+    _attacks.back().edge = static_cast<int>(resolution.edge);
 
     if (resolution.result == AttackResultType::Deflected && resolution.redirected && weapon) {
         _attacks.back().redirected = true;
@@ -947,7 +959,9 @@ void AttackBuffer::signalAttack(
                              : landed    ? (crit ? " CRIT " : " hits ")
                                          : " misses ";
             std::string summary = attacker.name() + verb + target.name() +
-                                  " (d20 " + std::to_string(attack.roll) + " -> " + std::to_string(totalRoll) +
+                                  " (d20 " + sw5e::describeD20(attack.roll, attack.firstDie, attack.secondDie,
+                                                               static_cast<sw5e::Edge>(attack.edge)) +
+                                  " -> " + std::to_string(totalRoll) +
                                   " vs Def " + std::to_string(attack.defense);
             if (landed && dmg > 0) {
                 summary += ", " + std::to_string(dmg) + " dmg";

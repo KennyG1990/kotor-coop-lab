@@ -5249,6 +5249,23 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
     return save + conditioningBonus + modifier + k2Bonus;
 }
 
+// COMBAT-2: a save's d20 goes through the creature's edge. With no edge it
+// draws one die exactly as randomInt(1, 20) did; with one, the host combat
+// log shows both dice.
+static int rollSaveD20(const Creature &creature, int savingThrow) {
+    auto edge = creature.edgeFor(sw5e::RollKind::Save);
+    auto roll = sw5e::rollD20(edge);
+    if (roll.twoDice()) {
+        if (auto *coop = creature.game().coop(); coop && coop->isHost() && coop->freeMode()) {
+            const char *kind = savingThrow == 1 ? "Fortitude" : savingThrow == 2 ? "Reflex" : "Will";
+            coop->hostSendCombatLog(&creature, nullptr,
+                                    creature.name() + " " + kind + " save (d20 " +
+                                        sw5e::describeD20(roll.kept, roll.first, roll.second, roll.edge) + ")");
+        }
+    }
+    return roll.kept;
+}
+
 int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
     return getSavingThrow(kFortitudeSavingThrow, savingThrowType);
 }
@@ -5265,7 +5282,7 @@ bool Creature::rollSavingThrow(
     int difficultyClass,
     SavingThrowType savingThrowType) const {
 
-    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) >= difficultyClass;
+    return rollSaveD20(*this, savingThrow) + getSavingThrow(savingThrow, savingThrowType) >= difficultyClass;
 }
 
 bool Creature::rollSavingThrowVersus(
@@ -5283,7 +5300,7 @@ bool Creature::rollSavingThrowVersus(
         (_faction == Faction::Player || _puppet)) {
         modifier += 4 + (_attributes.getAggregateLevel() / 4);
     }
-    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
+    return rollSaveD20(*this, savingThrow) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
 }
 
 bool Creature::wieldsLightsaber() const {
@@ -7759,10 +7776,22 @@ void Creature::clearForceBlades() {
     }
 }
 
+sw5e::Edge Creature::edgeFor(sw5e::RollKind kind, const Object *opponent) const {
+    (void)opponent; // COND-1 and later specs read the opponent (e.g. a Shocked target).
+    return sw5e::edgeFromGrants(_edgeGrants, kind);
+}
+
+void Creature::grantEdge(sw5e::RollKind kind, sw5e::Edge edge, float seconds) {
+    sw5e::addEdgeGrant(_edgeGrants, kind, edge, seconds);
+}
+
 void Creature::updateTacticalAbilityTimers(float dt) {
     float step = std::max(0.0f, dt);
     if (step <= 0.0f) {
         return;
+    }
+    if (!_edgeGrants.empty()) {
+        sw5e::tickEdgeGrants(_edgeGrants, step);
     }
     for (auto it = _abilityCooldowns.begin(); it != _abilityCooldowns.end();) {
         it->second -= step;

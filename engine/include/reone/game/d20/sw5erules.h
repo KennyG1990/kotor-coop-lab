@@ -1,0 +1,156 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include "../types.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace reone {
+
+namespace game {
+
+/**
+ * COMBAT-2: the shared SW5e-to-d20 conversion layer. Pure rules, built once
+ * so every SW5e-inspired spec (COND-1, COMBAT-3..6, FORCE-2..4, FORMS-4)
+ * uses the same advantage roll, save DC, proficiency table and unit
+ * conversions. Nothing here changes a roll unless a caller passes an edge.
+ */
+namespace sw5e {
+
+/** Advantage or disadvantage on one d20 roll (SW5e's rule as written). */
+enum class Edge {
+    None,
+    Advantage,
+    Disadvantage
+};
+
+/**
+ * Several sources of the same kind count as one; any advantage and any
+ * disadvantage cancel, whatever the count.
+ */
+Edge combineEdge(bool anyAdvantage, bool anyDisadvantage);
+
+/** Which d20 roll an edge applies to. */
+enum class RollKind {
+    Attack,
+    Save
+};
+
+/**
+ * A timed advantage or disadvantage on one kind of roll, held by a creature.
+ * Consuming specs (COND-1, COMBAT-3..6, FORCE-2..4) add sources through
+ * Creature::edgeFor; this list is the generic, timed source.
+ */
+struct EdgeGrant {
+    RollKind kind {RollKind::Attack};
+    Edge edge {Edge::None};
+    float remaining {0.0f};
+};
+
+/** Folds every live grant for \p kind into one edge (combineEdge). */
+Edge edgeFromGrants(const std::vector<EdgeGrant> &grants, RollKind kind);
+
+/** Adds a grant, or extends the matching one to the longer time. */
+void addEdgeGrant(std::vector<EdgeGrant> &grants, RollKind kind, Edge edge, float seconds);
+
+/** Counts grants down and drops expired ones. */
+void tickEdgeGrants(std::vector<EdgeGrant> &grants, float dt);
+
+/** Short text for the combat log: "17" or "17 (adv 4/17)". */
+std::string describeD20(int kept, int first, int second, Edge edge);
+
+/** One d20 roll: the kept die and, when an edge applied, both dice. */
+struct D20Roll {
+    int kept {0};
+    int first {0};
+    int second {0}; // 0 when only one die was rolled
+    Edge edge {Edge::None};
+
+    bool twoDice() const { return edge != Edge::None; }
+    bool natural20() const { return kept == 20; }
+    bool natural1() const { return kept == 1; }
+};
+
+/** Inclusive [min, max] integer source; empty means the gameplay stream. */
+using RandomIntFn = std::function<int(int, int)>;
+
+/**
+ * Rolls a d20 with the given edge. Edge::None draws exactly one number from
+ * the source, so a plain roll consumes the gameplay stream the way
+ * randomInt(1, 20) always has (determinism and replay are unchanged).
+ */
+D20Roll rollD20(Edge edge, const RandomIntFn &random = {});
+
+/** KotOR's save kinds, numbered as the NWScript SAVING_THROW_* constants. */
+enum class SaveKind {
+    Fortitude = 1,
+    Reflex = 2,
+    Will = 3
+};
+
+/** Str/Con -> Fortitude, Dex -> Reflex, Int/Wis/Cha -> Will. */
+SaveKind saveForAbility(Ability ability);
+
+/**
+ * SW5e's proficiency table by character level: +2 (1-4), +3 (5-8),
+ * +4 (9-12), +5 (13-16), +6 (17 and above). Used only where SW5e scales uses
+ * or riders by proficiency; never added to attack rolls (KotOR's base attack
+ * bonus already covers that).
+ */
+int proficiencyBonus(int characterLevel);
+
+/**
+ * Engine-scale save DC for SW5e features: 10 + level / 2 + ability modifier
+ * (Saga Edition's form of the d20 rule; KotOR's base saves grow faster than
+ * 5e proficiency, so SW5e's 8 + proficiency + modifier would be too easy).
+ */
+int saveDC(int characterLevel, int abilityModifier);
+
+/** Concentration check after damage: Fortitude DC max(10, damage / 2). */
+int concentrationDC(int damage);
+
+// Units: 5 ft = 1.5 m; 1 round = 3 s (onhit.cpp kRoundSeconds); "1 minute"
+// = 10 rounds = 30 s; "until the end of your next turn" = 6 s.
+constexpr float kMetersPerFiveFeet = 1.5f;
+constexpr float kRoundSeconds = 3.0f;
+constexpr float kRoundsPerMinute = 10.0f;
+constexpr float kUntilEndOfNextTurnSeconds = 6.0f;
+
+float feetToMeters(float feet);
+float roundsToSeconds(float rounds);
+float minutesToSeconds(float minutes);
+
+/**
+ * SW5e power cost: level + 1 points; one SW5e point is 5 KotOR Force
+ * points (FORCE-1's anchor: a 2nd-level power, 3 points, costs 15 FP).
+ * A vanilla power's level is its spells.2da pips.
+ */
+constexpr int kForcePointsPerPoint = 5;
+
+int powerCostPoints(int powerLevel);
+int pointsToForcePoints(int points);
+int powerForcePointCost(int powerLevel);
+
+} // namespace sw5e
+
+} // namespace game
+
+} // namespace reone

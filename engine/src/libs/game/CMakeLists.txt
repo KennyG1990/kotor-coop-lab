@@ -111,6 +111,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/d20/forcepowers.h
     ${GAME_INCLUDE_DIR}/d20/forms.h
     ${GAME_INCLUDE_DIR}/d20/k2feats.h
+    ${GAME_INCLUDE_DIR}/d20/sw5erules.h
     ${GAME_INCLUDE_DIR}/d20/prestige.h
     ${GAME_INCLUDE_DIR}/d20/itemattributes.h
     ${GAME_INCLUDE_DIR}/d20/savingthrows.h
@@ -511,6 +512,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/itemattributes.cpp
     ${GAME_SOURCE_DIR}/d20/skills.cpp
     ${GAME_SOURCE_DIR}/d20/spells.cpp
+    ${GAME_SOURCE_DIR}/d20/sw5erules.cpp
     ${GAME_SOURCE_DIR}/d20/tacticalabilities.cpp
     ${GAME_SOURCE_DIR}/debug.cpp
     ${GAME_SOURCE_DIR}/difficultyoptions.cpp

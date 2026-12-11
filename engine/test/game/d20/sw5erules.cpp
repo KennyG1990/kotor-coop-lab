@@ -1,0 +1,203 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include <gtest/gtest.h>
+
+#include "reone/game/d20/sw5erules.h"
+#include "reone/system/randomutil.h"
+
+#include <vector>
+
+using namespace reone;
+using namespace reone::game;
+using namespace reone::game::sw5e;
+
+namespace {
+
+/** Returns the queued values in order and counts the draws. */
+struct QueuedDice {
+    std::vector<int> values;
+    size_t next {0};
+
+    RandomIntFn fn() {
+        return [this](int min, int max) {
+            EXPECT_EQ(min, 1);
+            EXPECT_EQ(max, 20);
+            return values.at(next++);
+        };
+    }
+};
+
+} // namespace
+
+TEST(Sw5eRules, edge_combination_table) {
+    EXPECT_EQ(combineEdge(false, false), Edge::None);
+    EXPECT_EQ(combineEdge(true, false), Edge::Advantage);
+    EXPECT_EQ(combineEdge(false, true), Edge::Disadvantage);
+    // Two advantage sources and one disadvantage source: a normal roll.
+    EXPECT_EQ(combineEdge(true, true), Edge::None);
+}
+
+TEST(Sw5eRules, plain_roll_draws_exactly_one_die) {
+    QueuedDice dice {{13, 7}};
+    auto roll = rollD20(Edge::None, dice.fn());
+    EXPECT_EQ(roll.kept, 13);
+    EXPECT_EQ(roll.first, 13);
+    EXPECT_EQ(roll.second, 0);
+    EXPECT_FALSE(roll.twoDice());
+    EXPECT_EQ(dice.next, 1u);
+}
+
+TEST(Sw5eRules, advantage_keeps_the_higher_die_and_disadvantage_the_lower) {
+    QueuedDice adv {{4, 17}};
+    auto high = rollD20(Edge::Advantage, adv.fn());
+    EXPECT_EQ(high.kept, 17);
+    EXPECT_EQ(high.first, 4);
+    EXPECT_EQ(high.second, 17);
+    EXPECT_TRUE(high.twoDice());
+    EXPECT_EQ(adv.next, 2u);
+
+    QueuedDice dis {{4, 17}};
+    auto low = rollD20(Edge::Disadvantage, dis.fn());
+    EXPECT_EQ(low.kept, 4);
+    EXPECT_EQ(dis.next, 2u);
+}
+
+TEST(Sw5eRules, naturals_are_read_from_the_kept_die) {
+    QueuedDice adv {{20, 1}};
+    EXPECT_TRUE(rollD20(Edge::Advantage, adv.fn()).natural20());
+    QueuedDice dis {{20, 1}};
+    auto low = rollD20(Edge::Disadvantage, dis.fn());
+    EXPECT_TRUE(low.natural1());
+    EXPECT_FALSE(low.natural20());
+}
+
+TEST(Sw5eRules, plain_roll_on_the_gameplay_stream_matches_randomInt) {
+    setRandomSeed(424242);
+    std::vector<int> expected;
+    for (int i = 0; i < 32; ++i) {
+        expected.push_back(randomInt(1, 20));
+    }
+    setRandomSeed(424242);
+    for (int i = 0; i < 32; ++i) {
+        EXPECT_EQ(rollD20(Edge::None).kept, expected[i]) << "draw " << i;
+    }
+}
+
+TEST(Sw5eRules, seeded_advantage_never_loses_to_disadvantage) {
+    setRandomSeed(7);
+    for (int i = 0; i < 200; ++i) {
+        auto roll = rollD20(Edge::Advantage);
+        EXPECT_GE(roll.kept, roll.first);
+        EXPECT_GE(roll.kept, roll.second);
+        EXPECT_GE(roll.kept, 1);
+        EXPECT_LE(roll.kept, 20);
+    }
+    for (int i = 0; i < 200; ++i) {
+        auto roll = rollD20(Edge::Disadvantage);
+        EXPECT_LE(roll.kept, roll.first);
+        EXPECT_LE(roll.kept, roll.second);
+    }
+}
+
+TEST(Sw5eRules, timed_grants_fold_into_one_edge_and_expire) {
+    std::vector<EdgeGrant> grants;
+    EXPECT_EQ(edgeFromGrants(grants, RollKind::Attack), Edge::None);
+    addEdgeGrant(grants, RollKind::Attack, Edge::Advantage, 6.0f);
+    addEdgeGrant(grants, RollKind::Attack, Edge::Advantage, 3.0f); // same kind counts once
+    EXPECT_EQ(grants.size(), 1u);
+    EXPECT_FLOAT_EQ(grants[0].remaining, 6.0f);
+    EXPECT_EQ(edgeFromGrants(grants, RollKind::Attack), Edge::Advantage);
+    EXPECT_EQ(edgeFromGrants(grants, RollKind::Save), Edge::None);
+    addEdgeGrant(grants, RollKind::Attack, Edge::Disadvantage, 3.0f);
+    EXPECT_EQ(edgeFromGrants(grants, RollKind::Attack), Edge::None); // cancel
+    tickEdgeGrants(grants, 3.0f);
+    EXPECT_EQ(grants.size(), 1u);
+    EXPECT_EQ(edgeFromGrants(grants, RollKind::Attack), Edge::Advantage);
+    tickEdgeGrants(grants, 3.0f);
+    EXPECT_TRUE(grants.empty());
+    addEdgeGrant(grants, RollKind::Save, Edge::None, 5.0f);
+    addEdgeGrant(grants, RollKind::Save, Edge::Disadvantage, 0.0f);
+    EXPECT_TRUE(grants.empty());
+}
+
+TEST(Sw5eRules, combat_log_text_shows_both_dice_only_with_an_edge) {
+    EXPECT_EQ(describeD20(13, 13, 0, Edge::None), "13");
+    EXPECT_EQ(describeD20(17, 4, 17, Edge::Advantage), "17 (adv 4/17)");
+    EXPECT_EQ(describeD20(4, 4, 17, Edge::Disadvantage), "4 (dis 4/17)");
+}
+
+TEST(Sw5eRules, save_mapping) {
+    EXPECT_EQ(saveForAbility(Ability::Strength), SaveKind::Fortitude);
+    EXPECT_EQ(saveForAbility(Ability::Constitution), SaveKind::Fortitude);
+    EXPECT_EQ(saveForAbility(Ability::Dexterity), SaveKind::Reflex);
+    EXPECT_EQ(saveForAbility(Ability::Intelligence), SaveKind::Will);
+    EXPECT_EQ(saveForAbility(Ability::Wisdom), SaveKind::Will);
+    EXPECT_EQ(saveForAbility(Ability::Charisma), SaveKind::Will);
+    EXPECT_EQ(static_cast<int>(SaveKind::Fortitude), 1);
+    EXPECT_EQ(static_cast<int>(SaveKind::Reflex), 2);
+    EXPECT_EQ(static_cast<int>(SaveKind::Will), 3);
+}
+
+TEST(Sw5eRules, proficiency_table_by_level) {
+    EXPECT_EQ(proficiencyBonus(1), 2);
+    EXPECT_EQ(proficiencyBonus(4), 2);
+    EXPECT_EQ(proficiencyBonus(5), 3);
+    EXPECT_EQ(proficiencyBonus(8), 3);
+    EXPECT_EQ(proficiencyBonus(9), 4);
+    EXPECT_EQ(proficiencyBonus(12), 4);
+    EXPECT_EQ(proficiencyBonus(13), 5);
+    EXPECT_EQ(proficiencyBonus(16), 5);
+    EXPECT_EQ(proficiencyBonus(17), 6);
+    EXPECT_EQ(proficiencyBonus(20), 6);
+    EXPECT_EQ(proficiencyBonus(50), 6); // levels above 20 stay at +6
+    EXPECT_EQ(proficiencyBonus(0), 2);
+}
+
+TEST(Sw5eRules, engine_scale_save_dc) {
+    EXPECT_EQ(saveDC(1, 0), 10);
+    EXPECT_EQ(saveDC(10, 3), 18);
+    EXPECT_EQ(saveDC(20, 4), 24);
+    EXPECT_EQ(saveDC(50, 5), 40);
+    EXPECT_EQ(saveDC(11, -1), 14);
+}
+
+TEST(Sw5eRules, concentration_dc_is_half_the_damage_at_least_10) {
+    EXPECT_EQ(concentrationDC(0), 10);
+    EXPECT_EQ(concentrationDC(19), 10);
+    EXPECT_EQ(concentrationDC(22), 11);
+    EXPECT_EQ(concentrationDC(60), 30);
+    EXPECT_EQ(concentrationDC(-5), 10);
+}
+
+TEST(Sw5eRules, unit_conversions) {
+    EXPECT_FLOAT_EQ(feetToMeters(5.0f), 1.5f);
+    EXPECT_FLOAT_EQ(feetToMeters(30.0f), 9.0f);
+    EXPECT_FLOAT_EQ(roundsToSeconds(1.0f), 3.0f);
+    EXPECT_FLOAT_EQ(minutesToSeconds(1.0f), 30.0f);
+    EXPECT_FLOAT_EQ(minutesToSeconds(10.0f), 300.0f);
+    EXPECT_FLOAT_EQ(kUntilEndOfNextTurnSeconds, 6.0f);
+}
+
+TEST(Sw5eRules, power_cost_in_force_points) {
+    EXPECT_EQ(powerCostPoints(0), 1);
+    EXPECT_EQ(powerCostPoints(2), 3);
+    EXPECT_EQ(pointsToForcePoints(3), 15);
+    // FORCE-1's anchor: a 2nd-level power costs 15 FP.
+    EXPECT_EQ(powerForcePointCost(2), 15);
+    EXPECT_EQ(powerForcePointCost(5), 30);
+}

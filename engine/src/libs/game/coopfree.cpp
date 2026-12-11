@@ -3604,6 +3604,52 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "";
     }
 
+    // COMBAT-2: a timed advantage or disadvantage on a creature's attack or
+    // save rolls. Does nothing unless called.
+    if (op == "grant_edge") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox grant_edge <obj_id> <attack|save> <adv|dis|none> <seconds>";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox grant_edge: invalid object id";
+        }
+        sw5e::RollKind kind;
+        if (args[2] == "attack") {
+            kind = sw5e::RollKind::Attack;
+        } else if (args[2] == "save") {
+            kind = sw5e::RollKind::Save;
+        } else {
+            return "coopsandbox grant_edge: expected attack or save";
+        }
+        float seconds = 0.0f;
+        try {
+            seconds = std::stof(args[4]);
+        } catch (...) {
+            return "coopsandbox grant_edge: invalid seconds";
+        }
+        if (!(seconds >= 0.0f) || seconds > 3600.0f) {
+            return "coopsandbox grant_edge: seconds must be 0-3600";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature || !creature->isRuntimeLive() || creature->isDead()) {
+            return "no such creature";
+        }
+        if (args[3] == "none") {
+            creature->clearEdgeGrants();
+        } else if (args[3] == "adv" || args[3] == "dis") {
+            creature->grantEdge(kind, args[3] == "adv" ? sw5e::Edge::Advantage : sw5e::Edge::Disadvantage, seconds);
+        } else {
+            return "coopsandbox grant_edge: expected adv, dis or none";
+        }
+        auto edge = creature->edgeFor(kind);
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["edge"] = edge == sw5e::Edge::Advantage ? "adv" : edge == sw5e::Edge::Disadvantage ? "dis" : "none";
+        out["grants"] = static_cast<int>(creature->edgeGrants().size());
+        return "";
+    }
+
     // A layered raid boss (EVENT-2): while on, damage stops at 1 HP (retail
     // Min1HP), so the host can refill the next layer with sethp.
     if (op == "min_one_hp") {
