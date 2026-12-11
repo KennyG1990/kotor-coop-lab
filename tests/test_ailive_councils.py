@@ -248,11 +248,6 @@ class AILiveCouncilsAndInfluenceBookTests(unittest.TestCase):
                 settings_page._validate_spec(spec_raw)
                 self.assertIn('INFLUENCE BOOK', spec_raw['title'])
 
-                # Legacy !councils respects DIEGETIC-1 player gate
-                host.chat_lines.append('Pilot: !councils')
-                d.step()
-                self.assertTrue(any('Ebon Hawk Ramp' in ev or 'Comlink' in ev for ev in d.events))
-
                 # CLI flags --council-mode / --no-councils / --max-llm-calls parse cleanly without mutating ROOT
                 captured = {}
                 orig_ping = cli_srv.ping_ai_backend

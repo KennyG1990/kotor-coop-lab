@@ -169,7 +169,6 @@ class ShipFleetAndCrewTests(unittest.TestCase):
             server_name='FleetTest',
             galaxy_mode=galaxy_mode,
             vendor_price_multiplier=vendor_mult,
-            allow_player_chat_commands=True,
         )
         daemon = srv_mod.SandboxServerDaemon(
             ROOT,
@@ -393,22 +392,19 @@ class ShipFleetAndCrewTests(unittest.TestCase):
                 self.assertTrue(fn())
                 settings_page._validate_spec(host.menus[-1][1])
 
-            host.chat_inbox = [
-                'Capt: !ship unlock leviathan_cmd',
-                'Capt: !ship select leviathan_cmd',
-                'Capt: !ship stage leviathan_cmd korr_m33aa',
-                'Capt: !ship crew hire captain',
-                'Capt: !ship crew escrow 400',
-                'Capt: !ship upgrade trophy_hall',
-                'Capt: !ship fleet',
-            ]
-            daemon._process_chat_and_clicks({'clients': host.clients})
+            # The Comlink's hangar, staging, crew and upgrade rows run these
+            daemon._unlock_ship_hull('Capt', g_capt, 'leviathan_cmd')
+            daemon._select_ship_hull('Capt', g_capt, 'leviathan_cmd')
+            fleet_mod.stage_ship(daemon, g_capt, 'Capt', 'leviathan_cmd', 'korr_m33aa')
+            fleet_mod.hire_or_promote_crew(daemon, g_capt, 'Capt', 'captain')
+            fleet_mod.deposit_fuel_escrow(daemon, g_capt, 'Capt', '400')
+            fleet_mod.upgrade_deck_bay(daemon, g_capt, 'Capt', '', 'trophy_hall')
             self.assertIn('ship_leviathan_cmd', daemon._player_unlocked_ships('Capt'))
             self.assertEqual(fleet_mod.staged_orbit_for(daemon._ensure_player('Capt'), 'ship_leviathan_cmd'), 'korr_m33aa')
             self.assertEqual(fleet_mod.crew_rank(daemon._ensure_player('Capt'), 'captain'), 1)
             self.assertEqual(daemon._ensure_player('Capt')['ship_fuel_escrow'], 400)
             self.assertEqual(fleet_mod.bay_tier(daemon._ensure_player('Capt'), 'ship_leviathan_cmd', 'trophy_hall'), 1)
-            self.assertTrue(any('[FLEET OPS]' in ln for ln in host.say_log))
+            self.assertIn('[FLEET OPS]', fleet_mod.format_fleet_summary(daemon, 'Capt'))
 
     def test_escrow_input_rejection_and_corrupt_nan_fleet_resilience(self):
         with tempfile.TemporaryDirectory() as td:

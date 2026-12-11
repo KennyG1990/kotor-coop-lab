@@ -157,7 +157,6 @@ def _make_daemon(td: Path, *, enabled: bool = True, vex_level: int = 6):
         server_name='KeyedTest',
         galaxy_mode='combined',
         bot_count=0,
-        allow_player_chat_commands=True,
         gear_attunement_enabled=enabled,
     ).clean()
     daemon = srv_mod.SandboxServerDaemon(ROOT, host, td, cfg, seed=17)

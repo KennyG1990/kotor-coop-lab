@@ -368,7 +368,6 @@ def run_chaos_soak(
             bot_count=0,
             council_enabled=False,
             public_listing=False,
-            allow_player_chat_commands=False,
         ).clean()
 
         cluster = sbx_clu.SandboxClusterCoordinator(

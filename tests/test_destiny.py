@@ -80,7 +80,6 @@ def _make_daemon(tmp_dir, *, level: int = 5, awakened: bool = True):
         galaxy_mode='combined',
         zone_id='tar_m02aa',
         bot_count=0,
-        allow_player_chat_commands=True,
     ).clean()
     host = _DestinyFakeHost(level=level, awakened=awakened)
     daemon = sbx_srv.SandboxServerDaemon(

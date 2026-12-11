@@ -113,7 +113,6 @@ def run_e2e(*, out_path: Path | None = None) -> dict:
             bot_count=0,
             starting_level=6,
             starting_credits=5000,
-            allow_player_chat_commands=True,
             single_port_mux=False,
             event_interval_sec=0,
             public_listing=False,

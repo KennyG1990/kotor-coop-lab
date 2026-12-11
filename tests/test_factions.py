@@ -107,7 +107,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
     def test_gang_join_rival_conflict_leave_quests_perks_and_hidden_quest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m11aa', bot_count=0, allow_player_chat_commands=True).clean()
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m11aa', bot_count=0).clean()
             host = FakeDedicatedHost(module='tar_m11aa')
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
             daemon = sbx_srv.SandboxServerDaemon(root, host, root / 'srv', cfg, ai_router=router, seed=13)
@@ -115,13 +115,13 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             daemon.step()
 
             # Negative check: Hidden Quest blocked before joining / below 200 rep
-            host.chat_lines.append('Kael: !hidden hidden_beks')
+            daemon._handle_hidden_quest(host.clients[0], 'hidden_beks')
             daemon.step()
             self.assertEqual(daemon.hidden_spawns, {})
             self.assertTrue(any('Hidden Beks' in e for e in daemon.events))
 
             # Negative Lore Gate check: instant `!join beks` refuses membership cleanly
-            host.chat_lines.append('Kael: !join beks')
+            daemon._join_faction(host.clients[0], 'beks')
             daemon.step()
             prec = daemon.players['Kael']
             self.assertNotIn('hidden_beks', prec['affiliations'])
@@ -154,7 +154,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertTrue(any(84 in p['feats'] for p in host.perks))
 
             # Negative check: Rival conflict prevents joining or starting Black Vulkars while in Hidden Beks
-            host.chat_lines.append('Kael: !join vulkars')
+            daemon._join_faction(host.clients[0], 'vulkars')
             daemon.step()
             self.assertNotIn('black_vulkars', prec['affiliations'])
             self.assertTrue(any('RIVAL CONFLICT' in e for e in daemon.events))
@@ -162,7 +162,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertEqual(blk_vulkar.get('reason'), 'rival_conflict')
 
             # Negative check: Hidden Quest still blocked at 100 < 200 rep
-            host.chat_lines.append('Kael: !hidden')
+            daemon._handle_hidden_quest(host.clients[0], '')
             daemon.step()
             self.assertEqual(daemon.hidden_spawns, {})
             self.assertTrue(any('HIDDEN LOCKED' in e for e in daemon.events))
@@ -175,7 +175,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertIsNotNone(fq)
             self.assertEqual(fq['faction_id'], 'hidden_beks')
             fq['progress'] = fq['target']
-            host.chat_lines.append('Kael: !quest')
+            daemon._assign_or_turn_in_faction_quest(host.clients[0], '')
             daemon.step()
             self.assertEqual(prec['reputation']['hidden_beks'], 225)
             # Passive XP/credit bonuses active
@@ -183,7 +183,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertGreater(bonuses['xp_mult'], 1.0)
 
             # Unlock & complete Hidden Quest at rep 225 >= 200 -> 425 rep, Rank 2 perk, hidden items!
-            host.chat_lines.append('Kael: !hidden')
+            daemon._handle_hidden_quest(host.clients[0], '')
             daemon.step()
             self.assertIn('Kael', daemon.hidden_spawns)
             hs_id = daemon.hidden_spawns['Kael']['champion_id']
@@ -201,7 +201,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertTrue(any(113 in p['feats'] for p in host.perks))
 
             # Leave Hidden Beks (forges Nemesis) -> rep drops & Black Vulkars Lore Induction at tar_m10aa now succeeds
-            host.chat_lines.append('Kael: !leave hidden_beks')
+            daemon._leave_faction(host.clients[0], 'hidden_beks')
             daemon.step()
             self.assertNotIn('hidden_beks', prec['affiliations'])
             self.assertEqual(prec['reputation']['hidden_beks'], 325)
@@ -235,7 +235,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             daemon.step()
 
             # Negative check: Lv 1 rejected from !join jedi_order and from HQ induction
-            host.chat_lines.append('Kael: !join jedi_order')
+            daemon._join_faction(host.clients[0], 'jedi_order')
             daemon.step()
             self.assertNotIn('jedi_order', daemon.players['Kael']['affiliations'])
             lv1_ind = daemon._start_faction_induction(host.clients[0], 'jedi_order')
@@ -294,7 +294,7 @@ class FactionAdversarialTests(unittest.TestCase):
     def test_jedi_and_sith_enforce_rival_conflicts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0, jedi_unlock_level=8, allow_player_chat_commands=True).clean()
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0, jedi_unlock_level=8).clean()
             host = FakeDedicatedHost(module='danm14aa')
             host.clients = [
                 dict(id=7, name='Aria', guest=dict(id=200, name='Aria', level=8, xp=30000, credits=200, hp=90, position=[12.0, 12.0, 0.0], classes=[{'clazz': 0, 'level': 8}])),
@@ -312,7 +312,7 @@ class FactionAdversarialTests(unittest.TestCase):
             self.assertIn('the_exchange', daemon.players['Aria']['affiliations'])
 
             # Attempting !jedi, HQ Jedi induction, or direct trial request MUST be blocked cleanly
-            host.chat_lines.append('Aria: !jedi')
+            daemon._join_faction(host.clients[0], 'jedi_order')
             daemon.step()
             self.assertNotIn('Aria', daemon.trials)
             self.assertNotIn('jedi_order', daemon.players['Aria']['affiliations'])
@@ -341,7 +341,7 @@ class FactionAdversarialTests(unittest.TestCase):
             self.assertTrue(any('Field Marshal Cassus' == r['name'] for r in daemon.hub_legends.values()))
 
             # Negative Lore Gate check: instant chat !join mandalorians never works
-            host.chat_lines.append('Cander: !join mandalorians')
+            daemon._join_faction(host.clients[0], 'mandalorians')
             daemon.step()
             self.assertNotIn('mandalorians', daemon.players['Cander']['affiliations'])
 

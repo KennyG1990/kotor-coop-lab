@@ -40,7 +40,6 @@ def _make_zone_daemon(tmp: Path, zone_id: str, *, galaxy_mode: str = 'k1', level
         galaxy_mode=galaxy_mode,
         bot_count=0,
         jedi_unlock_level=8,
-        allow_player_chat_commands=True,
     ).clean()
     daemon = sbx_srv.SandboxServerDaemon(
         root, host, tmp / 'srv', cfg, ai_router=_OfflineAiRouter(), seed=17,
@@ -173,7 +172,7 @@ class StolenHeirloomAndMultiStepLoopTests(unittest.TestCase):
             daemon2._accept_dynamic_quest('Aria', host2.clients[0], q_atk)
             qid_a = daemon2._ensure_player('Aria')['active_dynamic_quests'][-1]['qid']
             tid_a = daemon2.dq_spawns[qid_a]['thief_id']
-            host2.say_from('Aria', '!abandon')
+            daemon2._abandon_active_quests('Aria', host2.clients[0])
             daemon2.step()
             self.assertNotIn(qid_a, daemon2.dq_spawns)
             self.assertFalse(any(sp['id'] == tid_a for sp in host2.spawned))
@@ -320,7 +319,7 @@ class AllTwelveLoreFactionInductionTests(unittest.TestCase):
                 guest = host.clients[0]
 
                 # Instant !join MUST fail with [LORE GATE]
-                host.say_from('Aria', f'!join {fspec.faction_id}')
+                daemon._join_faction(guest, fspec.faction_id)
                 daemon.step()
                 prec = daemon._ensure_player('Aria')
                 self.assertNotIn(fspec.faction_id, prec['affiliations'], fspec.faction_id)

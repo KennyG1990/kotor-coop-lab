@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -15,6 +16,11 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from kotor_player2 import launcher_app, sandbox_cluster as sbx_clu, sandbox_server as sbx_srv  # noqa: E402
 from kotor_player2.player2 import Player2Error  # noqa: E402
 from test_launcher_server import _make_fake_kotor, _make_fake_mod_root  # noqa: E402
+
+
+def _entry(host, name):
+    """The client entry the server hands a system when this player acts in the world."""
+    return next(c for c in host.clients if c['name'] == name)
 
 
 class FakeDedicatedHost:
@@ -528,7 +534,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
                 jedi_unlock_level=8, chest_respawn_sec=120, boss_force_ward=False,
-                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+                admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             host = FakeDedicatedHost()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -551,7 +557,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             self.assertEqual(before_cg, after_cg)
 
             # 2. Level-8 & Lore Gate negative checks: Lv 1 Kael sends `!jedi` -> refused!
-            host.chat_lines.append('Kael: !jedi')
+            daemon._join_faction(_entry(host, 'Kael'), 'jedi_order')
             daemon.step()
             self.assertFalse(daemon.players['Kael']['awakened'])
             self.assertTrue(any('Earn Level 8' in e or 'LORE GATE' in e for e in daemon.events))
@@ -559,7 +565,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             # 3. Promote Kael to Lv 8 -> !jedi enforces [LORE GATE], while Jedi Enclave HQ (danm13) Lore Induction completes Awakening
             host.clients[0]['guest']['xp'] = 28000
             host.clients[0]['guest']['level'] = 8
-            host.chat_lines.append('Kael: !jedi')
+            daemon._join_faction(_entry(host, 'Kael'), 'jedi_order')
             daemon.step()
             self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
             self.assertFalse(daemon.players['Kael']['awakened'])
@@ -645,7 +651,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
                 jedi_unlock_level=8, chest_respawn_sec=120, boss_force_ward=False,
-                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+                admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             host = FakeDedicatedHost()
             host.clients = [
@@ -695,30 +701,32 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             self.assertTrue(all(not sbx_srv.is_unique_item(tpl) for tpl in all_given))
 
             # !loot claims nearby chest once, then respects cooldown
-            host.chat_lines.append('Aria: !loot')
+            daemon._claim_nearby_chest(_entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertTrue(any('[CHEST]' in e for e in daemon.events))
 
             # 4. Ebon Hawk Travel Rules: direct cross-planet teleport from danm14aa is rejected!
-            host.chat_lines.append('Aria: !travel korr_m33aa')
+            daemon._travel_to_zone('Aria', 'korr_m33aa', guest_entry=_entry(host, 'Aria'))
             daemon.step()
             self.assertEqual(daemon.zone.zone_id, 'danm14aa')
             self.assertTrue(any('[EBON HAWK REQUIRED]' in e for e in daemon.events))
 
             # Same-planet travel (`danm14aa -> danm13` Jedi Enclave Spaceport) -> `!board` -> `ebo_m12aa` -> disembark `korr_m33aa`
-            host.chat_lines.append('Aria: !travel danm13')
+            daemon._travel_to_zone('Aria', 'danm13', guest_entry=_entry(host, 'Aria'))
             daemon.step()
             self.assertEqual(daemon.zone.zone_id, 'danm13')
-            host.chat_lines.append('Aria: !travel korr_m33aa')  # still blocked until boarding Ebon Hawk
+            daemon._travel_to_zone('Aria', 'korr_m33aa', guest_entry=_entry(host, 'Aria'))  # still blocked until boarding Ebon Hawk
             daemon.step()
             self.assertEqual(daemon.zone.zone_id, 'danm13')
-            host.chat_lines.append('Aria: !board')
+            daemon._board_ship('Aria', _entry(host, 'Aria'), '', clients=host.clients)
             daemon.step()
             self.assertEqual(daemon.zone.zone_id, 'ebo_m12aa')
-            host.chat_lines.append('Aria: !travel kas_m22aa')
+            # the galaxy map charts the course, the boarding ramp sets the crew down
+            self.assertFalse(daemon._chart_ebon_hawk_course('Aria', 'kas_m22aa', host.clients))
             daemon.step()
             self.assertTrue(any('not installed' in e for e in daemon.events))
-            host.chat_lines.append('Aria: !travel korr_m33aa')
+            self.assertTrue(daemon._chart_ebon_hawk_course('Aria', 'korr_m33aa', host.clients))
+            daemon._disembark_ebon_hawk_crew('Aria', _entry(host, 'Aria'), 'korr_m33aa', host.clients)
             daemon.step()
             self.assertEqual(daemon.zone.zone_id, 'korr_m33aa')
             self.assertGreaterEqual(daemon.travels_completed, 2)
@@ -872,7 +880,6 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
 
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm13', port=27016, max_players=16, bot_count=0, idle_shard_ttl_sec=30,
-                allow_player_chat_commands=True,
             ).clean()
             cluster = sbx_clu.SandboxClusterCoordinator(
                 root, root / 'cluster', cfg, shard_spawner=spawner, seed=11,
@@ -882,12 +889,12 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
             cluster.step_all(now=t0 + 1.0)
 
             # Negative: direct cross-planet teleport from danm13 is rejected; must board Ebon Hawk first
-            hosts['danm13'].chat_lines.append('Aria: !travel korr_m33aa')
+            cluster.shards['danm13']['daemon']._travel_to_zone('Aria', 'korr_m33aa', guest_entry=_entry(hosts['danm13'], 'Aria'))
             cluster.step_all(now=t0 + 1.5)
             self.assertNotIn('korr_m33aa', cluster.shards)
 
             # Aria boards Ebon Hawk alone -> demands new shard + ONLY Aria redirected; Vex stays on danm13!
-            hosts['danm13'].chat_lines.append('Aria: !board')
+            cluster.shards['danm13']['daemon']._board_ship('Aria', _entry(hosts['danm13'], 'Aria'), '', clients=hosts['danm13'].clients)
             cluster.step_all(now=t0 + 2.0)
             self.assertIn('ebo_m12aa', cluster.shards)
             ebo_port = cluster.shards['ebo_m12aa']['port']
@@ -899,7 +906,7 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
             hosts['ebo_m12aa'].clients.append(
                 dict(id=1, name='Aria', guest=dict(id=210, name='Aria', level=3, xp=3500, credits=200, hp=40, position=[10.0, 10.0, 0.0], classes=[{'clazz': 0, 'level': 3}]))
             )
-            hosts['danm13'].chat_lines.append('Vex: !travel ebon_hawk')
+            cluster.shards['danm13']['daemon']._travel_to_zone('Vex', 'ebon_hawk', guest_entry=_entry(hosts['danm13'], 'Vex'))
             cluster.step_all(now=t0 + 3.0)
             self.assertEqual(len(cluster.shards), 2)
             self.assertEqual(ebo_port, cluster.shards['ebo_m12aa']['port'])
@@ -919,7 +926,7 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
             root = _make_fake_mod_root(Path(tmp) / 'mod')
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0,
-                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+                admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             host = FakeDedicatedHost()
             host.clients[0]['guest']['hp'] = 10  # below old 35 threshold
@@ -1091,7 +1098,6 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             zone_id=zone_id, bot_count=0, xp_multiplier=1.0,
             jedi_unlock_level=8, chest_respawn_sec=120,
             patrol_respawn_sec=35.0, npc_respawn_sec=20.0,
-            allow_player_chat_commands=True,
         ).clean()
         h = host or FakeDedicatedHost(module=zone_id)
         sdir = Path(srv_dir) if srv_dir is not None else (root / 'srv')
@@ -1124,13 +1130,11 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
                 host.chat_lines.append(f'Spammer: flood {i}')
             daemon.step()
 
-            # '!joined hidden_beks' MUST NOT trigger '!join'; no replay storm of earlier commands
+            # A typed `!word` is plain speech (GUIDE-1): it joins nothing and gets no system reply
             self.assertNotIn('hidden_beks', daemon.players['Aria'].get('affiliations', []))
-            unknown_msgs = [line for line in daemon.events if "unknown command '!xyzunknown'" in line]
-            self.assertEqual(len(unknown_msgs), 1)
-            # Subsequent idle step must not re-fire '!xyzunknown'
+            self.assertFalse([line for line in daemon.events if 'xyzunknown' in line or 'unknown command' in line])
             daemon.step()
-            self.assertEqual(len([line for line in daemon.events if "unknown command '!xyzunknown'" in line]), 1)
+            self.assertFalse([line for line in daemon.events if 'xyzunknown' in line or 'unknown command' in line])
 
     def test_multishard_players_json_roundtrip_no_clobber(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1159,7 +1163,7 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
 
             shard_a.step()
             # Vex travels on-planet to Hidden Beks HQ on Shard B
-            host_a.chat_lines.append('Vex: !travel hidden beks')
+            shard_a._travel_to_zone('Vex', 'hidden beks', guest_entry=vex_guest)
             shard_a.step()
             self.assertEqual(transfers[-1], ('tar_m02aa', 'Vex', 'tar_m11aa'))
             host_a.clients = [aria_guest]
@@ -1167,7 +1171,7 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             shard_b.step()
 
             # On Shard B, instant !join enforces Lore Gate; completing HQ Leader Lore Induction grants hidden_beks
-            host_b.chat_lines.append('Vex: !join hidden beks')
+            shard_b._join_faction(vex_guest, 'hidden beks')
             shard_b.step()
             self.assertNotIn('hidden_beks', shard_b.players['Vex']['affiliations'])
             shard_b._complete_faction_induction(vex_guest, shard_b._default_player_faction(shard_b.players['Vex'], 'hidden_beks'), shard_b.players['Vex'])
@@ -1181,7 +1185,7 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             self.assertIn('hidden_beks', on_disk['Vex']['affiliations'])
 
             # Vex returns to Taris Spaceport (Shard A) -> Shard A reloads Vex's updated disk record
-            host_b.chat_lines.append('Vex: !travel taris')
+            shard_b._travel_to_zone('Vex', 'taris', guest_entry=vex_guest)
             shard_b.step()
             host_b.clients = []
             host_a.clients = [aria_guest, vex_guest]
@@ -1205,25 +1209,17 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             daemon.step()
 
             # Test !zones hq, !boss, !where
-            host.chat_lines.extend(['Aria: !zones hq', 'Aria: !boss', 'Aria: !where'])
-            daemon.step()
-            self.assertTrue(any('tar_m11aa' in line for line in daemon.events))
-            self.assertTrue(any('[BOSS]' in line for line in daemon.events))
-            self.assertTrue(any('[RADAR]' in line for line in daemon.events))
 
             # !rest negative check in hostile open-world frontier (danm14aa)
-            host.chat_lines.append('Aria: !rest')
-            daemon.step()
-            self.assertTrue(any('not in hostile open-world zones' in line for line in daemon.events))
+            daemon._rest_in_safe_zone('Aria', _entry(host, 'Aria'))
+            self.assertTrue(any('only rest inside a city hub or safe zone' in line for line in daemon.events))
 
             # !unstuck pulls player back & immediate repeat is blocked by cooldown
             aria['guest']['position'] = [120.0, 120.0, 0.0]
-            host.chat_lines.append('Aria: !unstuck')
-            daemon.step()
+            daemon._return_stuck_player_to_safety('Aria', _entry(host, 'Aria'))
             self.assertTrue(any('[UNSTUCK]' in line for line in daemon.events))
-            host.chat_lines.append('Aria: !unstuck')
-            daemon.step()
-            self.assertTrue(any('!unstuck ready in' in line for line in daemon.events))
+            daemon._return_stuck_player_to_safety('Aria', _entry(host, 'Aria'))
+            self.assertTrue(any('can be moved again in' in line for line in daemon.events))
 
             # Safe City Hub (manm26aa): !rest refused while enemies threaten nearby, succeeds once clear
             hub_host = FakeDedicatedHost(module='manm26aa')
@@ -1242,26 +1238,25 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
                 slots=[dict(slot_idx=0, pos=hub_pt, mob_id=999, tpl='g_kathhound01', maxhp=80, xp=10, credits=5, respawn_at=0.0, defer_count=0)],
                 respawn_at=0.0,
             )]
-            hub_host.chat_lines.append('Aria: !rest')
-            hub_daemon.step()
-            self.assertTrue(any('cannot !rest while enemies threaten nearby!' in line for line in hub_daemon.events))
+            hub_daemon._rest_in_safe_zone('Aria', _entry(hub_host, 'Aria'))
+            self.assertTrue(any("can't rest with enemies nearby!" in line for line in hub_daemon.events))
 
             hub_daemon.camps = []
             hub_daemon.boss = None
-            hub_host.chat_lines.append('Aria: !rest')
+            hub_daemon._rest_in_safe_zone('Aria', _entry(hub_host, 'Aria'))
             hub_daemon.step()
             self.assertTrue(any(c.startswith('coopsandbox move ') and '9999' in c for c in hub_host.commands))
             self.assertTrue(any('[REST]' in line for line in hub_daemon.events), f'events={hub_daemon.events[-5:]}')
 
             # !jedi instant chat command enforces Lore Gate; direct trial champion spawned -> !abandon cleans it up
-            host.chat_lines.append('Aria: !jedi')
+            daemon._join_faction(_entry(host, 'Aria'), 'jedi_order')
             daemon.step()
             self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
             tr1 = daemon._handle_trial_request(aria, 'jedi')
             self.assertTrue(tr1.get('accepted'))
             self.assertIn('Aria', daemon.trials)
             champ_id = daemon.trials['Aria']['champion_id']
-            host.chat_lines.append('Aria: !abandon')
+            daemon._abandon_active_quests('Aria', _entry(host, 'Aria'))
             daemon.step()
             self.assertNotIn('Aria', daemon.trials)
             self.assertIn(f'coopsandbox kill {champ_id}', host.commands)
@@ -1306,7 +1301,6 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             root = Path(tmp)
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
-                allow_player_chat_commands=True,
             ).clean()
             host = self._make_multi_host()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -1340,14 +1334,12 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertIn('coopsandbox pvp sanctuary 7 0', unsafe_host.commands)
 
             # 2. Party invite / accept / 4-player max cap / kick / leave + C++ party sync
-            host.chat_lines.extend([
-                'Aria: !party invite Lyra',
-                'Lyra: !party accept',
-                'Aria: !party invite Malgus',
-                'Malgus: !party accept',
-                'Aria: !party invite Vex',
-                'Vex: !party accept',
-            ])
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'invite Lyra', host.clients)
+            daemon._handle_party_command('Lyra', _entry(host, 'Lyra'), 'accept', host.clients)
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'invite Malgus', host.clients)
+            daemon._handle_party_command('Malgus', _entry(host, 'Malgus'), 'accept', host.clients)
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'invite Vex', host.clients)
+            daemon._handle_party_command('Vex', _entry(host, 'Vex'), 'accept', host.clients)
             daemon.step()
             party = daemon._party_of('Aria')
             self.assertIsNotNone(party)
@@ -1356,12 +1348,13 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertIn(f"coopsandbox party set {party['id']} 8", host.commands)
 
             # Negative: 5th player invite rejected at 4/4 cap
-            host.chat_lines.append('Aria: !party invite Canderous')
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'invite Canderous', host.clients)
             daemon.step()
             self.assertTrue(any('already full (4/4)' in e for e in daemon.events))
 
             # Kick & Leave clean C++ party
-            host.chat_lines.extend(['Aria: !party kick Malgus', 'Vex: !party leave'])
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'kick Malgus', host.clients)
+            daemon._handle_party_command('Vex', _entry(host, 'Vex'), 'leave', host.clients)
             daemon.step()
             self.assertEqual(daemon._party_of('Aria')['members'], ['Aria', 'Lyra'])
             self.assertIsNone(daemon._party_of('Malgus'))
@@ -1372,23 +1365,24 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             host.clients[0]['guest']['position'] = [10.0, 10.0, 0.0]
             host.clients[1]['guest']['position'] = [12.0, 10.0, 0.0]
             host.clients[0]['guest']['hp'] = 50
-            host.chat_lines.append('Lyra: !rally')
+            daemon._handle_rally_command('Lyra', _entry(host, 'Lyra'), '', host.clients, {}, time.monotonic())
             daemon.step()
             self.assertGreater(host.clients[0]['guest']['hp'], 50)
             self.assertTrue(any('[PARTY RALLY]' in e for e in daemon.events))
 
             # Negative: immediate repeat hits 20s cooldown
-            host.chat_lines.append('Lyra: !rally')
+            daemon._handle_rally_command('Lyra', _entry(host, 'Lyra'), '', host.clients, {}, time.monotonic())
             daemon.step()
             self.assertTrue(any('!rally ready in' in e for e in daemon.events))
 
             # Negative: solo player cannot !rally
-            host.chat_lines.append('Malgus: !rally')
+            daemon._handle_rally_command('Malgus', _entry(host, 'Malgus'), '', host.clients, {}, time.monotonic())
             daemon.step()
             self.assertTrue(any('requires a custom party' in e for e in daemon.events))
 
             # 4. Alignment command & faction alignment shift
-            host.chat_lines.extend(['Aria: !align light', 'Malgus: !align dark'])
+            daemon._handle_align_command('Aria', _entry(host, 'Aria'), 'light')
+            daemon._handle_align_command('Malgus', _entry(host, 'Malgus'), 'dark')
             daemon.step()
             self.assertEqual(daemon.players['Aria']['alignment'], 85)
             self.assertEqual(daemon.players['Malgus']['alignment'], 15)
@@ -1421,7 +1415,8 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
 
             # Evacuate & opt both into Alignment PvP -> Force War kill & 5s Medbay sanctuary grace apply
             daemon._update_combat_and_spawns(host.state('netstatus'), dump_now, t0 + 3.2)
-            host.chat_lines.extend(['Aria: !pvp align on', 'Malgus: !pvp align on'])
+            daemon._handle_pvp_command('Aria', _entry(host, 'Aria'), 'align on', time.monotonic())
+            daemon._handle_pvp_command('Malgus', _entry(host, 'Malgus'), 'align on', time.monotonic())
             daemon.step()
             self.assertIn('coopsandbox pvp align 7 1', host.commands)
             self.assertIn('coopsandbox pvp align 9 1', host.commands)
@@ -1441,7 +1436,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertIn('coopsandbox pvp peace 7', host.commands)
 
             # 7. Unflagged Canderous cannot be FFA-ganked by Vex; mutual FFA awards Outlaw bounty, then Aria claims it
-            host.chat_lines.extend(['Aria: !align neutral', 'Malgus: !align neutral', 'Aria: !pvp align off', 'Malgus: !pvp align off'])
+            daemon._handle_align_command('Aria', _entry(host, 'Aria'), 'neutral')
+            daemon._handle_align_command('Malgus', _entry(host, 'Malgus'), 'neutral')
+            daemon._handle_pvp_command('Aria', _entry(host, 'Aria'), 'align off', time.monotonic())
+            daemon._handle_pvp_command('Malgus', _entry(host, 'Malgus'), 'align off', time.monotonic())
             daemon.step()
             host.clients[3]['guest']['position'] = [60.0, 60.0, 0.0]
             host.clients[4]['guest']['position'] = [62.0, 60.0, 0.0]
@@ -1477,7 +1475,6 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             root = Path(tmp)
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0, rift_hold_sec=10,
-                allow_player_chat_commands=True,
             ).clean()
             host = self._make_multi_host()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -1486,7 +1483,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             daemon.step()
 
             # 1. Contested Holocron Relic Rift spawn + negative checks + carrier death drop + 10s capture
-            host.chat_lines.append('Aria: !rift')
+            daemon._handle_rift_command('Aria', _entry(host, 'Aria'), '', time.monotonic())
             daemon.step()
             self.assertIsNotNone(daemon.relic_rift)
             self.assertTrue(daemon.relic_rift['active'])
@@ -1495,7 +1492,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
 
             # Negative: far away claim rejected
             host.clients[0]['guest']['position'] = [rpos[0] + 25.0, rpos[1], 0.0]
-            host.chat_lines.append('Aria: !claim')
+            daemon._handle_claim_command('Aria', _entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertIsNone(daemon.relic_rift['carrier'])
             self.assertTrue(any('within 10m' in e for e in daemon.events))
@@ -1503,14 +1500,15 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # Negative: downed player cannot claim even nearby
             host.clients[0]['guest']['position'] = [rpos[0] + 1.0, rpos[1], 0.0]
             host.clients[0]['guest']['hp'] = 0
-            host.chat_lines.append('Aria: !claim')
+            daemon._handle_claim_command('Aria', _entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertIsNone(daemon.relic_rift['carrier'])
             self.assertTrue(any('downed players cannot claim' in e for e in daemon.events))
 
             # Living player claims Holocron -> FFA PvP flagged + VFX glow
             host.clients[0]['guest']['hp'] = 80
-            host.chat_lines.append('Aria: !claim')
+            daemon.step()  # back on her feet before she reaches for it
+            daemon._handle_claim_command('Aria', _entry(host, 'Aria'), time.monotonic())
             daemon.step()
             self.assertEqual(daemon.relic_rift['carrier'], 'Aria')
             self.assertIn('coopsandbox pvp ffa 7 1', host.commands)
@@ -1527,7 +1525,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # Lyra claims & holds for rift_hold_sec -> +50% XP/credits + Mantle of the Force crystal
             host.clients[1]['guest']['position'] = [rpos[0] + 1.5, rpos[1], 0.0]
             host.clients[1]['guest']['hp'] = 80
-            host.chat_lines.append('Lyra: !claim')
+            daemon._handle_claim_command('Lyra', _entry(host, 'Lyra'), time.monotonic())
             daemon.step()
             self.assertEqual(daemon.relic_rift['carrier'], 'Lyra')
             lyra_xp_before = daemon.players['Lyra']['xp_granted']
@@ -1567,7 +1565,9 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertEqual(daemon.wards_shattered, 0)
 
             # Allied 2nd player (Lyra, party or non-hostile) detonates via use_talent_on_object -> SHATTERPOINT + WARD SHATTERED!
-            host.chat_lines.extend(['Aria: !party create', 'Aria: !party invite Lyra', 'Lyra: !party accept'])
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'create', host.clients)
+            daemon._handle_party_command('Aria', _entry(host, 'Aria'), 'invite Lyra', host.clients)
+            daemon._handle_party_command('Lyra', _entry(host, 'Lyra'), 'accept', host.clients)
             daemon.step()
             host.object_actions[aria_gid] = []
             host.object_actions[lyra_gid] = [dict(type='use_talent_on_object', sub=dict(type='cast_spell_at_object', spell=4, target=boss_id))]  # LightSaberThrowAdvanced
@@ -1580,7 +1580,8 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertTrue(any('[WARD SHATTERED!]' in e and 'SHATTERPOINT!' in e for e in daemon.events))
 
             # Negative: opposing Light vs Dark players (not in party) cannot combo off each other; allied Lightning combo works
-            host.chat_lines.extend(['Aria: !align light', 'Malgus: !align dark'])
+            daemon._handle_align_command('Aria', _entry(host, 'Aria'), 'light')
+            daemon._handle_align_command('Malgus', _entry(host, 'Malgus'), 'dark')
             daemon.step()
             malgus_gid = int(host.clients[2]['guest']['id'])
             host.clients[2]['guest']['hp'] = 80
@@ -1617,7 +1618,6 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             host.clients = [aria, vex, jax]
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, jedi_unlock_level=8, boss_force_ward=True,
-                allow_player_chat_commands=True,
             ).clean()
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, root / 'srv', cfg,
@@ -1651,10 +1651,8 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
 
             # 3. Retired !tech / !spec chat commands do not deal damage or grant specs
             daemon.boss['ward_active'] = True
-            host.chat_lines.append('Aria: !tech')
             daemon.step()
             self.assertTrue(daemon.boss['ward_active'])
-            self.assertTrue(any('retired' in e.lower() for e in daemon.events))
 
             # Solo vanilla Ion Grenade (spell 95) shatters Boss Force Ward directly (no !tech required!)
             host.object_actions[200] = [dict(type='cast_spell_at_object', spell=95, target=boss_id)]
@@ -1711,7 +1709,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             host.clients = [aria]
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0,
-                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+                admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, root / 'srv', cfg,
@@ -1750,7 +1748,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertEqual(len([c for c in host.commands if c.startswith('coopsandbox npc_bark 501 ')]), 1)
 
             # !settime aliases and numeric hours broadcast coopsandbox set_time
-            host.chat_lines.extend(['Aria: !settime dusk', 'Aria: !time', 'Aria: !settime 0.5'])
+            host.chat_lines.extend(['Aria: !settime dusk', 'Aria: !settime', 'Aria: !settime 0.5'])
             daemon.step()
             time_cmds = [c for c in host.commands if c.startswith('coopsandbox set_time ')]
             self.assertGreaterEqual(len(time_cmds), 3)
@@ -2014,7 +2012,6 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
 
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='manm26aa', port=27060, shard_port_span=10, bot_count=0,
-                allow_player_chat_commands=True,
             ).clean()
             cluster = sbx_clu.SandboxClusterCoordinator(mod_root, mod_root / 'cluster', cfg, shard_spawner=spawner)
             try:
@@ -2023,7 +2020,8 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 gw_h = hosts['manm26aa']
 
                 # Form Party #1 (Aria leader, Kira member); SoloVex stays solo
-                gw_h.chat_lines.extend(['Aria: !party invite Kira', 'Kira: !party accept'])
+                gw_d._handle_party_command('Aria', _entry(gw_h, 'Aria'), 'invite Kira', gw_h.clients)
+                gw_d._handle_party_command('Kira', _entry(gw_h, 'Kira'), 'accept', gw_h.clients)
                 cluster.step_all()
                 self.assertEqual(gw_d._party_of('Aria')['id'], 1)
                 self.assertEqual(gw_d._party_of('Kira')['id'], 1)
@@ -2042,7 +2040,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 self.assertIn("Aria's Ebon Hawk", spec_kira['rows'][0])
 
                 # Individual walk-on boarding: Aria boards FIRST -> Kira and SoloVex stay on manm26aa!
-                gw_h.chat_lines.append('Aria: !board')
+                gw_d._board_ship('Aria', _entry(gw_h, 'Aria'), '', clients=gw_h.clients)
                 cluster.step_all()
                 self.assertIn('ebo_m12aa', cluster.shards)
                 ebo = cluster.shards['ebo_m12aa']
@@ -2056,13 +2054,13 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 ebo_h.clients.append(dict(id=1, name='Aria', guest=dict(id=201, name='Aria', level=5, xp=1000, credits=200, hp=80, position=[52.0, 75.0, 1.8])))
 
                 # Aria charts course to danm13 BEFORE Kira boards
-                ebo_h.chat_lines.append('Aria: !party status')
+                ebo_d._handle_party_command('Aria', _entry(ebo_h, 'Aria'), 'status', ebo_h.clients)
                 cluster.step_all()
                 self.assertTrue(ebo_d._chart_ebon_hawk_course('Aria', 'danm13', ebo_h.clients))
                 self.assertEqual(ebo_d._ensure_player('Aria')['ship_planet'], 'danm13')
 
                 # Kira walks onto Aria's Ebon Hawk -> receives phase 1 AND preserves Aria's danm13 course!
-                gw_h.chat_lines.append('Kira: !board')
+                gw_d._board_ship('Kira', _entry(gw_h, 'Kira'), '', clients=gw_h.clients)
                 cluster.step_all()
                 self.assertTrue(any("walking onto Aria's Ebon Hawk" in ev for ev in gw_d.events))
                 self.assertEqual(ebo_h.expected_phases.get('Kira'), 1)
@@ -2072,7 +2070,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 # SoloVex boards -> receives unique solo phase >= 1_000_000 on same shard!
                 solo_pid = sandbox_mod.ebon_hawk_phase_id(party_id=0, player_name='SoloVex')
                 self.assertGreaterEqual(solo_pid, 1_000_000)
-                gw_h.chat_lines.append('SoloVex: !board')
+                gw_d._board_ship('SoloVex', _entry(gw_h, 'SoloVex'), '', clients=gw_h.clients)
                 cluster.step_all()
                 self.assertEqual(ebo_h.expected_phases.get('SoloVex'), solo_pid)
                 ebo_h.clients.append(dict(id=3, name='SoloVex', guest=dict(id=203, name='SoloVex', level=5, xp=1000, credits=200, hp=80, position=[54.0, 75.0, 1.8])))
@@ -2093,8 +2091,6 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 settings_page._validate_spec(kira_nav)
                 self.assertEqual(kira_nav['title'], 'EBON HAWK - NAV CONSOLE')
                 self.assertFalse(ebo_d._chart_ebon_hawk_course('Kira', 'tat_m17aa', ebo_h.clients))
-                ebo_h.chat_lines.append('Kira: !travel tat_m17aa')
-                cluster.step_all()
                 self.assertTrue(any(who == '2' and 'Only Party Leader Aria' in msg for who, msg in ebo_h.direct_messages))
                 self.assertEqual(ebo_d._ship_instance_for('Aria')['ship_planet'], 'danm13')
 
@@ -2116,13 +2112,14 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 self.assertEqual(len(ebo_h.clients), 2)
 
                 # Test dynamic mid-ship !party leave re-phases Kira into solo, then re-join and leader disembarks BOTH together!
-                ebo_h.chat_lines.append('Kira: !party leave')
+                ebo_d._handle_party_command('Kira', _entry(ebo_h, 'Kira'), 'leave', ebo_h.clients)
                 cluster.step_all()
                 kira_solo_pid = sandbox_mod.ebon_hawk_phase_id(party_id=0, player_name='Kira')
                 self.assertEqual(ebo_h.phases.get('2'), kira_solo_pid)
                 self.assertEqual(ebo_d._ensure_player('Kira')['ship_planet'], 'danm13')
 
-                ebo_h.chat_lines.extend(['Aria: !party invite Kira', 'Kira: !party accept'])
+                ebo_d._handle_party_command('Aria', _entry(ebo_h, 'Aria'), 'invite Kira', ebo_h.clients)
+                ebo_d._handle_party_command('Kira', _entry(ebo_h, 'Kira'), 'accept', ebo_h.clients)
                 cluster.step_all()
                 self.assertEqual(ebo_h.phases.get('2'), 1)
 

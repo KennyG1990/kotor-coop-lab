@@ -173,7 +173,6 @@ class ShipHullsTests(unittest.TestCase):
             zone_id=zone_id,
             server_name='ShipTest',
             galaxy_mode=galaxy_mode,
-            allow_player_chat_commands=True,
         )
         daemon = srv_mod.SandboxServerDaemon(
             ROOT,
@@ -245,25 +244,18 @@ class ShipHullsTests(unittest.TestCase):
             capt_prec = daemon._ensure_player('Capt', mark_dirty=True)
             capt_prec['reputation'] = {'republic_fleet': 100}
             daemon._save_players(names=['Capt'])
-            host.chat_inbox = [
-                'Capt: !ship list',
-                'Capt: !ship unlock corvette',
-                'Capt: !ship select corvette',
-            ]
-            daemon._process_chat_and_clicks({'clients': host.clients})
+            # The Comlink hangar shows the discounted price, then its rows unlock and select the hull
+            self.assertTrue(comlink_mod.open_ship_hangar_menu(daemon, 1, 'Capt', g_capt))
+            hangar_rows = list(host.menus[-1][1]['rows'])
+            daemon._unlock_ship_hull('Capt', g_capt, 'corvette')
+            daemon._select_ship_hull('Capt', g_capt, 'corvette')
             self.assertEqual(host.wallets['Capt'], 500)
             self.assertIn('ship_corvette', daemon._player_unlocked_ships('Capt'))
             self.assertEqual(daemon._active_ship_hull_for('Capt').key, 'ship_corvette')
             self.assertEqual(daemon._ship_instance_for('Capt')['ship_zone_id'], 'ship_corvette')
-            self.assertTrue(
-                any(
-                    '[STARSHIP HANGAR]' in line
-                    and 'Corvette (ship_corvette)' in line
-                    and '(2500' not in line  # tuple formatting bug regression guard
-                    for line in host.say_log
-                )
-            )
-            self.assertTrue(any('[500 cr]' in line for line in host.say_log))
+            corvette_row = next(r for r in hangar_rows if 'Unlock' in r and 'Corvette' in r)
+            self.assertIn('(500cr)', corvette_row)
+            self.assertNotIn('(2500', corvette_row)  # tuple formatting bug regression guard
 
             # Negative: failed credit debit never unlocks hull
             g_buddy = host.clients[1]
@@ -352,8 +344,7 @@ class ShipHullsTests(unittest.TestCase):
 
             daemon.zone = sandbox_mod.ZONE_BY_ID['ship_corvette']
             transfers.clear()
-            host.chat_inbox = ['Buddy: !guild leave']
-            daemon._process_chat_and_clicks({'clients': host.clients})
+            daemon._handle_guild_command('Buddy', g_buddy, 'leave', host.clients)
             self.assertTrue(any(n == 'Buddy' and not sandbox_mod.is_ship_zone(z) for n, z in transfers))
 
             # Party leader sharing & !party kick ejection + non-captain flight refusal
@@ -365,8 +356,8 @@ class ShipHullsTests(unittest.TestCase):
             self.assertEqual(daemon._ship_instance_for('Buddy')['hull_key'], 'ship_corvette')
 
             host.say_log.clear()
-            host.chat_inbox = ['Buddy: !travel danm13', 'Buddy: !flashpoint']
-            daemon._process_chat_and_clicks({'clients': host.clients})
+            self.assertFalse(daemon._chart_ebon_hawk_course('Buddy', 'danm13', host.clients))
+            self.assertFalse(daemon._chart_ebon_hawk_course('Buddy', 'fp_enclave', host.clients))
             self.assertTrue(any('Only Party Leader Capt' in s for s in host.say_log))
 
             transfers.clear()

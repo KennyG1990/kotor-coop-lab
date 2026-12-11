@@ -1033,7 +1033,6 @@ class Sec3SessionChatMenuAndClusterSecurityTests(unittest.TestCase):
             bot_count=0,
             admin_players=list(admins),
             motd=motd,
-            allow_player_chat_commands=True,
         ).clean()
         host = FakeDedicatedHost(module=zone_id)
         d = sbx_srv.SandboxServerDaemon(

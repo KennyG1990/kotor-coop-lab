@@ -69,8 +69,8 @@ class AsyncAiRouterTickIsolationTests(unittest.TestCase):
 
                 # Trigger natural NPC dialogue + rapid spam -> daemon.step() MUST stay < 50ms even while LLM hangs!
                 host.say_from('Aria', 'Inspector Garren, hello — any work here?')
-                host.say_from('Aria', '!ask tell me more')
-                host.say_from('Aria', '!ask another question')
+                host.say_from('Aria', 'tell me more')
+                host.say_from('Aria', 'tell me another thing')
                 t0 = time.monotonic()
                 daemon.step()
                 elapsed = time.monotonic() - t0

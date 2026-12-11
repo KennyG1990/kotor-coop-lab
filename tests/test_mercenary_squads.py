@@ -117,7 +117,6 @@ class MercenarySquadTests(unittest.TestCase):
             zone_id='tar_m03aa',
             server_name='MercTest',
             galaxy_mode='k1',
-            allow_player_chat_commands=True,
         )
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=seed)
         say_log: list[str] = []
@@ -233,7 +232,6 @@ class DroidProtocolTests(unittest.TestCase):
             zone_id=zone_id,
             server_name='DroidProtoTest',
             galaxy_mode=galaxy_mode,
-            allow_player_chat_commands=True,
         )
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=23)
         say_log: list[str] = []

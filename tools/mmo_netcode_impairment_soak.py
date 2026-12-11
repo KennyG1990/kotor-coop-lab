@@ -340,7 +340,6 @@ def _run_profile_soak(
         xp_multiplier=1.0,
         authoritative_vault=True,
         single_port_mux=True,
-        allow_player_chat_commands=False,
         idle_shard_ttl_sec=240,
     ).clean()
 

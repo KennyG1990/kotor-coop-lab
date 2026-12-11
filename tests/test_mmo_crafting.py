@@ -944,7 +944,6 @@ class HarvesterTests(unittest.TestCase):
             zone_id=zone_id,
             galaxy_mode='combined',
             bot_count=0,
-            allow_player_chat_commands=True,
             vendor_price_multiplier=vendor_mult,
         ).clean()
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, td, cfg, seed=77)

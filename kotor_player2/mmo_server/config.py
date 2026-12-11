@@ -130,7 +130,6 @@ class SandboxServerConfig:
     starting_credits: int = 500
     death_credit_penalty_pct: int = 0
     pvp_enabled: bool = False
-    allow_player_chat_commands: bool = False
     admin_players: list = field(default_factory=list)
     motd: str = ''
     rcon_port: int = 0
@@ -225,7 +224,6 @@ class SandboxServerConfig:
         self.starting_credits = _clean_int(self.starting_credits, 500, 0, 100000)
         self.death_credit_penalty_pct = _clean_int(self.death_credit_penalty_pct, 0, 0, 50)
         self.pvp_enabled = _clean_bool(self.pvp_enabled, False)
-        self.allow_player_chat_commands = _clean_bool(self.allow_player_chat_commands, False)
         raw_admins = self.admin_players
         if isinstance(raw_admins, str):
             raw_admins = [x.strip() for x in raw_admins.split(',')]

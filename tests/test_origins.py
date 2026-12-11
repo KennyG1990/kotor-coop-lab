@@ -75,7 +75,6 @@ def _make_daemon(tmp_dir, *, zone_id='tar_m02aa'):
         galaxy_mode='combined',
         zone_id=zone_id,
         bot_count=0,
-        allow_player_chat_commands=True,
     ).clean()
     host = _OriginFakeHost()
     daemon = sbx_srv.SandboxServerDaemon(

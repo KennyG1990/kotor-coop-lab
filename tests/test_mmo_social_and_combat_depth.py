@@ -77,7 +77,6 @@ class SocialAndCombatDepthTests(unittest.TestCase):
             zone_id=zone_id,
             server_name='Wave3Test',
             galaxy_mode='combined',
-            allow_player_chat_commands=True,
         )
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=11)
         say_public = []
@@ -190,10 +189,6 @@ class SocialAndCombatDepthTests(unittest.TestCase):
             recap = daemon._ensure_player('Carth')['last_death_recap']
             self.assertIn('Swoop Syndicate Enforcer (-25 HP)', recap)
 
-            # !recap replays persisted summary privately
-            host.chat_inbox = ['Carth: !recap']
-            daemon._process_chat_and_clicks({'clients': host.clients})
-            self.assertTrue(any(t == '1' and '[DEATH RECAP] Carth: Swoop Syndicate Enforcer' in m for t, m in host.say_to_log))
 
             # 16x Anisotropic Filtering wired when enhanced=True
             cli_args = cli_mod.build_client_args(

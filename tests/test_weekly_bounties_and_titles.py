@@ -75,7 +75,7 @@ class WeeklyBountyAndTitleTests(unittest.TestCase):
                 ROOT,
                 host,
                 Path(td),
-                srv_mod.SandboxServerConfig(zone_id='tar_m03aa', allow_player_chat_commands=True),
+                srv_mod.SandboxServerConfig(zone_id='tar_m03aa'),
                 seed=21,
             )
             say_log: list[str] = []

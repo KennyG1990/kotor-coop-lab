@@ -189,7 +189,6 @@ def main() -> int:
             bot_count=0,
             council_enabled=False,
             public_listing=False,
-            allow_player_chat_commands=False,
         ).clean()
         assert cfg.max_players == 32, f'Expected cfg.max_players=32, got {cfg.max_players}'
         assert cfg.max_galaxy_players == 64, f'Expected cfg.max_galaxy_players=64, got {cfg.max_galaxy_players}'

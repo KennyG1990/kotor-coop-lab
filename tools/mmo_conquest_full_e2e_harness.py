@@ -139,7 +139,6 @@ def main() -> int:
             bot_count=0,
             xp_multiplier=1.0,
             jedi_unlock_level=8,
-            allow_player_chat_commands=False,
             admin_players=[],
             idle_shard_ttl_sec=240,
         ).clean()

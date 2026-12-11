@@ -905,7 +905,6 @@ def main() -> int:
             authoritative_vault=True,
             enforce_raid_level_gate=False,
             enforce_raid_attunement=False,
-            allow_player_chat_commands=False,
             idle_shard_ttl_sec=30,
         ).clean()
         t_gw0 = time.monotonic()

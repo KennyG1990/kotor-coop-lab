@@ -17,6 +17,7 @@ from kotor_player2 import launcher_app, sandbox, settings_page  # noqa: E402
 from kotor_player2 import sandbox_server  # noqa: E402
 from test_launcher_server import _make_fake_kotor  # noqa: E402
 from test_sandbox_server import (  # noqa: E402
+    _entry,
     FakeDedicatedHost,
     _make_fake_mod_root,
 )
@@ -74,6 +75,25 @@ class _OfflineAiRouter:
         raise RuntimeError('offline test router')
 
 
+def _open_murder_case(daemon, host, name):
+    """What the job board's 'New Murder Investigation' row runs."""
+    lvl = daemon._effective_level(_entry(host, name))
+    mq = dq_mod.generate_on_spot_quest(
+        daemon.ai_router, daemon.zone, 'murder_investigation', name, lvl, rng=daemon.rng,
+        planet_hunting_zone=sandbox.PLANET_HUNTING_ZONE.get(daemon.zone.planet),
+    )
+    daemon._accept_dynamic_quest(name, _entry(host, name), mq)
+
+
+def _verdict(daemon, host, name, suspect_idx, mode='accuse'):
+    """What a suspect's Accuse or Bribe row runs on the player's open murder case."""
+    prec = daemon._ensure_player(name)
+    q = next(q for q in prec['active_dynamic_quests'] if not q.get('completed') and q.get('archetype') == 'murder_investigation')
+    if mode == 'bribe':
+        suspect_idx = int(q.get('culprit_index', 0))
+    return daemon._resolve_murder_verdict(name, _entry(host, name), q, suspect_idx, mode=mode)
+
+
 def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1'):
     root = _make_fake_mod_root(Path(tmp) / 'mod')
     mod_dir = root / 'test-install' / 'modules'
@@ -95,7 +115,6 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1')
         zone_id=module,
         galaxy_mode=galaxy_mode,
         bot_count=0,
-        allow_player_chat_commands=True,
     ).clean()
     daemon = sandbox_server.SandboxServerDaemon(
         root,
@@ -183,7 +202,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
     def test_murder_mystery_end_to_end_negative_evidence_guard_conviction_bribe_and_false_accuse(self):
         with tempfile.TemporaryDirectory() as tmp:
             daemon, host = _make_daemon(tmp, module='korr_m33aa')
-            host.say_from('Kaelen', '!jobs murder')
+            _open_murder_case(daemon, host, 'Kaelen')
             daemon.step()
 
             prec = daemon._ensure_player('Kaelen')
@@ -198,7 +217,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
 
             # Negative check: verdict before examining corpse + clue must be rejected
             culprit_idx = int(q['culprit_index'])
-            host.say_from('Kaelen', f'!verdict {culprit_idx + 1}')
+            _verdict(daemon, host, 'Kaelen', culprit_idx)
             daemon.step()
             self.assertFalse(q['completed'])
             self.assertTrue(any('inspect BOTH' in s for s in host.said))
@@ -230,7 +249,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             align_before = prec['alignment']
             xp_before = prec['xp_granted']
             cr_before = prec['credits_granted']
-            host.say_from('Kaelen', f'!verdict {culprit_idx + 1}')
+            _verdict(daemon, host, 'Kaelen', culprit_idx)
             daemon.step()
             self.assertTrue(q['completed'])
             self.assertEqual(q['outcome'], 'righteous_conviction')
@@ -252,7 +271,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             items_before = len(host.granted_by_who['11'])
             align_pre_bad = prec['alignment']
             innocent2 = 1 - int(q2_live['culprit_index'])
-            host.say_from('Kaelen', f'!verdict {innocent2 + 1}')
+            _verdict(daemon, host, 'Kaelen', innocent2)
             daemon.step()
             self.assertEqual(q2_live['outcome'], 'false_verdict')
             self.assertLess(prec['alignment'], align_pre_bad)
@@ -266,7 +285,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             q3_live['corpse_examined'] = True
             q3_live['evidence_examined'] = True
             cr_pre_bribe = prec['credits_granted']
-            host.say_from('Kaelen', '!verdict bribe')
+            _verdict(daemon, host, 'Kaelen', 0, mode='bribe')
             daemon.step()
             self.assertEqual(q3_live['outcome'], 'bribed')
             self.assertGreater(prec['credits_granted'] - cr_pre_bribe, q3_live['credit_reward'])
@@ -399,8 +418,8 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
                 transfer_cb=fake_transfer,
                 galaxy_mode='combined',
             )
-            # Page 1/4
-            host.say_from('Kaelen', '!origin')
+            # Page 1/4 (the engine client sends `!_startzone choose` when the module loads)
+            host.say_from('Kaelen', '!_startzone choose')
             daemon.step()
             spec0 = latest_menu_spec(host)
             self.assertEqual(spec0['title'], 'CHOOSE STARTING WORLD (1/4)')
@@ -440,15 +459,14 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             self.assertTrue(prec['origin_chosen'])
             self.assertEqual(prec['starting_zone'], '901mal')
 
-            # Negative check: empty !origin after origin_chosen must refuse cleanly without reopening menu
+            # Negative check: the start-zone line after origin_chosen must not reopen the menu or move anyone
             transfers.clear()
             menu_cnt_before = sum(1 for c in host.commands if c.startswith('coopsandbox send_menu '))
-            host.say_from('Kaelen', '!origin')
+            host.say_from('Kaelen', '!_startzone choose')
             daemon.step()
             menu_cnt_after = sum(1 for c in host.commands if c.startswith('coopsandbox send_menu '))
             self.assertEqual(menu_cnt_after, menu_cnt_before)
             self.assertEqual(transfers, [])
-            self.assertTrue(any('starting world already locked' in s for s in host.said))
 
     def test_901mal_hub_spawn_override_relocates_vanilla_entry_without_clobbering_midmap_reconnect(self):
         from kotor_player2 import sandbox_server as sbx_srv

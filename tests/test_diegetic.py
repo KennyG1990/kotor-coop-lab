@@ -1,4 +1,5 @@
-"""Tests for DIEGETIC-1 zero-player-!command enforcement, admin gating, and Ebon Hawk War Map UI."""
+"""Tests for GUIDE-1 (typed commands are plain speech; admin tools answer admins only) and the Ebon Hawk
+War Map UI from DIEGETIC-1."""
 import json
 from pathlib import Path
 import sys
@@ -19,10 +20,8 @@ from test_sandbox_server import FakeDedicatedHost  # noqa: E402
 
 
 class DiegeticEnforcementAndAdminGateTests(unittest.TestCase):
-    def _make_daemon(self, root: Path, zone_id: str = 'tar_m02aa', *, allow_chat: bool | None = None, admins=()):
+    def _make_daemon(self, root: Path, zone_id: str = 'tar_m02aa', *, admins=()):
         kwargs = dict(zone_id=zone_id, bot_count=0, admin_players=list(admins))
-        if allow_chat is not None:
-            kwargs['allow_player_chat_commands'] = allow_chat
         cfg = sbx_srv.SandboxServerConfig(**kwargs).clean()
         host = FakeDedicatedHost(module=zone_id)
         host.clients = [
@@ -41,64 +40,59 @@ class DiegeticEnforcementAndAdminGateTests(unittest.TestCase):
         d.initialize_world()
         return d, host, transfers
 
-    def test_default_production_blocks_player_chat_commands_and_enforces_admin_only(self):
+    def test_typed_commands_are_plain_speech_for_players_and_admins(self):
         cfg_default = sbx_srv.SandboxServerConfig().clean()
-        self.assertFalse(cfg_default.allow_player_chat_commands)
+        self.assertFalse(hasattr(cfg_default, 'allow_player_chat_commands'))
         self.assertEqual(cfg_default.admin_players, [])
 
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
             d, host, transfers = self._make_daemon(root, 'tar_m02aa', admins=['SysAdmin'])
             d.step()
-            hour_before = float(d.world_hour)
+            events_before = len(d.events)
+            menus_before = len(host.menus_sent)
 
-            blocked_cmds = (
-                '!travel korr_m33aa',
-                '!zones',
-                '!shop',
-                '!buy medpac 1',
-                '!sell medpac 1',
-                '!bank',
-                '!craft',
-                '!conquest push',
-                '!warmap ui',
-                '!join hidden_beks',
-                '!jedi',
-                '!sith',
-                '!unstuck',
-                '!settime 22',
-                '!spawn hub_plaza',
+            typed = (
+                '!travel korr_m33aa', '!zones', '!shop', '!buy medpac 1', '!sell medpac 1', '!bank', '!craft',
+                '!conquest push', '!warmap ui', '!join hidden_beks', '!jedi', '!sith', '!unstuck', '!help', '!comlink',
             )
-            for cmd in blocked_cmds:
-                host.chat_lines.append(f'Pilot: {cmd}')
+            for who in ('Pilot', 'SysAdmin'):
+                for cmd in typed:
+                    host.chat_lines.append(f'{who}: {cmd}')
             d.step()
 
             self.assertEqual(transfers, [])
-            self.assertEqual(d.players['Pilot'].get('affiliations', []), [])
-            self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
-            self.assertTrue(any('Ebon Hawk' in ev for ev in d.events))
-            self.assertTrue(any('Admins / RCON' in ev for ev in d.events))
+            for who in ('Pilot', 'SysAdmin'):
+                self.assertEqual(d.players[who].get('affiliations', []), [])
+            new_events = d.events[events_before:]
+            self.assertFalse([e for e in new_events if '!' in e or '[WORLD]' in e or 'unknown command' in e], new_events)
+            self.assertEqual(len(host.menus_sent), menus_before)
 
-            # Admin can run gated admin command; internal !_menu still works cleanly
-            host.chat_lines.append('SysAdmin: !settime 22')
+            # The game screens' own replies still work
             called = []
             d._pending_menus[7] = [lambda: called.append('menu_ok')]
             host.chat_lines.append('Pilot: !_menu 0')
             d.step()
-            self.assertAlmostEqual(float(d.world_hour), 22.0, places=1)
             self.assertEqual(called, ['menu_ok'])
 
-    def test_admin_commands_remain_blocked_for_players_even_if_legacy_chat_enabled(self):
+    def test_admin_tools_answer_only_server_admins(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            d, host, _ = self._make_daemon(root, 'tar_m02aa', allow_chat=True, admins=['SysAdmin'])
+            d, host, _ = self._make_daemon(root, 'tar_m02aa', admins=['SysAdmin'])
             d.step()
             hour_before = float(d.world_hour)
+            district_before = d.players['Pilot'].get('district')
+            events_before = len(d.events)
             host.chat_lines.append('Pilot: !settime 3')
-            host.chat_lines.append('Pilot: !spawn hub_plaza')
+            host.chat_lines.append('Pilot: !spawn outpost_ridge')
             d.step()
             self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
-            self.assertEqual(sum(1 for e in d.events if 'restricted to Server Admins / RCON' in e), 2)
+            self.assertEqual(d.players['Pilot'].get('district'), district_before)
+            self.assertFalse([e for e in d.events[events_before:] if 'WORLD TIME' in e or 'SPAWN' in e])
+
+            host.chat_lines.append('SysAdmin: !settime 22')
+            d.step()
+            self.assertAlmostEqual(float(d.world_hour), 22.0, places=1)
 
     def test_ebon_hawk_galaxy_map_and_ramp_open_conquest_war_map(self):
         with tempfile.TemporaryDirectory() as tmp:

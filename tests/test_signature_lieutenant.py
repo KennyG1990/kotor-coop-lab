@@ -127,7 +127,6 @@ class SignatureLieutenantTests(unittest.TestCase):
             zone_id='tar_m03aa',
             server_name='LtTest',
             galaxy_mode='k1',
-            allow_player_chat_commands=True,
             ai_provider=ai_provider,
             primary_model='openai/gpt-4o-mini',
             fallback_models=(),
@@ -318,25 +317,23 @@ class SignatureLieutenantTests(unittest.TestCase):
             finally:
                 daemon2.shutdown()
 
-    def test_chat_command_dispatch_lifecycle(self) -> None:
+    def test_lieutenant_lifecycle_through_its_systems(self) -> None:
         fake_client = _FakeAiClient(reply='Sensors clear along the upper concourse.')
         with tempfile.TemporaryDirectory() as td:
             host, daemon, router, say_log = self._make_daemon(
                 Path(td), ai_provider='player2', client_factory=lambda *a, **kw: fake_client,
             )
             try:
-                daemon.config.allow_player_chat_commands = True
-                net = {'clients': host.clients}
-
-                daemon._process_chat_and_clicks(net, chat_lines=['Carth: !lieutenant summon vanguard'])
+                carth = host.clients[0]
+                daemon.merc_mgr.summon_lieutenant(daemon, carth, 'Carth', 'vanguard', now=time.monotonic())
                 lt = daemon.merc_mgr.lieutenant_for_owner('Carth')
                 self.assertIsNotNone(lt)
                 self.assertEqual(lt['name'], 'Commander Vex')
 
-                daemon._process_chat_and_clicks(net, chat_lines=['Carth: !lieutenant personality Dry veteran officer.'])
+                daemon.merc_mgr.customize_lieutenant(daemon, 'Carth', personality='Dry veteran officer.')
                 self.assertIn('Dry veteran officer.', daemon.merc_mgr.lieutenant_for_owner('Carth')['personality'])
 
-                daemon._process_chat_and_clicks(net, chat_lines=['Carth: !talk lieutenant status report'])
+                daemon.merc_mgr.talk_to_lieutenant(daemon, carth, 'Carth', 'status report', now=time.monotonic())
                 deadline = time.monotonic() + 1.5
                 while router.inflight_count() > 0 and time.monotonic() < deadline:
                     router.drain_completed()
@@ -345,10 +342,10 @@ class SignatureLieutenantTests(unittest.TestCase):
                 self.assertTrue(any('Sensors clear along the upper concourse.' in b for b in say_log))
 
                 # Full multi-word name routing respects cooldown cleanly
-                daemon._process_chat_and_clicks(net, chat_lines=['Carth: !talk Commander Vex hold position'])
+                daemon.merc_mgr.talk_to_lieutenant(daemon, carth, 'Carth', 'hold position', now=time.monotonic())
                 self.assertTrue(any('cooldown' in b.lower() for b in say_log))
 
-                daemon._process_chat_and_clicks(net, chat_lines=['Carth: !lieutenant dismiss'])
+                daemon.merc_mgr.dismiss_lieutenant(daemon, 'Carth')
                 self.assertIsNone(daemon.merc_mgr.lieutenant_for_owner('Carth'))
             finally:
                 daemon.shutdown()

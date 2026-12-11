@@ -250,7 +250,7 @@ class EconomyAndComlinkTests(unittest.TestCase):
         host = _EconomyFakeHost()
         host.register_player('Revan', 1, credits=1500, level=6)
         host.register_player('Bastila', 2, credits=900, level=6)
-        cfg = srv_mod.SandboxServerConfig(zone_id=zone_id, server_name='EcoTest', galaxy_mode=galaxy_mode, allow_player_chat_commands=True)
+        cfg = srv_mod.SandboxServerConfig(zone_id=zone_id, server_name='EcoTest', galaxy_mode=galaxy_mode)
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=7)
         daemon._say = lambda txt: host.say_log.append(txt)
         return host, daemon
@@ -315,7 +315,7 @@ class EconomyAndComlinkTests(unittest.TestCase):
             host2 = _EconomyFakeHost()
             host2.register_player('Revan', 9, credits=1100, level=6)
             host2.skip_grant_resrefs.add('g_w_vbroswrd01')  # K1-only resref unavailable in K2
-            cfg2 = srv_mod.SandboxServerConfig(zone_id='201tel', server_name='EcoTestK2', galaxy_mode='combined', allow_player_chat_commands=True)
+            cfg2 = srv_mod.SandboxServerConfig(zone_id='201tel', server_name='EcoTestK2', galaxy_mode='combined')
             daemon2 = srv_mod.SandboxServerDaemon(ROOT, host2, tpath, cfg2, seed=9)
             g2 = host2.clients[0]
 
@@ -414,17 +414,18 @@ class EconomyAndComlinkTests(unittest.TestCase):
                 self.assertTrue(fn())
                 settings_page._validate_spec(host.menus[-1][1])
 
-            # Dispatch chat verbs & taunt through daemon._process_chat_and_clicks
-            daemon.camps = [{'name': 'Rakghouls', 'anchor': [5.0, 2.0, 0.0], 'mobs': {777: {'hp': 50}}}]
-            host.chat_inbox = [
-                'Revan: !menu',
-                'Revan: !shop 1',
-                'Revan: !buy medpac 2',
-                'Revan: !bank deposit 100',
-                'Revan: !sell medpac 1',
-                'Revan: !taunt',
-            ]
+            # Typed commands are plain speech now: nothing is bought
+            wallet_before = host.wallets['Revan']
+            host.chat_inbox = ['Revan: !buy medpac 2', 'Revan: !bank deposit 100']
             daemon._process_chat_and_clicks({'clients': host.clients})
+            self.assertEqual(host.wallets['Revan'], wallet_before)
+
+            # The Comlink's shop, bank and combat rows run these
+            daemon.camps = [{'name': 'Rakghouls', 'anchor': [5.0, 2.0, 0.0], 'mobs': {777: {'hp': 50}}}]
+            econ_mod.buy_item(daemon, g1, 'Revan', 'medpac', 2)
+            econ_mod.bank_deposit(daemon, g1, 'Revan', '100', 1)
+            econ_mod.sell_item(daemon, g1, 'Revan', 'medpac', 1)
+            comlink_mod.taunt_nearest_hostile(daemon, g1, 'Revan')
             self.assertEqual(host.taunt_calls, [('Revan', 777)])
             self.assertEqual(daemon._ensure_player('Revan')['bank_credits'], 100)
             self.assertEqual(host.wallets['Revan'], 4840)
