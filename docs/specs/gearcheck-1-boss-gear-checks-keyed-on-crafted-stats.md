@@ -1,0 +1,195 @@
+---
+id: GEARCHECK-1
+title: Boss Gear Checks Keyed on Crafted Stats (Tiered Bosses, Lethal Checks, New SW5e-Inspired Crafted Wards)
+repo: kotor-unscripted
+milestone: v0.9.0-mmo-pillars
+status: Todo
+labels: enhancement, combat, raids, crafting, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/{flashpoint.py,mmo_krayt.py,mmo_raids.py,mmo_transit.py,world_director/{catalog.py,world_events.py,combat_loop.py},crafting/{catalog.py,rules_forging.py,mgr_synthesis.py,mgr_repair.py}}; kotor-coop/engine/src/libs/game/{coopfree.cpp,object/creature.cpp,effect/{frightened.h,poison.cpp}}; docs/research/2026-12-10-sw5e-survey.md; docs/research/2026-12-10-krayt-raid-references.md; SW5e (sw5e.com) enhanced-item properties and resistances, numbers only; Ken's ruling, 2026-12-11
+commits: -
+validation: Pending
+---
+
+# [GEARCHECK-1] Boss Gear Checks Keyed on Crafted Stats
+
+## Problem
+
+Ken's ruling (2026-12-11, in chat, recorded on #207):
+
+> Players with starter gear should not be winning any boss fights, they should be tiered as in intended for certain gear levels, but more specifically very specific crafted items. Our crafting system is very comprehensive and we can implement specific mechanics that will kill players if they don't have specific gear stats such as mind immunity etc. see how this is designed already and focus on how to implement this across all bossses in the game and perhaps implement new crafting from sw5e
+
+Today every boss is beaten by numbers alone. Bosses scale their HP by group size, and only two things are gated:
+- level, for some raids;
+- raid attunement, the entry key.
+
+No boss mechanic asks what a player is wearing. In the krayt hunt on 2026-12-11, four players in starter kits got the krayt to about 6,200 of 90,000 HP in 30 minutes. Only time beat them, not their gear.
+
+## Reconciliation
+
+What already exists (survey of 2026-12-11):
+
+- **One gear check already works end to end.**
+  - The crafted Mind Ward essence (`crafting/catalog.py`, `mind_ward`) forges as ItemProperty 24, Immunity: Mind Spells.
+  - Worn, it becomes an immunity effect on the player (`Creature::appendEquippedItemEffects`).
+  - The engine's immunity test (`Creature::hasEffectImmunity`) then returns true.
+  - The same path already forges immunity to poison, fear, paralysis, slow, stun and critical hits (`coopfree.cpp` immunity allowlist).
+- **Saves:**
+  - Armour and implants forge save bonuses; planet sets add +1 to all saves (not yet applied in the engine).
+  - `getSavingThrow` adds them up, capped at +20.
+  - COMBAT-2 gives the engine-scale DC, `sw5e::saveDC` (10 + level/2 + mod).
+- **Seeing gear:** the `inventory` op already reports every equipped item's crafted properties (`customProps`: property id, subtype, value). Python can tell what a player wears today.
+- **Telling crafted gear apart:** the crafted ledger records each item's quality tier, crystal grade, catalyst and core.
+  - Quality tiers: Standard, Fine, Superior, Masterwork.
+  - Crystal grades: Novice to Ancient.
+  - Catalysts include the Krayt Dragon Pearl.
+  - Cores: t1 Frontier, t2 Enclave, t3 Star Forge.
+- **Boss mechanics to hang checks on:**
+  - the telegraph and cadence engines (RAID-3);
+  - soaks;
+  - `aoe_resolve`, which already answers who was hit, saved and frightened.
+- **Gates:** the level gate (`mmo_transit.py`) and raid attunement (`mmo_raids.py`, which needs a t2 or t3 core).
+
+Gaps this spec fills:
+
+1. **`aoe_resolve` ignores immunity.** Fear and venom hit immune players. Push has no check. There is no mind-affecting effect, and no typed damage that resistance and reduction can cut.
+2. **The engine's own Frightened and Poison effects skip their immunity check.**
+3. **No op reports a player's saves, immunities and resistances together.**
+4. **No recipe forges damage resistance.** The forge refuses immunity to knockdown and sleep.
+5. **No boss has a gear check, and no boss tier names the gear it expects.** Leviathan and the Enclave flashpoint are not even level-gated.
+6. **Starter and vendor gear are not kept out of the checks.**
+
+## Proposals for Ken
+
+### 1. What a failed check does
+- **a. Death (recommended, as ruled).** The check's attack kills an unprotected player outright. It is telegraphed (a world cue, then a marking, about 3 s ahead), so it is never a surprise. Protected players take a small or no hit.
+- **b. Crippling.** Unprotected players take about 80% of their HP and a long debuff, so a second check kills them.
+- **c. Enrage.** Each unprotected player makes the boss stronger.
+
+### 2. Which gear counts
+- **a. Crafted only (recommended).** Only crafted properties count: the forged property, from an essence, catalyst or core. Retail, vendor and dropped items never carry check-grade wards, even if they carry the same property id. Starter kits can never pass.
+- **b. Any item with the property.** Cheaper to build, but an old K1 item could pass a check.
+
+### 3. How players learn what a fight needs
+- **a. World voice (recommended, no commands).**
+  - Before a raid, a lore NPC and the raid's news warn of the boss's threat in plain words, e.g. "Traya breaks minds; only those warded against the mind walk out."
+  - The first time a check fires, its world cue names the threat.
+  - The forge's item description names which threats a ward answers.
+- **b. A readiness panel** in the Comlink menu that lists the raid's checks against your gear. It is clearer, but more UI.
+
+### 4. The ladder
+- **a. Each tier's wards come from the tier below (recommended).** Its essences, catalysts or cores drop from the bosses one tier down. Example: Nihilus drops the Void-Warded Weave essence that Traya's check needs. You climb by crafting.
+- **b. Separate crafting tracks.** Wards come from planet sets and vendors' rare stock.
+
+### 5. The Player2 companion
+- **a. Same rules (recommended).** A companion without the ward dies to the check like anyone. Its feelings about that show in talk, as always. It never refuses to fight or steers combat.
+- **b. The companion is exempt.**
+
+## Design & Contracts
+
+### Boss tiers (proposed)
+
+| Tier | Gear the tier expects | Bosses |
+|---|---|---|
+| I, Fine | Fine-tier crafted gear (Q 550+); 1 check | World bosses below level 30; Leviathan (Saul Karath, Malak); Enclave flashpoint (Archon Vaelor) |
+| II, Superior | Superior-tier crafted gear (Q 720+), t2 core; 2 checks | Level 30+ world bosses; Star Forge (level 20 or 50); EVENT-1 commanders |
+| III, Masterwork | Masterwork-tier crafted gear (Q 850+) with raid catalysts; 3 checks | Ravager (Nihilus); Trayus (Sion, Traya); the krayt hunt |
+| IV, Legendary | Masterwork plus a t3 core; 4 checks | Revan (Twin Revans, Revan Reborn); hard-mode secret Revan |
+
+- **Quality tier is not checked directly.** Only the check stats (below) decide who lives. The tier column says which crafting the wards need: a ward essence only takes on an item of that tier or better.
+- **Numbers are not touched.** A boss's HP and damage scaling stay as they are.
+
+### Checks (the kinds)
+
+Each check is one boss ability with a telegraph. It reads one gear stat per player and splits them into the protected and the unprotected.
+
+| Check | Gear stat | Lethal ability (examples) |
+|---|---|---|
+| Mind | Immunity: Mind Spells (Mind Ward) | Traya's Mind Shatter; Revan's Dominate; Iziz Inquisitor |
+| Toxin | Immunity: Poison (new Antitoxin Filter) | The krayt's Saliva and venom; the Sewer Alpha Rancor's bile |
+| Terror | Immunity: Fear (new Steadfast Core) | The krayt's Frightful Presence; Dread Lord of Korriban |
+| Stasis | Immunity: Paralysis or Stun (new Stasis Dampener) | Star Forge Malak's Stasis Field; Sith Base Commander |
+| Void | Force resistance >= DC (Force Conduit, robes) | Nihilus's Force Hunger; Sion's Pain Wave |
+| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Star Forge plasma vent (fire); Storm Sovereign (electrical) |
+| Resolve | A save total >= the check DC | Twin Revans' Force Crush (Fortitude); Nihilus's Wound (Will) |
+| Precision | Immunity: Critical Hits (new Crit Plating) | Arena Champion's execution strike |
+
+- **Resolve checks have no die roll.** They compare the save total with the tier's threshold, so the result is gear, not luck. Rolling against `sw5e::saveDC` does not work at level 50: it gives 40 and up, but the engine caps save modifiers at +20.
+- **Setting the thresholds:** they are set in Phase 1 from measured level-50 save totals (`gear_profile`), in starter kits and in forged gear. The threshold for each tier is:
+  - above what a class's starter save reaches;
+  - within reach of forged save bonuses, planet sets and implants.
+- **Each boss names its checks** in one table, so the ladder is data, not code.
+
+### New crafted wards (SW5e-inspired numbers, no SW5e text)
+
+New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
+
+- **Antitoxin Filter:** immunity to poison. Armour and implants.
+- **Steadfast Core:** immunity to fear. Armour and robes.
+- **Stasis Dampener:** immunity to paralysis, plus stun at Masterwork. Armour and implants.
+- **Crit Plating:** immunity to critical hits. Armour.
+- **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
+- **Void-Warded Weave:** Force resistance 22. Robes only, from tier III materials.
+
+Each new essence drops only from the tier below's bosses (proposal 4a), or comes from dismantling an item that carries it. All are bind-on-pickup (RAID-2) except dismantle results.
+
+### Engine (each op does nothing unless called)
+
+- **`aoe_resolve` honours immunity:**
+  - fear: Fear immunity;
+  - venom: Poison immunity;
+  - knockdown: already does;
+  - stun: Stun immunity.
+- **New `aoe_resolve` effects:**
+  - `mind:<secs>`: dominate or stun unless the player is Mind-immune.
+  - `typed:<damagetype>:<amount>`: a `DamageEffect`, so resistance and reduction apply.
+  - `check:<kind>:<dc>`: the generic lethal check. It answers `protected[]` and `unprotected[]`.
+  - `shocked:<secs>`: the effect Revan's Dark Lightning already sends, which does nothing today.
+- **`FrightenedEffect` and `PoisonEffect`:** check immunity on apply, as the others do.
+- **New `gear_profile <id>` op:** returns the player's Fortitude, Reflex and Will totals, immunities, damage resistance and reduction by type, Force resistance, and which crafted items supply each. The host uses it for checks and for the warnings; admins can read it.
+- **The forge allowlist adds immunity to knockdown and sleep.** Recipes add damage resistance.
+
+### Python
+
+- **New `kotor_player2/boss_checks.py`:**
+  - the tier table;
+  - per-boss check lists;
+  - `resolve_check(daemon, kind, players, …)`, which asks `gear_profile` or uses `aoe_resolve check:`;
+  - the crafted-only filter (proposal 2a), which reads the crafted ledger by `craftId`.
+- **Hooked into each boss's ability tables:** world bosses (`combat_loop.py`), raids (`flashpoint.py` action tables) and the krayt (`mmo_krayt.py`).
+- **Warnings and cues** go through GUIDE-4's world voice: plain lines for players, raw lines for admins.
+- **The level gate** covers Leviathan and the Enclave flashpoint (tier I).
+
+### Companion and friend path
+
+- **Same rules for everyone:** checks treat the Player2 companion and a friend's character like any player (proposal 5a). Nothing new in the engine's guest code.
+- **No player commands.**
+
+## Scope & Target Functions
+
+- Engine (`coopfree.cpp`): `aoe_resolve`'s effect parser and its handling of immune players, new `gear_profile` op, immunity allowlist. `effect/frightened.h` and `effect/poison.cpp`: immunity on apply.
+- `crafting/catalog.py`: new essences; `rules_forging.py`: tier floors for ward essences. `mgr_repair.py` and the raid loot tables: drop sources.
+- New `kotor_player2/boss_checks.py`. `flashpoint.py`, `mmo_krayt.py`, `world_director/combat_loop.py` and `world_events.py`: check abilities per boss. `mmo_transit.py`: tier I level gates.
+
+## Acceptance Criteria
+
+- **Starter gear loses:** in a hidden game, a group in starter kits dies to the first check of every tier.
+- **The right gear survives:** the same group with the crafted wards survives the checks.
+- **Each check reads exactly its stat:** a Mind-immune player still dies to a Toxin check without the Antitoxin Filter.
+- **Retail and vendor items never pass a check,** even with the same property (proposal 2a).
+- **Warnings come first:** every check has a world cue and a telegraph before it lands, and the admin log shows who was protected.
+- **No commands:** players learn what a fight needs without a command.
+
+## Negative & Edge-Case Checks
+
+- A dead or downed player is skipped. A player who joins mid-fight is checked at the next cast.
+- Unequipping a ward mid-fight makes the player unprotected at the next check.
+- Immunity from a Force power or feat, not gear, counts as gear does. One example is the Force Immunity feats.
+- Plot and boss creatures are never targets of their own checks.
+- Friend co-op without the Persistent Galaxy is untouched; all ops do nothing unless called.
+
+## Validation
+
+- **GTests:** `aoe_resolve` immunity skips, `check:` protected and unprotected splits, `gear_profile` contents, Frightened and Poison immunity.
+- **Python tests:** the tier table, per-boss check lists, the crafted-only filter and the essence drop ladder.
+- **Hidden games** with Player2 test players: one boss per tier, fought twice, once in starter kits and once in crafted wards. Look at the frames before reporting.
+- **Friend checks after engine changes:** smoke (free and story) and the friend-seat check.
