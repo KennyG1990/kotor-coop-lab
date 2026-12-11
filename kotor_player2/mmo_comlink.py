@@ -9,6 +9,7 @@ from . import (
     destiny as destiny_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
+    leads as leads_mod,
     mmo_bounties as bounties_mod,
     mmo_crafting as craft_mod,
     mmo_economy as econ,
@@ -661,33 +662,51 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
 
 
 def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
-    """Paginated Comlink guide pointing players to each faction's HQ & Recruiter for Lore Induction (never !join)."""
+    """Comlink leads: the messages this player has received, then where each faction's base is and who to ask for.
+
+    GUIDE-3: places are named in words a player can follow ("Anchorhead Hunting Lodge on Tatooine"), never zone ids.
+    """
     gmode = getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1'
+    prec = daemon._ensure_player(pname)
+    msgs = leads_mod.message_rows(prec, limit=4)
     chunk_size = 4
-    total_pages = max(1, (len(factions_mod.FACTIONS) + chunk_size - 1) // chunk_size)
+    fac_pages = max(1, (len(factions_mod.FACTIONS) + chunk_size - 1) // chunk_size)
+    total_pages = fac_pages + (1 if msgs else 0)
     cur_page = int(page) % total_pages
-    chunk = factions_mod.FACTIONS[cur_page * chunk_size:(cur_page + 1) * chunk_size]
-    lines = []
-    rows = []
-    actions = []
-    for idx, fspec in enumerate(chunk, 1):
-        hq_z = factions_mod.hq_zone_for_mode(fspec.faction_id, gmode)
-        leader = next((n for n in fspec.npcs if n.role == 'leader'), fspec.npcs[0])
-        ind = factions_mod.induction_for_faction(fspec.faction_id)
-        lines.append(f"{fspec.short_label}: {hq_z} ({leader.name})")
-        rows.append(f"{idx}. Lead: {fspec.short_label} ({hq_z})"[:62])
-        actions.append(
-            lambda p=pname, g=guest_entry, s=fspec, gm=gmode: daemon._say_to_player(
-                p, g, factions_mod.format_faction_lore_lead(s, galaxy_mode=gm)
-            )
-        )
     nxt = (cur_page + 1) % total_pages
-    rows.append(f"{len(chunk) + 1}. Next Leads (Page {nxt + 1}/{total_pages})"[:62])
+    lines, rows, actions = [], [], []
+    if msgs and cur_page == 0:
+        title = 'MESSAGES RECEIVED'
+        for idx, m in enumerate(msgs, 1):
+            lead = m['lead']
+            lines.append(f"{m['label']}")
+            rows.append(f"{idx}. {m['label']}"[:62])
+            actions.append(
+                lambda p=pname, g=guest_entry, ld=lead: daemon._say_to_player(
+                    p, g, leads_mod.prefix_for(ld) + str(ld.get('line') or '')
+                )
+            )
+        rows.append(f"{len(msgs) + 1}. Faction Bases (Page {nxt + 1}/{total_pages})"[:62])
+    else:
+        fpage = cur_page - (1 if msgs else 0)
+        title = f'FACTION BASES ({fpage + 1}/{fac_pages})'
+        chunk = factions_mod.FACTIONS[fpage * chunk_size:(fpage + 1) * chunk_size]
+        for idx, fspec in enumerate(chunk, 1):
+            place = factions_mod.hq_place_words(fspec.faction_id, gmode)
+            leader = next((n for n in fspec.npcs if n.role == 'leader'), fspec.npcs[0])
+            lines.append(f"{fspec.short_label}: {place} ({leader.name})")
+            rows.append(f"{idx}. {fspec.short_label}: {place}"[:62])
+            actions.append(
+                lambda p=pname, g=guest_entry, s=fspec, gm=gmode: daemon._say_to_player(
+                    p, g, factions_mod.format_faction_lore_lead(s, galaxy_mode=gm)
+                )
+            )
+        rows.append(f"{len(chunk) + 1}. Next (Page {nxt + 1}/{total_pages})"[:62])
     actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_faction_leads_menu(daemon, c, p, g, page=np))
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = {
-        'button': 'Faction Leads',
-        'title': _clip(f'FACTION HQ LEADS ({cur_page + 1}/{total_pages})', 40),
+        'button': 'Leads',
+        'title': _clip(title, 40),
         'text': wrapped[:1990],
         'rows': [_clip(r, 62) for r in rows],
         'back': 'Back',
@@ -761,7 +780,7 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'text': wrapped[:1990],
         'rows': [
             '1. Print Full Standings & Perks',
-            '2. Faction HQ Leads & Lore Trials (>View)',
+            '2. Messages & Faction Bases (>View)',
             '3. Story Chronicle & Destiny (>View)',
             '4. Faction Councils & Influence Book (>View)',
             '5. < Back to Party & Social',
@@ -1302,7 +1321,7 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
 
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     if not fid:
-        act_row = '1. Join Faction First (>HQ Leads)'
+        act_row = '1. Join a Faction First (>Bases)'
         act_cb = lambda c=int(cid), p=pname, g=guest_entry: (
             conquest_mod.apply_daemon_beacon_push(daemon, c, p, g),
             open_faction_leads_menu(daemon, c, p, g),
@@ -1333,7 +1352,7 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         'rows': [
             _clip(act_row, 62),
             '2. Open Galaxy War Map (>Map)',
-            '3. Faction HQ Leads & Trials (>HQ)',
+            '3. Messages & Faction Bases (>View)',
             _clip(war_row, 62),
             '5. Refresh Beacon Telemetry',
         ],

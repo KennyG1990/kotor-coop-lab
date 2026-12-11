@@ -216,6 +216,7 @@ class ArrivalsMixin:
                 if ag is not None:
                     self._materialize_player_quests_for_zone(aname, guest_entry=ag)
                     self._queue_arrival_greeting(aname, now_prov)
+                    self._leads_on_arrival(aname, ag, now_prov)
                     self._sync_player_dynamic_journals(aname, guest_entry=ag, notify=False)
                     if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
                         self.bounty_mgr.sync_engine_title(self, aname, guest_entry=ag)

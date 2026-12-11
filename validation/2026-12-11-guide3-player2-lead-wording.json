@@ -1,0 +1,592 @@
+{
+  "spec": "GUIDE-3",
+  "date": "2026-12-11",
+  "tool": "tools/guide3_lead_voice_probe.py",
+  "model": "gpt-oss-120b via Player2",
+  "summary": {
+    "stamp": "20261211T090943Z",
+    "rounds": 4,
+    "by_form": {
+      "work": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      },
+      "emissary": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      },
+      "call": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      },
+      "rank": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      },
+      "datapad": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      },
+      "notice": {
+        "n": 4,
+        "model_used": 4,
+        "points": 4,
+        "clean": 4,
+        "rejected": 0
+      }
+    }
+  },
+  "rows": [
+    {
+      "round": 0,
+      "form": "work",
+      "kind": "work",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Paying work's posted for you at the Anchorhead Contract Broker to the north. Fixer Grell runs it.",
+      "rejected": "",
+      "target": "Fixer Grell",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Kael Brin] Paying work's posted for you at the Anchorhead Contract Broker to the north. Fixer Grell runs it."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 0,
+      "form": "emissary",
+      "kind": "recruit",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your deeds caught our eye. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine. Take local transit there.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Jun Ralo] Vessa, your deeds caught our eye. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine. Take local transit there."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 0,
+      "form": "call",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your reputation precedes you. Report to the Anchorhead Hunting Lodge on Tatooine, ask for Fazil the Huntmaster. Take local transit to the spaceport, board your ship, then transit to the lodge.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Vessa, your reputation precedes you. Report to the Anchorhead Hunting Lodge on Tatooine, ask for Fazil the Huntmaster.",
+        "[Comlink - Marshal Cassus] Take local transit to the spaceport, board your ship, then transit to the lodge."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 0,
+      "form": "rank",
+      "kind": "rank",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, you're now a Licensed Hunter. Greel has something at the Anchorhead Hunting Lodge on Tatooine. Take local transit to the spaceport, board your ship, then transit to the lodge.",
+      "rejected": "",
+      "target": "Lodge Armorer Greel",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Vessa, you're now a Licensed Hunter. Greel has something at the Anchorhead Hunting Lodge on Tatooine.",
+        "[Comlink - Marshal Cassus] Take local transit to the spaceport, board your ship, then transit to the lodge."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 0,
+      "form": "datapad",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Datapad] Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 0,
+      "form": "notice",
+      "kind": "notice",
+      "zone": "tar_m02aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details.",
+      "rejected": "",
+      "target": "Inspector Garren",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Sergeant Orlen Vasce] Welcome, Vessa. West: Master Crafting Workbench, Kebla Yurt. North: Master Vandar's Envoy.",
+        "[Inspector Garren] Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "work",
+      "kind": "work",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Hey Vessa, paying work's posted for you at the Anchorhead Contract Broker to the north. Fixer Grell runs it.",
+      "rejected": "",
+      "target": "Fixer Grell",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Ivra] Hey Vessa, paying work's posted for you at the Anchorhead Contract Broker to the north. Fixer Grell runs it."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "emissary",
+      "kind": "recruit",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your deeds have drawn our attention. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine. Take local transit there, no ship needed.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Ressa Vin] Vessa, your deeds have drawn our attention. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine. Take local transit there, no ship needed."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "call",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your reputation precedes you. Report to Anchorhead Hunting Lodge on Tatooine, ask Fazil the Huntmaster. Take local transit to spaceport, then your ship.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Vessa, your reputation precedes you. Report to Anchorhead Hunting Lodge on Tatooine, ask Fazil the Huntmaster.",
+        "[Comlink - Marshal Cassus] Take local transit to spaceport, then your ship."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "rank",
+      "kind": "rank",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Congrats, Vessa. You've earned Licensed Hunter. Meet Lodge Armorer Greel at Anchorhead Hunting Lodge on Tatooine after local transit to spaceport, then your ship, then local transit.",
+      "rejected": "",
+      "target": "Lodge Armorer Greel",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Congrats, Vessa. You've earned Licensed Hunter.",
+        "[Comlink - Marshal Cassus] Meet Lodge Armorer Greel at Anchorhead Hunting Lodge on Tatooine after local transit to spaceport, then your ship, then local transit."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "datapad",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Datapad] Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 1,
+      "form": "notice",
+      "kind": "notice",
+      "zone": "tar_m02aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Bounty: Rikard the Swoop Slicer. Last seen in Lower City Streets on Taris. See Inspector Garren for details.",
+      "rejected": "",
+      "target": "Inspector Garren",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Inspector Garren] Bounty: Rikard the Swoop Slicer. Last seen in Lower City Streets on Taris. See Inspector Garren for details."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "work",
+      "kind": "work",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, paying work's posted at the Anchorhead Contract Broker to the north. Fixer Grell runs it.",
+      "rejected": "",
+      "target": "Fixer Grell",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Tavi] Vessa, paying work's posted at the Anchorhead Contract Broker to the north. Fixer Grell runs it."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "emissary",
+      "kind": "recruit",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your deeds caught our eye. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine via local transit.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Tavi] Vessa, your deeds caught our eye. Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge on Tatooine via local transit."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "call",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your reputation precedes you. Report to the Anchorhead Hunting Lodge on Tatooine, ask for Fazil the Huntmaster. Take local transit to the spaceport, board your ship, then local transit there.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Vessa, your reputation precedes you. Report to the Anchorhead Hunting Lodge on Tatooine, ask for Fazil the Huntmaster.",
+        "[Comlink - Marshal Cassus] Take local transit to the spaceport, board your ship, then local transit there."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "rank",
+      "kind": "rank",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Congrats, Vessa. You're a Licensed Hunter. Greel has something at the Anchorhead Hunting Lodge on Tatooine. Take local transit to the spaceport, then your ship, then transit again.",
+      "rejected": "",
+      "target": "Lodge Armorer Greel",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Congrats, Vessa. You're a Licensed Hunter. Greel has something at the Anchorhead Hunting Lodge on Tatooine.",
+        "[Comlink - Marshal Cassus] Take local transit to the spaceport, then your ship, then transit again."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "datapad",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden.",
+      "rejected": "",
+      "target": "Fazil the Huntmaster",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Datapad] Crew, the Hunters' Lodge is buying our heads. Fazil the Huntmaster of the Anchorhead Hunting Lodge on Tatooine is the buyer. Stay hidden."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 2,
+      "form": "notice",
+      "kind": "notice",
+      "zone": "tar_m02aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details.",
+      "rejected": "",
+      "target": "Inspector Garren",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Inspector Garren] Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "work",
+      "kind": "work",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Hey Vessa, paying work's posted at the Anchorhead Job Board north of here. Fixer Grell runs it.",
+      "rejected": "",
+      "target": "Fixer Grell",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Tavi] Hey Vessa, paying work's posted at the Anchorhead Job Board north of here. Fixer Grell runs it."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "emissary",
+      "kind": "recruit",
+      "zone": "tat_m17aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your deeds echo. Meet Freyyr at the Village of Rwookrrorro on Kashyyyk. Take your ship there, then local transit.",
+      "rejected": "",
+      "target": "Freyyr",
+      "place": "the Village of Rwookrrorro on Kashyyyk",
+      "route": "your ship to Kashyyyk, then local transit to Village of Rwookrrorro",
+      "said": [
+        "[Pell Dorrin] Welcome, Vessa. Master Crafting Workbench west, Anchorhead Equipment Factor west, Master Vandar's Envoy north.",
+        "[Kael Brin] Vessa, your deeds echo. Meet Freyyr at the Village of Rwookrrorro on Kashyyyk. Take your ship there, then local transit."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "call",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Vessa, your deeds echo. Come to Village of Rwookrrorro on Kashyyyk, ask Freyyr. Take transit to spaceport, board your ship, then local transit.",
+      "rejected": "",
+      "target": "Freyyr",
+      "place": "the Village of Rwookrrorro on Kashyyyk",
+      "route": "local transit back to the spaceport, then your ship to Kashyyyk, then local transit to Village of Rwookrrorro",
+      "said": [
+        "[Comlink - Worrroznor] Vessa, your deeds echo. Come to Village of Rwookrrorro on Kashyyyk, ask Freyyr. Take transit to spaceport, board your ship, then local transit."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "rank",
+      "kind": "rank",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Congrats, Vessa. Greel has gear at Anchorhead Hunting Lodge on Tatooine. Use local transit, your ship, then transit again.",
+      "rejected": "",
+      "target": "Lodge Armorer Greel",
+      "place": "the Anchorhead Hunting Lodge on Tatooine",
+      "route": "local transit back to the spaceport, then your ship to Tatooine, then local transit to Anchorhead Hunting Lodge",
+      "said": [
+        "[Comlink - Marshal Cassus] Congrats, Vessa. Greel has gear at Anchorhead Hunting Lodge on Tatooine. Use local transit, your ship, then transit again."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "datapad",
+      "kind": "recruit",
+      "zone": "tar_m03aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "The Wookiee Resistance is paying for word of you. Freyyr, Chieftain of Rwookrrorro on Kashyyyk, is the buyer. Stay hidden.",
+      "rejected": "",
+      "target": "Freyyr",
+      "place": "the Village of Rwookrrorro on Kashyyyk",
+      "route": "local transit back to the spaceport, then your ship to Kashyyyk, then local transit to Village of Rwookrrorro",
+      "said": [
+        "[Datapad] The Wookiee Resistance is paying for word of you. Freyyr, Chieftain of Rwookrrorro on Kashyyyk, is the buyer. Stay hidden."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    },
+    {
+      "round": 3,
+      "form": "notice",
+      "kind": "notice",
+      "zone": "tar_m02aa",
+      "source": "player2",
+      "model": "gpt-oss-120b",
+      "line": "Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details.",
+      "rejected": "",
+      "target": "Inspector Garren",
+      "place": "the job board",
+      "route": "",
+      "said": [
+        "[Inspector Garren] Trial of Iron: Apex Pack on Taris. Last seen at Lower City Streets on Taris. See Inspector Garren for details."
+      ],
+      "barks": [
+        "[ARRIVAL] Vessa outfitted with Soldier starter gear (7 items equipped/in bag)."
+      ],
+      "model_used": true,
+      "points": true,
+      "clean": true
+    }
+  ]
+}

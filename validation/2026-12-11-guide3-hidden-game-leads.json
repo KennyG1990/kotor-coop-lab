@@ -1,0 +1,318 @@
+{
+  "spec": "GUIDE-3",
+  "date": "2026-12-11",
+  "tool": "tools/guide3_hidden_check.py",
+  "model": "gpt-oss-120b via Player2",
+  "run": "20261211T090833Z",
+  "zone": "tar_m02aa",
+  "passed": 8,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "A courier lead fires for the newcomer, worded by Player2, naming the broker and job board",
+      "passed": true,
+      "detail": {
+        "line": "Hey, Newcomer. Paying work's posted at the job board, Upper City South, just south of here. Inspector Garren runs it.",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "broker": "Inspector Garren",
+        "rejected": ""
+      }
+    },
+    {
+      "name": "The courier appears in the world, not hostile, and walks up to the newcomer",
+      "passed": true,
+      "detail": {
+        "courier": "Sollo",
+        "id": 223,
+        "distances_m": [
+          1.7,
+          1.7,
+          1.7,
+          1.7,
+          1.7,
+          1.7,
+          1.7,
+          1.7
+        ],
+        "engine": {
+          "tag": "p2legend_p2lead_l70ab50",
+          "name": "Sollo",
+          "faction": 5,
+          "hostile": false,
+          "dead": false
+        }
+      }
+    },
+    {
+      "name": "The message reaches the newcomer after the courier arrives",
+      "passed": true,
+      "detail": {
+        "fragment": "Hey, Newcomer. Paying work's posted",
+        "chat": [
+          "Server: [ARRIVAL] Newcomer outfitted with Soldier starter gear (7 items equipped/in bag).",
+          "Server: [Sergeant Orlen Vasce] Welcome, recruit. West's Master Crafting Workbench, northwest's Larrim and Master Vandar's Envoy, both close by.",
+          "Server: [Sollo] Hey, Newcomer. Paying work's posted at the job board, Upper City South, just south of here. Inspector Garren runs it."
+        ],
+        "said_at": 1796980223.68,
+        "arrive_at": 1796980223.5105915,
+        "waited": true
+      }
+    },
+    {
+      "name": "The lead is in the native journal (frame of the journal tab)",
+      "passed": true,
+      "detail": {
+        "size": [
+          1024,
+          768
+        ],
+        "mean_luma": 19.18,
+        "png": "guide3-journal.png",
+        "plot_id": "lead_L70ab50",
+        "title": "Word from Sollo"
+      }
+    },
+    {
+      "name": "Following the lead: the job board marks it followed, taking a contract marks it done",
+      "passed": true,
+      "detail": {
+        "statuses": [
+          "followed",
+          "done"
+        ],
+        "contracts": [
+          "Murder Case: Republic Informant Dax"
+        ],
+        "menu_kind": ""
+      }
+    },
+    {
+      "name": "The courier leaves after its stay and its body is removed",
+      "passed": true,
+      "detail": {
+        "messengers": [],
+        "body": null
+      }
+    },
+    {
+      "name": "A reputation milestone brings an envoy who names a real person and place, and the way there",
+      "passed": true,
+      "detail": {
+        "line": "Your ship heads to Manaan; from there take local transit to the Republic Embassy District on Manaan. Seek Roland Wann.",
+        "source": "player2",
+        "faction": "republic_fleet",
+        "target": "Roland Wann",
+        "place": "the Republic Embassy District on Manaan",
+        "route": "your ship to Manaan, then local transit to Republic Embassy District",
+        "envoy": "Jun Ralo",
+        "distances_m": [
+          2.18,
+          2.18,
+          2.18,
+          2.18,
+          2.18,
+          2.18
+        ]
+      }
+    },
+    {
+      "name": "Rendered frame from the newcomer client with the envoy close by",
+      "passed": true,
+      "detail": {
+        "size": [
+          1024,
+          768
+        ],
+        "mean_luma": 52.15,
+        "png": "guide3-envoy.png"
+      }
+    }
+  ],
+  "evidence": {
+    "courier": {
+      "lead": {
+        "id": "L70ab50",
+        "key": "work:first",
+        "kind": "work",
+        "form": "courier",
+        "contact": {
+          "name": "Sollo",
+          "title": "courier",
+          "faction": "",
+          "faction_id": ""
+        },
+        "target": {
+          "zone_id": "tar_m02aa",
+          "zone_label": "Taris — Upper City South",
+          "planet": "Taris",
+          "place": "the job board",
+          "where": "to the south, close by",
+          "npc_tag": "mmo_quest_broker",
+          "npc_name": "Inspector Garren",
+          "npc_title": "Upper City Arbiter"
+        },
+        "reason": "a newcomer with no work yet",
+        "level": 1,
+        "status": "done",
+        "at": 1796980218.9288056,
+        "line": "Hey, Newcomer. Paying work's posted at the job board, Upper City South, just south of here. Inspector Garren runs it.",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "followed_at": 1796980228.9123166,
+        "done_at": 1796980230.7292538
+      },
+      "messenger": {
+        "id": 223,
+        "tag": "p2lead_L70ab50",
+        "player": "Newcomer",
+        "lead_id": "L70ab50",
+        "start": [
+          88.678,
+          97.777,
+          0.0
+        ],
+        "arrive_at": 1796980223.5105915,
+        "leave_at": 1796980308.9288056
+      },
+      "distances": [
+        7.23,
+        6.47,
+        5.72,
+        5.06,
+        4.29,
+        3.52,
+        2.8,
+        2.23,
+        1.74,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7,
+        1.7
+      ]
+    },
+    "envoy": {
+      "lead": {
+        "id": "L979198",
+        "key": "rep:republic_fleet:50",
+        "kind": "recruit",
+        "form": "emissary",
+        "contact": {
+          "name": "Jun Ralo",
+          "title": "Republic envoy",
+          "faction_id": "republic_fleet",
+          "faction": "Republic Fleet Command"
+        },
+        "target": {
+          "zone_id": "manm26ae",
+          "zone_label": "Manaan — Republic Embassy District",
+          "planet": "Manaan",
+          "place": "the Republic Embassy District on Manaan",
+          "npc_tag": "p2legend_hq_rep_leader",
+          "npc_name": "Roland Wann",
+          "npc_title": "Republic Ambassador",
+          "faction_id": "republic_fleet"
+        },
+        "reason": "your standing with them has grown",
+        "level": 1,
+        "status": "open",
+        "at": 1796980515.6121907,
+        "line": "Your ship heads to Manaan; from there take local transit to the Republic Embassy District on Manaan. Seek Roland Wann.",
+        "source": "player2",
+        "faction_id": "republic_fleet",
+        "recruit_key": "recruit:republic_fleet",
+        "route": "your ship to Manaan, then local transit to Republic Embassy District",
+        "model": "gpt-oss-120b"
+      },
+      "messenger": {
+        "id": 232,
+        "tag": "p2lead_L979198",
+        "player": "Newcomer",
+        "lead_id": "L979198",
+        "start": [
+          96.131,
+          95.127,
+          0.0
+        ],
+        "arrive_at": 1796980519.8317132,
+        "leave_at": 1796980605.6121907
+      },
+      "distances": [
+        7.78,
+        6.96,
+        6.14,
+        5.32,
+        4.61,
+        3.81,
+        3.14,
+        2.43,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18,
+        2.18
+      ]
+    },
+    "lead_log": [
+      {
+        "kind": "lead",
+        "player": "Newcomer",
+        "id": "L70ab50",
+        "form": "courier",
+        "lead_kind": "work",
+        "target": "Inspector Garren",
+        "place": "the job board",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Sollo] Hey, Newcomer. Paying work's posted at the job board, Upper City South, just south of here. Inspector Garren runs it.",
+        "at": 1796980223.68,
+        "waited": true
+      },
+      {
+        "kind": "done",
+        "player": "Newcomer",
+        "id": "L70ab50",
+        "lead_kind": "work"
+      },
+      {
+        "kind": "lead",
+        "player": "Newcomer",
+        "id": "L979198",
+        "form": "emissary",
+        "lead_kind": "recruit",
+        "target": "Roland Wann",
+        "place": "the Republic Embassy District on Manaan",
+        "source": "player2",
+        "model": "gpt-oss-120b",
+        "line": "[Jun Ralo] Your ship heads to Manaan; from there take local transit to the Republic Embassy District on Manaan. Seek Roland Wann.",
+        "at": 1796980520.05,
+        "waited": true
+      }
+    ],
+    "router_telemetry": {
+      "attempted": 3,
+      "executed": 3,
+      "fallback": 0,
+      "capped": 0,
+      "errors": 0,
+      "council_executed": 0,
+      "council_fallback": 0,
+      "npc_calls_last_hour": 3,
+      "council_calls_last_hour": 0,
+      "max_llm_calls_per_hour": 60,
+      "council_max_llm_calls_per_hour": 12,
+      "skip_reasons": {}
+    }
+  }
+}

@@ -506,6 +506,8 @@ class ProgressionAndQuestsMixin:
         accepted = self._accept_dynamic_quest(gname, guest_entry, ind_q)
         if not accepted:
             return dict(started=False, reason='quest_log_full')
+        if hasattr(self, '_leads_on_progress'):
+            self._leads_on_progress(gname, guest_entry, faction_id=fid)
         return dict(started=True, qid=ind_q['qid'], faction=fid, title=ind_q['title'])
 
     def _complete_faction_induction(self, guest_entry, spec: factions_mod.FactionSpec, prec: dict, *, oath_line: str = ''):
@@ -1039,8 +1041,11 @@ class ProgressionAndQuestsMixin:
         prec = self._ensure_player(gname)
         lvl = self._effective_level(guest_entry)
         self._set_conversation_partner(gname, legend_rec, time.monotonic())
-        if role == 'greeter':
+        if role in ('greeter', 'messenger'):
             return self._dispatch_grounded_npc_dialogue(guest_entry, legend_rec, speech)
+        came_because = ''
+        if not speech and hasattr(self, '_lead_note_for_npc'):
+            came_because = self._lead_note_for_npc(gname, legend_rec, guest_entry)
         if speech:
             if role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech) or fid:
                 return self._dispatch_grounded_npc_dialogue(guest_entry, legend_rec, speech)
@@ -1076,6 +1081,7 @@ class ProgressionAndQuestsMixin:
                     rep=rep,
                     induction_status=ind_state.get('status'),
                     induction_detail=ind_state.get('detail'),
+                    **(dict(came_because=came_because) if came_because else {}),
                 ),
                 live_only=True,
             )
@@ -1755,6 +1761,8 @@ class ProgressionAndQuestsMixin:
                 self._dirty_players.add(pname)
                 self._save_players(names=[pname])
                 self._say(f"[FINAL DESTINY] {pname}: Climactic confrontation active - Destiny Point stays unspent this fight!")
+        if hasattr(self, '_leads_on_progress') and not qcopy.get('faction_induction_id'):
+            self._leads_on_progress(pname, guest_entry, quest=qcopy)
         ex_brief = {}
         if qcopy.get('archetype') == 'murder_investigation':
             ex_brief = dict(
@@ -1934,6 +1942,8 @@ class ProgressionAndQuestsMixin:
         return True
 
     def _open_job_board_menu(self, cid: int, pname: str, guest_entry: dict, *, refresh: bool = False):
+        if hasattr(self, '_lead_note_for_npc') and isinstance(getattr(self, 'quest_broker', None), dict):
+            self._lead_note_for_npc(pname, self.quest_broker, guest_entry)
         prec = self._ensure_player(pname)
         lvl = self._effective_level(guest_entry)
         if refresh or not self.board_offers:

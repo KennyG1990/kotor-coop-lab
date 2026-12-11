@@ -719,6 +719,21 @@ def _induction_status_for_npc(daemon, npc_rec: dict, pname: str, prec: dict, lvl
     )
 
 
+def _contract_where(daemon, q: dict) -> str:
+    """Where a contract leads and how to get there from here, in the world's own words (GUIDE-3)."""
+    tz = str((q or {}).get('target_zone') or '').strip().lower()
+    zs = sandbox_mod.ZONE_BY_ID.get(tz)
+    here = getattr(getattr(daemon, 'zone', None), 'zone_id', '')
+    if zs is None:
+        return ''
+    from . import leads as leads_mod
+    place = zs.label.split(' — ')[-1].split(' - ')[-1].strip()
+    way = leads_mod.route_words(here, tz)
+    if way == 'right here':
+        return f'here in {place}'
+    return f'{place} on {zs.planet}; way there: {way}'
+
+
 def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entry: dict, speech: str,
                                    *, check_inventory_fn=None) -> dict:
     """Compile exact, canonical server ground truth for LLM + PDVA validation."""
@@ -756,6 +771,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             requires_item_label=req_lbl,
             has_required_item=bool(has_item),
             patron_name=q.get('patron_name', ''),
+            where=_contract_where(daemon, q),
         ))
 
     ind_status = _induction_status_for_npc(daemon, npc_rec, pname, prec, lvl, has_item_map=has_item_map)
@@ -791,6 +807,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             faction_id=fid,
             opinion=_safe_int(rep_opinions.get(npc_name), 0),
             memory=list((ch.get('npc_memory') or {}).get(npc_name, ())[-3:]),
+            message=str(npc_rec.get('message') or '')[:300],
         ),
         player=dict(
             name=pname,
@@ -804,6 +821,8 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             act=_safe_int(ch.get('act'), 1, minimum=1, maximum=4),
             act_title=str(ch.get('act_title') or ACT_TITLES[1]),
             recent_deeds=[d.get('summary') or d.get('title', '') for d in (ch.get('deeds') or ())[-3:] if isinstance(d, dict)],
+            came_because=(daemon._lead_note_for_npc(pname, npc_rec, guest_entry)
+                          if hasattr(daemon, '_lead_note_for_npc') else ''),
             active_nemeses=[f"{n.get('name')} ({n.get('grudge')})" for n in active_nemeses(prec)],
         ),
         induction_status=ind_status,

@@ -4,6 +4,7 @@ from .clock import WorldClockMixin
 from .combat_loop import CombatLoopMixin
 from .force_combat import ForceCombatMixin
 from .guides import HubGuidesMixin
+from .leads import LeadsMixin
 from .hubs import HubSetupMixin
 from .npc_barks import NpcBarksMixin
 from .respawns import RespawnsMixin
@@ -18,6 +19,7 @@ class WorldDirectorMixin(
     SpawningMixin,
     HubSetupMixin,
     HubGuidesMixin,
+    LeadsMixin,
     WorldInitMixin,
     RespawnsMixin,
     WorldEventsMixin,

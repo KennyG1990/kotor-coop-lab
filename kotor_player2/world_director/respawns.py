@@ -94,6 +94,8 @@ class RespawnsMixin:
         self.last_npc_check = now
         hq_spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
         for tag, rec in list(self.hub_legends.items()):
+            if rec.get('role') == 'messenger':
+                continue  # an envoy or courier leaves when done; it is never brought back
             nid = rec.get('id')
             obj = by_id.get(nid) if nid else None
             missing_or_dead = (obj is None or bool(obj.get('dead')))

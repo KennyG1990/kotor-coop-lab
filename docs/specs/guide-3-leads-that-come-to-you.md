@@ -3,11 +3,11 @@ id: GUIDE-3
 title: Leads That Come to You (Recruiters, Couriers, Comlink Calls, Datapads, Bounty Notices)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, ux, immersion, quests, multiplayer, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/factions.py, kotor-coop/kotor_player2/dynamic_quests.py, kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/mmo_comlink.py, kotor-coop/kotor_player2/mmo_progression.py; Ken's requests, 2026-12-10 (#246)
-commits: (pending)
-validation: Pending
+commits: (this branch, see #265)
+validation: validation/2026-12-11-guide3-hidden-game-leads.json, validation/2026-12-11-guide3-player2-lead-wording.json
 ---
 
 # [GUIDE-3] Leads That Come to You
@@ -53,3 +53,136 @@ Rules:
 
 - `pytest` for lead triggers, records and caps.
 - A hidden-game run with fresh Player2 testers.
+
+## What was built (2026-12-11)
+
+### `kotor_player2/leads.py` (pure logic, no server state)
+
+**Lead book.** It lives in the player record as `lead_book`, holding leads and fired keys.
+- Each trigger has a key and fires once: `level:5`, `rep:republic_fleet:50`, `rank:hunters_lodge:1`, `recruit:<faction>`, `work:first`, `notice:<zone>:<band>`, `datapad:<faction>`.
+- Each lead records its id, kind, form, contact, target (zone, place, person), reason, route, the line said, its source (model or fallback) and its status: open → arrived → followed → done, or withdrawn.
+
+**Caps.**
+- At most 3 leads an hour per player, at least 3 minutes apart.
+- Nothing in a newcomer's first 45 s in a zone, while the greeter and the locals speak.
+- A datapad comes at most every 15 minutes, from 10% of kills.
+
+**Where a lead points.**
+- Only to a faction the player can join: not a member, not a rival, not excommunicated.
+- The player must meet the faction's level and alignment rules: Jedi and Sith from level 8, Jedi at alignment ≥ 35, Sith at ≤ 65, Mandalorians not Force-awakened.
+- The target zone must be installed and reachable: a safe zone, or a level band no higher than the player's level + 2.
+- **The faction is chosen from the player's deeds:** chronicle traits, alignment, class, standing, and how near its base is, plus some randomness. So two players, or two playthroughs, get different factions.
+- Each faction recruits a player at most once.
+
+**Triggers.**
+- **First work:** a player with no work yet, 75 s after arriving in a hub with a broker, gets a courier.
+- **Rank calls:** a new rank in the player's own faction brings a call to its quartermaster.
+- **Standing:** reputation ≥ 50 with a faction the player has not joined brings that faction's envoy or call.
+- **Level marks:** K1 levels 3/5/8/11/14/17, more in K2 and combined.
+  - The level a character starts at is not counted as earned: its lead calls them a capable newcomer, not someone whose deeds spread.
+- **Bounty notices:** someone with finished work and nothing active gets a notice for a reachable bounty, and the board shows that contract.
+- **Datapads:** taken from fallen raiders whose camp has an obvious buyer.
+
+**Words.**
+- Each kind has a fallback line naming the person, the place and the way there.
+- `route_words` gives the way there in the world's terms, e.g. "local transit back to the spaceport, then your ship to Manaan, then local transit to Republic Embassy District".
+- A model line is used only if it names the person and the place or planet and has no menu, button, command, key or journal words (`points_to`, `is_clean`). Otherwise the fallback is said and the rejected line is kept on the record.
+
+### `kotor_player2/world_director/leads.py` (`LeadsMixin`)
+
+**When it runs.** It checks every 4 s per player, never in raids or flashpoints.
+
+**How leads arrive.**
+- **Safe hubs:** an emissary (a faction envoy) or a courier spawns 6–9 m away, unarmed and neutral, and walks up. It speaks when it arrives.
+- **Elsewhere:** the lead is a comlink call.
+- **Talking back:** while a messenger waits, the player can talk to them. They know the message and the way there.
+- **Leaving:** after 90 s the messenger walks off and its body is removed; it never respawns.
+- **Messenger names:** they never share a first name with anyone already in the zone.
+
+**Delivery.**
+- Player2 or OpenRouter words each lead through `ai_router.voice_lead`.
+- The line comes in private chat, at most two lines.
+- If clean, a short bark goes over the messenger, or over the broker for a notice.
+- The lead's native journal entry (`journal_to`) says Where, Ask for and Way there.
+
+**Follow-up.**
+- **Arriving** in the lead's zone marks it arrived. If its person is gone, it is re-pointed (leader > officer > quartermaster > secret) or withdrawn.
+- **Arriving anywhere else** updates the journal's way there from the new zone.
+- **Talking to the person** marks it followed. The NPC's prompt then says why the player came, e.g. "came because your people sent an envoy, Jun, to find them".
+- **Starting a faction's induction,** or taking work at the board, marks it done.
+
+### Hooks and supporting changes
+
+- **Hooks:**
+  - The world tick (`combat_loop._tick_leads`).
+  - Mob kills (`_leads_on_kill`).
+  - Arrival (`daemon_arrivals`).
+  - Induction and contract acceptance (`mmo_progression`).
+  - Clicks on a faction NPC or the job board (`_talk_to_hq_npc`, `_open_job_board_menu`).
+- **NPC dossier** (`story_director`):
+  - `came_because` for the person a lead named.
+  - `message` for a messenger.
+  - `where` for each active contract: its real place and the way there. Brokers had been inventing places, such as "an old moisture farm east of the Dune Sea".
+- **Comlink:** its faction-leads screen opens on "Messages received", which replays the leads. It then lists faction bases by place name, with no zone ids.
+
+### Tools
+
+- `tools/guide3_hidden_check.py`: the hidden real-game check.
+- `tools/guide3_lead_voice_probe.py`: Player2 wording of every lead kind.
+- `tools/guide3_lead_testers.py`: the blind Player2 testers.
+  - The world is emulated, with the real server in every zone.
+  - Travel is real: the transit and docking-bay terminals open the server's own menus, and boarding loads the ship zone with its galaxy map and ramp.
+  - Testers carry a comlink and a journal.
+  - Leads are switched on or off per run.
+
+## Results (2026-12-11, all Player2 gpt-oss-120b)
+
+### Unit tests
+
+`tests/test_leads.py` has 26 tests covering:
+- caps, the settle-in time and real targets;
+- unreachable or ineligible factions, once per faction, deeds and variety, and trial orders;
+- clean fallbacks, model lines that point wrong, the journal entry, re-pointing and datapad buyers;
+- server flows: a courier walks up then speaks, an envoy in a hub versus a call in the field, standing, rank, datapads, arrival and withdrawal, the dossier note, comlink messages and contract routes.
+
+Full suite: 2,349 passed, 6 skipped. The only failures are the 3 known CRLF tests.
+
+### Hidden real game: 8 of 8 checks passed
+
+`tools/guide3_hidden_check.py` ran a dedicated host plus one joining client on Taris Upper City, with no window shown.
+
+1. **The courier lead fired for the newcomer.** Player2 said: "Hey, Newcomer. Paying work's posted at the job board, Upper City South, just south of here. Inspector Garren runs it."
+2. **The courier came to the newcomer.** Sollo spawned neutral and walked up to 1.7 m away.
+3. **The line arrived after the courier did.** It reached the newcomer's chat about 3 s after the courier's arrival.
+4. **The journal had the entry.** The journal tab showed "Word from Sollo" under Active Quests (frame captured).
+5. **Following the lead moved it on.** Walking to the broker and using the job board marked it followed; taking a contract ("Murder Case: Republic Informant Dax") marked it done.
+6. **The courier left.** It walked off after its stay and its body was removed.
+7. **A standing milestone brought an envoy.** Reputation 55 with the Republic brought one, Jun Ralo, who walked up to 2.2 m and said: "Your ship heads to Manaan; from there take local transit to the Republic Embassy District on Manaan. Seek Roland Wann."
+8. **A frame was captured** showing the newcomer with the envoy facing her.
+
+### Lead wording: 24 of 24 correct
+
+`tools/guide3_lead_voice_probe.py` ran four rounds of all six kinds: courier with work, envoy, comlink call, rank call, datapad and bounty notice. Every line was Player2's own, named the right person and the place or planet, and passed the clean check.
+- Earlier rounds found three slips, all fixed:
+  - Callers said "board my ship".
+  - A datapad was written as if by the buying faction.
+  - "Take your ship" was said when no ship was needed.
+
+### Blind Player2 testers (acceptance 3)
+
+Running at the time of the first commit; results follow on #265.
+
+**The first run, before the fixes above,** found two faults:
+- **The envoy's line was buried.** It came 11 s after arrival, among four greeter and broker lines, and was not followed.
+- **The broker invented directions.** One tester walked east into the edge of the hub for 30 turns.
+
+Both are fixed. The job board's out-of-reach contracts and zone ids in its rows are filed as #267.
+
+## Limits and open points
+
+- **Datapads are not items for guests.** A guest reads the datapad on the spot (chat plus a journal entry). A real inventory item for guests would need a new engine op; the custom `coopnote` datapad item is host and Free Mode only.
+- **The comlink is not yet a call log.** It shows the messages received, but the rest of the comlink is still its old menus (28 screens). Turning it into a device that receives calls is left for a later spec.
+- **Blind testers run in an emulated world.** Walking is straight-line with no walls, the sight radius is 12 m, and there is no combat. So contracts cannot be finished there, and levels do not rise during a run. The NPCs, menus, travel and lines are the real server code and the real model.
+- **Model slips that remain:**
+  - Leads sometimes say "your deeds" to a newcomer who has done little; newcomer leads now give a different reason.
+  - The courier once called the board "the Upper City South job board".

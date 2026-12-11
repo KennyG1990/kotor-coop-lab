@@ -34,6 +34,7 @@ def _build_identity(ctx: dict) -> str:
         f"in {ctx.get('zone_label', 'Galaxy')} ({ctx.get('planet', 'Core')}). "
         f"Traits[duty={traits.get('duty')},suspicion={traits.get('suspicion')},"
         f"greed={traits.get('greed')},nerve={traits.get('nerve')}]."
+        + (f" {npc['message']}" if npc.get('message') else '')
     )
 
 
@@ -53,11 +54,12 @@ def _build_player_relation(ctx: dict) -> str:
     tone = ctx.get('tone') or {}
     aff = ', '.join(pl.get('affiliations') or ()) or 'Unaligned'
     deeds = '; '.join((rel.get('deeds') or pl.get('recent_deeds') or ())[-2:]) or 'none'
+    came = f" They {pl['came_because']}." if pl.get('came_because') else ''
     return (
         f"ADDRESSEE: {pname} (Lv {pl.get('level', 1)} {pl.get('class_key', 'spacer')}, "
         f"{pl.get('alignment_band', 'gray')}, factions={aff}). "
         f"Relation(trust={rel.get('trust', 0)},fear={rel.get('fear', 0)},debt={rel.get('debt', 0)}, "
-        f"tone={tone.get('tone', 'neutral')},deeds={deeds})."
+        f"tone={tone.get('tone', 'neutral')},deeds={deeds}).{came}"
     )
 
 
@@ -120,7 +122,8 @@ def _need_active_contract(ctx: dict) -> tuple[bool, str]:
 
 
 def _build_contracts(ctx: dict) -> str:
-    act = [f"[{q.get('archetype')}] {q.get('title')} (has_item={q.get('has_required_item')})" for q in (ctx.get('active_quests') or ())[:2]]
+    act = [f"[{q.get('archetype')}] {q.get('title')} (has_item={q.get('has_required_item')}"
+           + (f", where: {q['where']}" if q.get('where') else '') + ')' for q in (ctx.get('active_quests') or ())[:2]]
     off = [f"{idx}:{o.get('title')}" for idx, o in enumerate((ctx.get('available_offers') or ())[:3])]
     parts = []
     if act:

@@ -89,6 +89,7 @@ class CombatLoopMixin:
                     self.mob_drops_granted += 1
                     self._say(f"[LOOT] {gname} recovered {label} from {camp['name']}!")
         self._save_players()
+        self._leads_on_kill(camp, recipients)
         if hasattr(self, 'conquest_mgr') and conquest_mod.is_contestable_zone(
             self.zone.zone_id, getattr(self.config, 'galaxy_mode', 'k1')
         )[0]:
@@ -427,6 +428,7 @@ class CombatLoopMixin:
         self._tick_patrols(now, by_id)
         self._maintain_ambient_and_hq_npcs(now, by_id)
         self._tick_hub_guides(now, clients)
+        self._tick_leads(now, clients)
         self._poll_force_combos(living_guests, by_id, now, guest_actions=guest_actions)
         self._tick_relic_rift(now, clients, by_id)
         if self.flashpoint is not None:
