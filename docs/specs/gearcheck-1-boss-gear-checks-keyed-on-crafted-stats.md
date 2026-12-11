@@ -97,7 +97,7 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
 | Terror | Immunity: Fear (new Steadfast Core) | The krayt's Frightful Presence; Dread Lord of Korriban |
 | Stasis | Immunity: Paralysis or Stun (new Stasis Dampener) | Star Forge Malak's Stasis Field; Sith Base Commander |
 | Void | Force resistance >= DC (Force Conduit, robes) | Nihilus's Force Hunger; Sion's Pain Wave |
-| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Star Forge plasma vent (fire); Storm Sovereign's Lightning Tempest (electrical, built) |
+| Element | Typed damage resistance (new Insulated, Thermal and Heat-Sink Weaves) | Revan's Dark Lightning (electrical); Malak's Plasma Vent (fire, built); Storm Sovereign's Lightning Tempest (electrical, built) |
 | Resolve | A save total >= the check DC | Twin Revans' Force Crush (Fortitude); Nihilus's Wound (Will) |
 | Precision | Immunity: Critical Hits (new Crit Plating) | Elder Dxun Zakkeg's Goring Charge (built; the Arena Champion never spawns, #273) |
 
@@ -142,8 +142,12 @@ New essences in `crafting/catalog.py`, on the same forge path as Mind Ward:
 - **Insulated, Thermal and Heat-Sink Weaves:** damage resistance 10 or 15 against electrical, cold or fire. Armour and robes. SW5e's resistance halves damage; on KotOR's scale a flat 10 or 15 cuts a check's hit to survivable.
   - Built 2026-12-11: the Insulated Weave (`insulated_weave`, electrical 10; the forge's damage resistance tops out
     at 10, so the weaves are 10). It answers the Shattered Storm Sovereign's Lightning Tempest (901mal, level 42,
-    tier II) and drops from world bosses of level 10 and up. The Thermal and Heat-Sink Weaves wait until a boss
-    checks cold or fire, so no ward drops that no fight needs.
+    tier II) and drops from world bosses of level 10 and up.
+  - Built 2026-12-11: the Heat-Sink Weave (`heat_sink_weave`, fire 10), the same way. It answers Darth Malak's
+    Plasma Vent (Star Forge stage 3, the Flame check), his second check beside the Stasis Field, so Malak has the
+    two checks tier II asks for. When one of a boss's checks fires, the others wait at least 10 s
+    (`run_spaced_checks`), so two lethal checks never share a warning.
+  - The Thermal Weave waits until a boss checks cold, so no ward drops that no fight needs.
 - **Void-Warded Weave:** Force resistance 22. Armour and robes, from tier III materials.
   - Proposed as robes only. Every robe needs Jedi Defense (`baseitems.2da` reqfeat0 = 55 in both games), so a
     robes-only weave would leave every non-Jedi without an answer to a Void check; it fits armour too (for Ken to

@@ -16,7 +16,8 @@ A Void check reads Force resistance instead of an immunity: `check:force_resista
 Force resistance from crafted gear or a non-item source reaches the DC.
 
 An Element check reads resistance to one damage type: `check:resist:<type>:<n>` passes players whose resistance
-to that type from crafted gear or a non-item source reaches n. The Lightning check is the first (electrical).
+to that type from crafted gear or a non-item source reaches n. The Lightning check (electrical) and the Flame check
+(fire) are built.
 
 Resolve checks come in a later slice. World bosses run theirs through `world_director/boss_gear_checks.py`.
 """
@@ -50,6 +51,8 @@ CHECK_KINDS: dict[str, CheckKind] = {
     # Element checks: resistance 10 to one damage type (the forge's damage_resistance tops out at 10).
     'lightning': CheckKind('lightning', 'resist:electrical', 'insulated_weave', 'an insulated weave',
                            'a lightning storm', dc=10, prop='damage_resistance'),
+    'flame': CheckKind('flame', 'resist:fire', 'heat_sink_weave', 'a heat-sink weave', 'searing plasma', dc=10,
+                       prop='damage_resistance'),
 }
 
 # Which checks each boss runs (the ladder is data, not code). Tier III: the krayt, Darth Traya (Trayus).
@@ -58,7 +61,7 @@ BOSS_CHECKS: dict[str, dict] = {
     'traya': dict(tier=3, checks=('mind',)),
     'nihilus': dict(tier=3, checks=('void',)),
     'sion': dict(tier=3, checks=('void',)),
-    'malak': dict(tier=2, checks=('stasis',)),
+    'malak': dict(tier=2, checks=('stasis', 'flame')),
     'zakkeg': dict(tier=2, checks=('precision',)),   # world boss: the Elder Dxun Zakkeg (401dxn, level 38)
     'storm_sovereign': dict(tier=2, checks=('lightning',)),   # world boss: Malachor (901mal, level 42)
 }
@@ -76,6 +79,7 @@ WARD_DROP_MIN_BOSS_LEVEL: dict[str, int] = {
     'stasis_dampener': 10,  # Star Forge Malak (tier II) checks stasis
     'crit_plating': 10,     # the Elder Dxun Zakkeg (tier II world boss) checks precision
     'insulated_weave': 10,  # the Shattered Storm Sovereign (tier II world boss) checks lightning
+    'heat_sink_weave': 10,  # Star Forge Malak (tier II) checks flame
 }
 WARD_DROP_CHANCE = 0.35
 

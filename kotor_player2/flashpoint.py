@@ -1521,6 +1521,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.revan_phase: str = 'none'  # 'none' | 'altar_ready' | 'ritual' | 'boss'
         self.revan_altar_id: int | None = None
         self.stasis_check = malak_stasis_check()
+        self.flame_check = malak_flame_check()
         self.last_check = None
         self._last_clients = []
 
@@ -1702,8 +1703,9 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             fp_say(self.daemon, 
                 f'[STAR FORGE ENDGAME] Darth Malak ({self._boss_total_hp(self.boss_id, maxhp)} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
             )
-            self.stasis_check.reset()
-            self.stasis_check.announce(self.daemon)
+            for gear_check in (self.stasis_check, self.flame_check):
+                gear_check.reset()
+                gear_check.announce(self.daemon)
 
     def _sever_stasis_tank(self, actor_name: str, client_entry, target_id: int, *, dark_drain: bool = False):
         if self.stage != 3 or self.revan_phase != 'none' or not self.stasis_tanks:
@@ -2003,6 +2005,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.dark_drains = 0
         self.secret_revan_unlocked = False
         self.stasis_check.reset()
+        self.flame_check.reset()
         self.revan_phase = 'none'
         super()._cleanup_all_encounter_entities()
 
@@ -2175,7 +2178,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                     fp_say(self.daemon, "[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
                 self._run_malak_telegraphs(bpos, ppts, now)
                 if self.revan_phase == 'none':
-                    self.stasis_check.run(self, bpos, clients, now)
+                    run_spaced_checks(self, (self.stasis_check, self.flame_check), bpos, clients, now)
                 if self.revan_phase == 'none' and self.stasis_tanks and ehp <= int(emhp * 0.55) and now >= self.next_drain_at:
                     tid = self.stasis_tanks.pop(0)
                     self._remove_prop(tid)
@@ -2554,10 +2557,37 @@ MALAK_STASIS_WARNING = 'Darth Malak raises the Star Forge\'s stasis field. It wi
 MALAK_THREAT = 'He holds his enemies still for the kill: only a stasis dampener holds against him.'
 
 
+# His Plasma Vent, a lethal Flame check (fire resistance 10, a Heat-Sink Weave): his second tier II check.
+MALAK_FLAME_RADIUS_M = 25.0
+MALAK_FLAME_FIRST_SEC = 45.0
+MALAK_FLAME_EVERY_SEC = (50.0, 65.0)
+MALAK_FLAME_WARNING = ('Darth Malak opens the Star Forge\'s plasma vents. The fire will burn through anyone not '
+                       'wrapped in a heat-sink weave.')
+MALAK_FLAME_THREAT = 'He calls the Forge\'s fire down on his enemies: only a heat-sink weave holds against it.'
+# Two checks on one boss never land together: when one fires, the other waits at least this long.
+CHECK_SPACING_SEC = 10.0
+
+
 def malak_stasis_check() -> BossGearCheck:
     return BossGearCheck('stasis', 'Darth Malak', 'Stasis Field', warning=MALAK_STASIS_WARNING, threat=MALAK_THREAT,
                          killed_phrase='The stasis field crushes', radius=MALAK_STASIS_RADIUS_M,
                          first_sec=MALAK_STASIS_FIRST_SEC, every_sec=MALAK_STASIS_EVERY_SEC, tag='malak_stasis')
+
+
+def malak_flame_check() -> BossGearCheck:
+    return BossGearCheck('flame', 'Darth Malak', 'Plasma Vent', warning=MALAK_FLAME_WARNING, threat=MALAK_FLAME_THREAT,
+                         killed_phrase='The plasma vent burns through', radius=MALAK_FLAME_RADIUS_M,
+                         first_sec=MALAK_FLAME_FIRST_SEC, every_sec=MALAK_FLAME_EVERY_SEC, tag='malak_flame')
+
+
+def run_spaced_checks(mgr, gear_checks, pos, clients, now: float) -> None:
+    """Run a boss's checks in turn. When one fires, every other waits at least CHECK_SPACING_SEC, so two lethal
+    checks never share a warning."""
+    for gear_check in gear_checks:
+        if gear_check.run(mgr, pos, clients, now):
+            for other in gear_checks:
+                if other is not gear_check and other.next_at is not None:
+                    other.next_at = max(other.next_at, now + CHECK_SPACING_SEC)
 
 
 def sion_void_check() -> BossGearCheck:

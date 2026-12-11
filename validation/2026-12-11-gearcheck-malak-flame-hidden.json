@@ -1,0 +1,223 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Darth Malak (Star Forge)",
+  "check": "Flame (crafted fire resistance 10)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss malak_flame",
+  "run": "20261211T203815Z",
+  "zone": "raid_star_forge (sta_m45ad, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "At Star Forge, Sink has crafted fire resistance 10 and Bare does not",
+      "passed": true,
+      "detail": {
+        "Sink": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {
+            "fire": 10
+          },
+          "resist": {
+            "fire": 10
+          },
+          "forged": {
+            "ok": true,
+            "guest": "Sink",
+            "id": 181,
+            "resref": "g_a_class6001",
+            "craftId": "tv11211203815",
+            "name": "Sink's Heat-Sunk Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "g_a_class6001",
+            "4": "g_w_rptnblstr01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {},
+          "resist": {},
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "g_a_class6001",
+            "4": "g_w_rptnblstr01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Darth Malak stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 182,
+        "name": "Darth Malak",
+        "anchor": [
+          209.36000061035156,
+          257.0,
+          0.11112022399902344
+        ]
+      }
+    },
+    {
+      "name": "The boss names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "He calls the Forge's fire down on his enemies: only a heat-sink weave holds against it."
+      ]
+    },
+    {
+      "name": "Plasma Vent is warned about 3 s ahead, then kills Bare and Sink holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "flame",
+          "protected": [
+            "Sink"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Sink": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.14
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Sink",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2575320,
+        "mean_rgb": [
+          28.6,
+          33.3,
+          36.6
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "He calls the Forge's fire down on his enemies: only a heat-sink weave holds against it.",
+          "Darth Malak opens the Star Forge's plasma vents. The fire will burn through anyone not wrapped in a heat-sink weave.",
+          "The plasma vent burns through Bare. Sink holds firm."
+        ],
+        "admin": [
+          "[CHECK] Darth Malak checks Stasis (a stasis dampener).",
+          "[CHECK] Darth Malak checks Flame (a heat-sink weave).",
+          "[CHECK] Darth Malak begins Plasma Vent (flame).",
+          "[CHECK] Darth Malak Plasma Vent (flame): protected ['Sink']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Sink": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {
+          "fire": 10
+        },
+        "resist": {
+          "fire": 10
+        },
+        "forged": {
+          "ok": true,
+          "guest": "Sink",
+          "id": 181,
+          "resref": "g_a_class6001",
+          "craftId": "tv11211203815",
+          "name": "Sink's Heat-Sunk Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {},
+        "resist": {},
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      }
+    },
+    "boss": {
+      "id": 182,
+      "name": "Darth Malak",
+      "anchor": [
+        209.36000061035156,
+        257.0,
+        0.11112022399902344
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "flame",
+        "protected": [
+          "Sink"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Sink": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.14
+    },
+    "said": [
+      "He calls the Forge's fire down on his enemies: only a heat-sink weave holds against it.",
+      "Darth Malak opens the Star Forge's plasma vents. The fire will burn through anyone not wrapped in a heat-sink weave.",
+      "The plasma vent burns through Bare. Sink holds firm."
+    ],
+    "admin": [
+      "[CHECK] Darth Malak checks Stasis (a stasis dampener).",
+      "[CHECK] Darth Malak checks Flame (a heat-sink weave).",
+      "[CHECK] Darth Malak begins Plasma Vent (flame).",
+      "[CHECK] Darth Malak Plasma Vent (flame): protected ['Sink']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "malak_flame-after-check.png"
+  ]
+}

@@ -8,6 +8,8 @@ ground is marked, and 3 s later Bare dies and the warded player holds.
     --boss nihilus   Void: Force Hunger, Ravager (852nih, K2); Force resistance 22 (a Void-Warded Weave)
     --boss sion      Void: Pain Wave, Trayus stage 2 (907mal, K2)
     --boss malak     Stasis: Stasis Field, Star Forge stage 3 (sta_m45ad, K1); paralysis immunity (a Stasis Dampener)
+    --boss malak_flame  Element (fire): Plasma Vent, Malak's second check (sta_m45ad, K1); fire resistance 10
+                     (a Heat-Sink Weave)
     --boss zakkeg    Precision: Goring Charge, the Elder Dxun Zakkeg, a world boss on Dxun (401dxn, K2);
                      critical-hit immunity (Crit Plating). The harness wounds the boss so its fight counts as begun.
     --boss storm     Element (lightning): Lightning Tempest, the Shattered Storm Sovereign, a world boss on Malachor
@@ -56,6 +58,10 @@ LIGHTNING = dict(kind='lightning', warded='Wove', item='Insulated Cuirass', ward
                  threat='only an insulated weave holds',
                  props=[dict(kind='damage_resistance', subtype='electrical', value=10)],
                  gear='crafted electrical resistance 10')
+FLAME = dict(kind='flame', warded='Sink', item='Heat-Sunk Cuirass', ward='heat-sink weave',
+             threat='only a heat-sink weave holds',
+             props=[dict(kind='damage_resistance', subtype='fire', value=10)],
+             gear='crafted fire resistance 10')
 PRECISION = dict(kind='precision', warded='Plate', item='Crit-Plated Cuirass', ward='crit plating',
                  threat='only crit plating holds', props=[dict(kind='immunity', subtype='critical_hit')],
                  gear='crafted crit plating')
@@ -68,7 +74,12 @@ BOSSES = {
                  warning='SION_VOID_WARNING', label='Pain Wave', killed='wave of pain tears through'),
     'malak': dict(STASIS, name='Darth Malak', zone='raid_star_forge', module='sta_m45ad', game='k1', raid='Star Forge',
                   seed=2705, manager='StarForgeRaidEncounterManager', stage=3, check_attr='stasis_check',
+                  hold=('flame_check',),
                   warning='MALAK_STASIS_WARNING', label='Stasis Field', killed='stasis field crushes'),
+    'malak_flame': dict(FLAME, name='Darth Malak', zone='raid_star_forge', module='sta_m45ad', game='k1',
+                        raid='Star Forge', seed=2708, manager='StarForgeRaidEncounterManager', stage=3,
+                        check_attr='flame_check', hold=('stasis_check',), warning='MALAK_FLAME_WARNING',
+                        label='Plasma Vent', killed='plasma vent burns through'),
     'zakkeg': dict(PRECISION, name='Elder Dxun Zakkeg', zone='401dxn', module='401dxn', game='k2',
                    raid='Dxun world boss', seed=2706, world=True, label='Goring Charge',
                    killed='goring charge finds the gap in'),
@@ -81,8 +92,9 @@ BOSSES = {
 def _gear_passes(boss: dict, profile: dict) -> bool:
     if boss['kind'] == 'void':
         return int(profile.get('check_fr') or 0) >= 22
-    if boss['kind'] == 'lightning':
-        return int((profile.get('check_resist') or {}).get('electrical') or 0) >= 10
+    resist = {'lightning': 'electrical', 'flame': 'fire'}.get(boss['kind'])
+    if resist:
+        return int((profile.get('check_resist') or {}).get(resist) or 0) >= 10
     word = {'stasis': 'paralysis', 'precision': 'crit'}[boss['kind']]
     return word in (profile.get('check_passes') or [])
 
@@ -275,7 +287,10 @@ def main():
         check('The boss names the threat in plain words',
               any(boss['threat'] in s for s in said), [s for s in said if boss['ward'] in s][:3])
 
-        # Bring the check now rather than waiting for its first delay, then let it land.
+        # Bring the check now rather than waiting for its first delay, then let it land. The boss's other checks
+        # wait, so only this one lands in the window.
+        for attr in boss.get('hold') or ():
+            getattr(holder, attr).next_at = float('inf')
         gear_check.next_at = 0.0
         warned_at = None
         end = time.monotonic() + 20.0

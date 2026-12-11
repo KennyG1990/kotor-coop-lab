@@ -51,7 +51,7 @@ def _malak(checks_on=True):
 
 def test_the_stasis_check_reads_paralysis_immunity():
     assert checks_mod.check_effect('stasis') == 'check:paralysis'
-    assert checks_mod.BOSS_CHECKS['malak'] == dict(tier=2, checks=('stasis',))
+    assert checks_mod.BOSS_CHECKS['malak'] == dict(tier=2, checks=('stasis', 'flame'))
 
 
 def test_the_dampener_is_a_bound_armour_and_implant_ward():

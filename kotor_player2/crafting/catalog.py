@@ -802,6 +802,15 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'bind_on_pickup': True,
         'answers': 'lightning',
     },
+    'heat_sink_weave': {
+        'name': 'Heat-Sink Weave Essence',
+        'families': ('armor', 'robe'),
+        'prop': {'kind': 'damage_resistance', 'subtype': 'fire', 'value': 10},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'flame',
+    },
     'stasis_dampener': {
         'name': 'Stasis Dampener Essence',
         'families': ('armor', 'implant'),
