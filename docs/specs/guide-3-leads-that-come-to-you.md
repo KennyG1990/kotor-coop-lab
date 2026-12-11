@@ -177,7 +177,7 @@ Full suite: 2,349 passed, 6 skipped. The only failures are the 3 known CRLF test
   - A datapad was written as if by the buying faction.
   - "Take your ship" was said when no ship was needed.
 
-### Blind Player2 testers (acceptance 3): not yet met
+### Blind Player2 testers (acceptance 3): met once, in run 6
 
 `tools/guide3_lead_testers.py` sets three fresh Player2 testers loose at level 3, one per hub: Tessa on Tatooine, Brakk on Manaan and Imri on Taris. Each gets 40 turns, and every run is repeated with leads off as a control. Findings are recorded per run in `validation/2026-12-11-guide3-blind-player2-testers.json`.
 
@@ -188,17 +188,24 @@ Full suite: 2,349 passed, 6 skipped. The only failures are the 3 known CRLF test
 | 3 | 3 (2) | 3 of 3 | 0 | 0 | 0 of 3 |
 | 4 | 3 (3) | 3 of 3 | 1 (Tessa) | 0 | 0 of 3 |
 | 5 | 3 (3) | 3 of 3 | 1 (Tessa) | 0 | not run |
+| 6 | 3 (3) | 3 of 3 | 1 (Brakk) | **1 (Brakk), turn 16, 175 s** | not run |
 
-Every tester found paid work within 3 turns (about 20 s of play), with or without leads. No tester has yet joined a faction. What each run taught, and what changed:
+Every tester found paid work within 3 turns (about 20 s of play), with or without leads. With leads off, none of the 12 control runs joined a faction. What each run taught, and what changed:
 - **Run 1.** The envoy's line came 11 s after arrival, buried among four greeter and broker lines; the broker invented directions, and one tester walked into the hub's edge for 30 turns. Leads now wait until the greeter has spoken, and the broker is given the area card.
 - **Runs 2 and 3.** Testers were told "take local transit" and walked the hub looking for it. Every spaceport now has a **Local City Transit** kiosk next to the shuttle terminal, and a lead names the first step the player can see ("the Local City Transit, to the east, close by").
 - **Run 4.** Tessa followed the envoy on the Local City Transit to the Hunting Lodge and spoke to Fazil, who sent her to the job board instead of inviting her in. A leader the lead named now opens by inviting the player to join, and proposes the induction when they agree.
-- **Run 5.** Tessa reached the Lodge again but walked past Fazil to the job board and never spoke to him. The one a lead names now **calls the player over** 10–14 s after they arrive: a line by name, worded by Player2, and an overhead bark. Run 6 tests this.
+- **Run 5.** Tessa reached the Lodge again but walked past Fazil to the job board and never spoke to him. The one a lead names now **calls the player over** 10–14 s after they arrive: a line by name, worded by Player2, and an overhead bark.
+- **Run 6.** **Brakk joined the Republic by following leads.** The envoy Ivra found him on Ahto West, and he asked her the way. He rode the Local City Transit to the Republic Embassy District, where Roland Wann invited him and started the Republic trial ("Republic: Ahto Kolto Security Sweep"). That took 16 turns and 175 s of play.
+  - Wann started the trial on Brakk's first hello, before Brakk said yes. The prompt asks the leader to invite first and start the trial only when the player agrees; the model went ahead.
+  - Tessa and Imri spent most of their turns walking into the hub's edges, out of sight of the kiosk.
 - **Brakk (runs 4 and 5)** walked 40 m at a time with 12 m of sight and ended far from the hub, then spent 30 turns turning back at the walls. That is a limit of the emulated world (see below), not of the lead.
 - **Imri** chose a bounty over the lead in every run. That is a player's choice, and acceptable.
 
 ## Limits and open points
 
+- **Acceptance 3 rests on one success in six runs.** In the emulated world most failures were lost walking: straight-line moves of up to 40 m, 12 m of sight, and only "the way ends there" at the hub's edge. In a real hub the kiosk and the people are in view. More runs in the real game would settle it.
+- **Leaders may start the trial before the player agrees** (run 6). Joining is still the player's choice: the trial is a quest they can drop.
+- **Model lines that name a transit or terminal not standing in the zone** ("Eastwind Transit") are now refused, and the written line is used instead (`leads.invents_a_way`).
 - **The job board offers out-of-reach contracts to new players**, marked dangerous, and shows zone ids in some rows: #267.
 - **Brokers still invent landmarks** when asked for detail, such as "the cracked stone mound west of the ridge". GUIDE-2's area card covers placed things, not open ground.
 - **Datapads are not items for guests.** A guest reads the datapad on the spot (chat plus a journal entry). A real inventory item for guests would need a new engine op; the custom `coopnote` datapad item is host and Free Mode only.

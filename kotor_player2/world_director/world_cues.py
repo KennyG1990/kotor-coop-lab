@@ -219,12 +219,16 @@ class WorldCuesMixin:
         contact = self._event_contact()
         who = short_name(contact) or contact
         route = leads_mod.route_words(self.zone.zone_id, item.get('zone_id'))
-        fallback_line = news_mod.fallback_call(item, pname, who, route)
+        first_step = ''
+        if hasattr(self, '_first_step_words'):
+            first_step = self._first_step_words(route, (client.get('guest') or {}).get('position'))
+        fallback_line = news_mod.fallback_call(item, pname, who, route, first_step)
         fallback = dict(spoken=fallback_line, source='fallback')
 
         def _emit(res, pn=pname, ge=client, it=dict(item), fl=fallback_line, rt=route, w=who):
             res = res if isinstance(res, dict) else {}
-            line, used = news_mod.accept_call(str(res.get('spoken') or ''), it, fl, rt)
+            ways = self._way_names() if hasattr(self, '_way_names') else ()
+            line, used = news_mod.accept_call(str(res.get('spoken') or ''), it, fl, rt, ways)
             prefix = f"[Comlink - {w}] "
             budget = min(story_mod.CHAT_WIRE_MAX_CHARS - len(prefix),
                          story_mod.CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
@@ -241,7 +245,8 @@ class WorldCuesMixin:
         if (router is not None and getattr(router, 'has_live_backend', lambda: False)()
                 and hasattr(router, 'voice_news') and hasattr(router, 'submit_async')):
             packet = dict(mode='call', kind=item['kind'], phase=item['phase'], what=item['what'], place=item['place'],
-                          planet=item['planet'], name=item.get('name'), route=route, contact=contact, player=pname)
+                          planet=item['planet'], name=item.get('name'), route=route, first_step=first_step,
+                          contact=contact, player=pname)
             queued, _status = router.submit_async(
                 f"newscall:{pname}:{item['id']}", 'npc:news',
                 lambda p=packet, fb=fallback: router.voice_news(p, fallback=fb), _emit,

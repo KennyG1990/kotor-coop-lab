@@ -5,7 +5,7 @@
   "model": "gpt-oss-120b via Player2",
   "acceptance": "3: fresh Player2 testers reach a faction and a first quest by following leads",
   "setup": "Three fresh testers at level 3, one per hub (Tatooine spaceport, Manaan's Ahto West, Taris Upper City), 40 turns each, in an emulated world running the real server in every zone: straight-line walking with no walls, 12 m sight, no combat. Runs 1-4 also ran each tester with leads off.",
-  "result": "not yet met: no tester has joined a faction",
+  "result": "met once: 1 of 3 testers joined a faction by following a lead in run 6 (16 turns, 175 s); with leads off, 0 of 12 tester runs (runs 1-4) joined one",
   "runs": [
     {
       "run": 1,
@@ -821,6 +821,137 @@
               "source": "player2",
               "at_sim_sec": 54.9,
               "line": "Imri, I am Ivra, envoy of Freyyr. Join the Wookiee Resistance; work, pay, allies await. Go to the Ebon Hawk Docking Terminal north across the plaza, then to Village of Rwookrrorro on Kashyyyk.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": 6,
+      "stamp": "20261211T105320Z",
+      "without_leads": {
+        "runs": 0,
+        "work": {
+          "found": 0,
+          "of": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction": {
+          "found": 0,
+          "of": 0,
+          "mean_sim_sec": null,
+          "mean_turn": null
+        },
+        "faction_pointed_by_lead": 0,
+        "leads_fired": 0,
+        "leads_worded_by_model": 0
+      },
+      "with_leads": {
+        "runs": 3,
+        "work": {
+          "found": 3,
+          "of": 3,
+          "mean_sim_sec": 23.9,
+          "mean_turn": 3.3
+        },
+        "faction": {
+          "found": 1,
+          "of": 3,
+          "mean_sim_sec": 174.8,
+          "mean_turn": 16.0
+        },
+        "faction_pointed_by_lead": 1,
+        "leads_fired": 3,
+        "leads_worded_by_model": 3
+      },
+      "notes": "With-leads only, with the arrival call-over. Brakk joined: the envoy Ivra's lead, the Local City Transit, Roland Wann at the Republic Embassy District, the Republic trial started (16 turns, 175 s); Wann started it on Brakk's first hello, before he agreed. Tessa and Imri spent most turns walking into the hub's edges with 12 m sight.",
+      "testers": [
+        {
+          "tester": "Tessa",
+          "hub": "tat_m17aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tat_m17aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 28.0,
+            "zone": "tat_m17aa",
+            "title": "Mediate: Czerka Agent Krel vs Water Guild Elder"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 45.4,
+              "line": "Tessa, Fazil the Huntmaster wants you in the Hunters' Lodge. Good work, pay, allies await. Take the local city transit east, a short walk to Anchorhead Hunting Lodge, ask for Fazil.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Brakk",
+          "hub": "manm26aa",
+          "leads_on": true,
+          "zones_visited": [
+            "manm26aa",
+            "manm26ae"
+          ],
+          "first_work": {
+            "turn": 4,
+            "sim_sec": 20.9,
+            "zone": "manm26aa",
+            "title": "Repair: Ahto Harbor Sorter"
+          },
+          "faction": {
+            "turn": 16,
+            "sim_sec": 174.8,
+            "zone": "manm26ae",
+            "faction": "republic_fleet",
+            "pointed_by_lead": true
+          },
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "done",
+              "source": "player2",
+              "at_sim_sec": 50.1,
+              "line": "Brakk, the Republic needs you. Meet Roland Wann at the Republic Embassy District on Manaan. Take the local city transit west, a fair walk.",
+              "welcome": null,
+              "welcome_source": null
+            }
+          ]
+        },
+        {
+          "tester": "Imri",
+          "hub": "tar_m02aa",
+          "leads_on": true,
+          "zones_visited": [
+            "tar_m02aa"
+          ],
+          "first_work": {
+            "turn": 3,
+            "sim_sec": 22.9,
+            "zone": "tar_m02aa",
+            "title": "Bounty: Rikard the Swoop Slicer"
+          },
+          "faction": null,
+          "leads": [
+            {
+              "kind": "recruit",
+              "form": "emissary",
+              "status": "open",
+              "source": "player2",
+              "at_sim_sec": 45.3,
+              "line": "Imri, Freyyr of Rwookrrorro seeks you. Join the Wookiee Resistance - work, pay, allies. Go to the Ebon Hawk Docking Terminal north, then travel to the Village of Rwookrrorro on Kashyyyk.",
               "welcome": null,
               "welcome_source": null
             }

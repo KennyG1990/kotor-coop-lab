@@ -88,6 +88,13 @@ Blind testers in the first finder run heard Player2 calls such as "Stay clear, i
 - The call prompt now says the contact calls because the player can fight: hunters are heading out, and the player could make the difference. It must never tell them to stay away or hide.
 - A call that still warns the player off (`world_news.warns_off`) is replaced by the written one, which now says fighters are heading out and the player could help.
 
+### Calls say the way there (second slice)
+
+In the second finder run, krayt testers felt the tremors and asked a local, who told them the way. They walked past the transit anyway, and neither Player2 call had said how to get there. So:
+- **A call about a place elsewhere must say the way** (`world_news.names_the_way`): if the route uses a transit, shuttle or ship, the call must name it. Otherwise the written call is used.
+- **Calls get the first step the player can see**, as leads do: "the Local City Transit, to the east, close by". The written call ends with it: "Take local transit to the Dune Sea, from the Local City Transit, to the east, close by."
+- **A call that names a transit or terminal not standing in the zone is refused** (`leads.invents_a_way`). Player2 once said "Take the East Dune Transit", and Tatooine has none. The same check now guards GUIDE-3's lead lines.
+
 ## Limits and open points (first slice)
 
 - **No sounds yet.** The sandbox has no op to play a sound; distant roars and sirens need a new engine op (do-nothing-unless-called), with the smoke and friend-seat checks after it. Filed as #269.

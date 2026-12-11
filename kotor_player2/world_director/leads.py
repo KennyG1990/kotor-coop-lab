@@ -289,7 +289,7 @@ class LeadsMixin:
             return
         speaker = (lead.get('contact') or {}).get('name') or ''
         spoken = story_mod._clean_spoken_dialogue(str(res.get('spoken') or ''), speaker)
-        line, used_model = leads_mod.accept_line(spoken, lead, fallback_line)
+        line, used_model = leads_mod.accept_line(spoken, lead, fallback_line, self._way_names())
         lead['line'] = line
         lead['source'] = (str(res.get('source') or 'model') if used_model else 'fallback')
         lead['model'] = str(res.get('model') or '') if used_model else ''
@@ -333,6 +333,11 @@ class LeadsMixin:
             pass
 
     # --- envoys and couriers who walk up ---
+
+    def _way_names(self) -> list:
+        """The names of the terminals standing in this zone: the only transits and terminals a line may name."""
+        return [str(r.get('name')) for r in (getattr(self, 'terminals', None) or {}).values()
+                if isinstance(r, dict) and r.get('name')]
 
     def _first_step_words(self, route: str, from_pos) -> str:
         """Where the first leg of a route starts in this zone, as a place the player can see: the transit kiosk or the
@@ -506,7 +511,7 @@ class LeadsMixin:
             return
         name = str((lead.get('target') or {}).get('npc_name') or npc.get('name') or '')
         spoken = story_mod._clean_spoken_dialogue(str(res.get('spoken') or ''), name)
-        line, used_model = leads_mod.accept_welcome(spoken, lead, pname, fallback_line)
+        line, used_model = leads_mod.accept_welcome(spoken, lead, pname, fallback_line, self._way_names())
         lead['welcome_line'] = line
         lead['welcome_source'] = (str(res.get('source') or 'model') if used_model else 'fallback')
         if spoken and not used_model:

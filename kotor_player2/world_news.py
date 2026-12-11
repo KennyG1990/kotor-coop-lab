@@ -242,19 +242,35 @@ def accept_remark(text: str, item: dict) -> str:
     return s
 
 
-def accept_call(text: str, item: dict, fallback: str, route: str = '') -> tuple[str, bool]:
+def accept_call(text: str, item: dict, fallback: str, route: str = '', ways=()) -> tuple[str, bool]:
     """(line, used_model): the model's call when it is clean and names the place, else the written fallback."""
     from . import leads as leads_mod
     s = leads_mod.plain_text(text)[:leads_mod.SPOKEN_MAX]
     if (s and leads_mod.is_clean(s) and _names_place(s, item) and leads_mod.route_in_order(s, route)
-            and not warns_off(s)):
+            and names_the_way(s, route) and not warns_off(s) and not leads_mod.invents_a_way(s, ways)):
         return s, True
     return fallback, False
 
 
-def fallback_call(item: dict, player_name: str, contact: str, route: str) -> str:
+WAY_WORDS = ('transit', 'shuttle', 'speeder', 'ship', 'spaceport')
+
+
+def names_the_way(text: str, route: str) -> bool:
+    """A call about a place elsewhere says how to get there. Blind testers who heard of the krayt but not the way
+    walked the hub's edge for 17 turns (2026-12-11); a local had told them, but the call had not."""
+    way = str(route or '').lower()
+    needed = [w for w in WAY_WORDS if w in way]
+    if not way or way == 'right here' or not needed:
+        return True
+    low = str(text or '').lower()
+    return any(w in low for w in needed)
+
+
+def fallback_call(item: dict, player_name: str, contact: str, route: str, first_step: str = '') -> str:
     """A contact's comlink call about an event in the player's region (used when no model answers)."""
     take = f" Take {route}." if route and route != 'right here' else ''
+    if take and first_step:
+        take = f" Take {route}, from {first_step}."
     place = item.get('place')
     if item.get('kind') == 'krayt':
         if item.get('phase') in ('surfaced', 'fighting'):

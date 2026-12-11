@@ -570,20 +570,33 @@ def welcome_fallback(lead: dict, player_name: str, where: str = '') -> str:
     return f"{player_name}! Over here: I'm {me}{here}.{said} {why}"
 
 
-def accept_welcome(text: str, lead: dict, player_name: str, fallback: str) -> tuple[str, bool]:
+def accept_welcome(text: str, lead: dict, player_name: str, fallback: str, ways=()) -> tuple[str, bool]:
     """(line, used_model): the model's call-over when it is clean and names the player and the one calling."""
     s = plain_text(text)[:SPOKEN_MAX]
     me = (_first((lead.get('target') or {}).get('npc_name')).split() or [''])[0].lower()
     low = s.lower()
-    if s and is_clean(s) and str(player_name or '').lower() in low and (not me or me in low):
+    if (s and is_clean(s) and str(player_name or '').lower() in low and (not me or me in low)
+            and not invents_a_way(s, ways)):
         return s, True
     return fallback[:SPOKEN_MAX + 60], False
 
 
-def accept_line(text: str, lead: dict, fallback: str) -> tuple[str, bool]:
+_WAY_NAME_RE = re.compile(r"\b((?:[A-Z][\w'-]*\s+){1,3}(?:Transit|Shuttle|Terminal|Kiosk|Console|Speeder))\b")
+
+
+def invents_a_way(text: str, known=()) -> bool:
+    """True when a line names a transit, shuttle or terminal that does not stand here: the model made it up
+    ("East Dune Transit", "Eastwind Transit", 2026-12-11). `known` is the names of the terminals in the zone."""
+    names = [str(k).lower() for k in known or () if k]
+    if not names:
+        return False
+    return any(not any(m.group(1).lower().endswith(n) for n in names) for m in _WAY_NAME_RE.finditer(str(text or '')))
+
+
+def accept_line(text: str, lead: dict, fallback: str, ways=()) -> tuple[str, bool]:
     """(line, used_model): the model's words when they point true, otherwise the written fallback."""
     s = plain_text(text)[:SPOKEN_MAX]
-    if s and points_to(s, lead) and route_in_order(s, lead.get('route')):
+    if s and points_to(s, lead) and route_in_order(s, lead.get('route')) and not invents_a_way(s, ways):
         return s, True
     return fallback[:SPOKEN_MAX + 60], False
 

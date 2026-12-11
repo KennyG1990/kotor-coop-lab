@@ -568,6 +568,16 @@ class ServerLeadTests(unittest.TestCase):
             line, used = leads_mod.accept_welcome('Hey you! Over here.', lead, 'Aria', 'fb')
             self.assertEqual((line, used), ('fb', False))                      # names nobody: the written line
 
+    def test_a_lead_that_names_a_transit_that_is_not_here_is_not_used(self):
+        # Blind run 5 (2026-12-11): "Take the Eastwind Transit east to the Lodge." No such transit stands there.
+        lead = dict(kind='recruit', form='emissary', route='local transit to the Anchorhead Hunting Lodge',
+                    contact=dict(name='Sollo'), target=dict(npc_name='Fazil the Huntmaster',
+                                                            place='the Anchorhead Hunting Lodge'))
+        ways = ['Local City Transit']
+        said = "Tessa, Fazil the Huntmaster wants you at the Anchorhead Hunting Lodge. Take the {} east."
+        self.assertEqual(leads_mod.accept_line(said.format('Eastwind Transit'), lead, 'fb', ways), ('fb', False))
+        self.assertTrue(leads_mod.accept_line(said.format('Local City Transit'), lead, 'fb', ways)[1])
+
     def test_no_call_over_once_the_player_has_spoken_with_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             daemon, host, clock, lead, npc = self._arrive_at_the_lodge(tmp)

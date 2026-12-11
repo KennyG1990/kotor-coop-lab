@@ -36,6 +36,32 @@ class ReachTests(unittest.TestCase):
         self.assertEqual(news_mod.place_of('raid_star_forge'), 'Star Forge')
         self.assertEqual(news_mod.place_of('tar_m03aa'), 'Lower City Streets')
 
+    def test_a_call_about_a_place_elsewhere_must_say_the_way(self):
+        # Finder run 2 (2026-12-11): Player2's krayt calls named the Dune Sea but not the transit; testers got lost.
+        item = news_mod.make_item('krayt', 'tat_m18aa', phase='stirring', what='x', now=0.0, key='k',
+                                  name='the Elder Krayt Matriarch')
+        route = 'local transit to the Dune Sea'
+        fb = news_mod.fallback_call(item, 'Aria', 'Pell', route, 'the Local City Transit, to the east, close by')
+        self.assertIn('Take local transit to the Dune Sea, from the Local City Transit, to the east, close by.', fb)
+        line, used = news_mod.accept_call("Aria, the krayt stirs under the Dune Sea. Hunters are heading out; "
+                                          "you could help.", item, fb, route)
+        self.assertEqual((line, used), (fb, False))
+        line, used = news_mod.accept_call("Aria, the krayt stirs under the Dune Sea. Hunters are heading out; take "
+                                          "the transit east and help.", item, fb, route)
+        self.assertTrue(used)
+        self.assertTrue(news_mod.names_the_way('anything', 'right here'))
+
+    def test_a_call_that_names_a_transit_that_is_not_here_is_not_used(self):
+        # Voice probe round 3 (2026-12-11): "Take the East Dune Transit eastward now." Tatooine has no such thing.
+        item = news_mod.make_item('krayt', 'tat_m18aa', phase='surfaced', what='x', now=0.0, key='k',
+                                  name='the Elder Krayt Matriarch')
+        route, ways = 'local transit to the Dune Sea', ['Local City Transit', 'Job Board']
+        fb = news_mod.fallback_call(item, 'Aria', 'Pell', route)
+        made_up = "Aria, the krayt has surfaced in the Dune Sea. Hunters are out; take the East Dune Transit now."
+        self.assertEqual(news_mod.accept_call(made_up, item, fb, route, ways), (fb, False))
+        real = made_up.replace('East Dune Transit', 'Local City Transit')
+        self.assertTrue(news_mod.accept_call(real, item, fb, route, ways)[1])
+
     def test_a_call_that_warns_the_player_off_is_not_used(self):
         # Player2 calls said "stay clear" and "keep a low profile"; blind testers then never went (2026-12-11).
         item = news_mod.make_item('boss', 'tar_m03aa', phase='awake', what='x', now=0.0, key='k', name='Enforcer')
