@@ -1,0 +1,557 @@
+{
+  "spec": "EVENT-2 (#207), GEARCHECK-1 (#270)",
+  "date": "20261211",
+  "run": "20261211T170906Z-krayt-hunt-kill",
+  "tool": "tools/mmo_krayt_hunt_live_check.py --mode kill --wards all --crafted-gear (local tool, not committed)",
+  "setup": "4 Player2 test players chose every move, level 50, in the Dune Sea. Each got a masterwork weapon and a masterwork Battle Cuirass forged by derive_forged_properties (quality 930); the cuirass carried both krayt wards (poison, fear).",
+  "forged_gear": {
+    "TankSoldier": {
+      "vibroblade": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "attack_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_bonus",
+            "subtype": "energy",
+            "value": "1d8"
+          },
+          {
+            "kind": "skill_bonus",
+            "subtype": "awareness",
+            "value": 3
+          }
+        ]
+      },
+      "armor": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "ac_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_reduction",
+            "subtype": "1",
+            "value": 10
+          },
+          {
+            "kind": "save_bonus",
+            "subtype": "all",
+            "value": 2
+          },
+          {
+            "kind": "immunity",
+            "subtype": "poison"
+          },
+          {
+            "kind": "immunity",
+            "subtype": "fear"
+          }
+        ]
+      }
+    },
+    "RifleScout": {
+      "blaster": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "attack_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_bonus",
+            "subtype": "energy",
+            "value": "1d8"
+          },
+          {
+            "kind": "ability_bonus",
+            "subtype": "dex",
+            "value": 2
+          }
+        ]
+      },
+      "armor": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "ac_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_reduction",
+            "subtype": "1",
+            "value": 10
+          },
+          {
+            "kind": "save_bonus",
+            "subtype": "all",
+            "value": 2
+          },
+          {
+            "kind": "immunity",
+            "subtype": "poison"
+          },
+          {
+            "kind": "immunity",
+            "subtype": "fear"
+          }
+        ]
+      }
+    },
+    "PistolScoundrel": {
+      "pistol": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "attack_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_bonus",
+            "subtype": "energy",
+            "value": "1d8"
+          },
+          {
+            "kind": "ability_bonus",
+            "subtype": "dex",
+            "value": 2
+          }
+        ]
+      },
+      "armor": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "ac_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_reduction",
+            "subtype": "1",
+            "value": 10
+          },
+          {
+            "kind": "save_bonus",
+            "subtype": "all",
+            "value": 2
+          },
+          {
+            "kind": "immunity",
+            "subtype": "poison"
+          },
+          {
+            "kind": "immunity",
+            "subtype": "fear"
+          }
+        ]
+      }
+    },
+    "BlasterSoldier": {
+      "blaster": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "attack_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_bonus",
+            "subtype": "energy",
+            "value": "1d8"
+          },
+          {
+            "kind": "ability_bonus",
+            "subtype": "dex",
+            "value": 2
+          }
+        ]
+      },
+      "armor": {
+        "tier": "Masterwork",
+        "props": [
+          {
+            "kind": "ac_bonus",
+            "value": 4
+          },
+          {
+            "kind": "damage_reduction",
+            "subtype": "1",
+            "value": 10
+          },
+          {
+            "kind": "save_bonus",
+            "subtype": "all",
+            "value": 2
+          },
+          {
+            "kind": "immunity",
+            "subtype": "poison"
+          },
+          {
+            "kind": "immunity",
+            "subtype": "fear"
+          }
+        ]
+      }
+    }
+  },
+  "worn": {
+    "TankSoldier": {
+      "1": "g_a_class6001",
+      "4": "g_w_vbroswrd01"
+    },
+    "RifleScout": {
+      "1": "g_a_class6001",
+      "4": "g_w_blstrrfl001"
+    },
+    "PistolScoundrel": {
+      "1": "g_a_class6001",
+      "4": "g_w_blstrpstl001"
+    },
+    "BlasterSoldier": {
+      "1": "g_a_class6001",
+      "4": "g_w_blstrrfl001"
+    }
+  },
+  "check_passes_at_start": {
+    "TankSoldier": [
+      "fear",
+      "poison"
+    ],
+    "RifleScout": [
+      "fear",
+      "poison"
+    ],
+    "PistolScoundrel": [],
+    "BlasterSoldier": [
+      "fear",
+      "poison"
+    ]
+  },
+  "outcome": "escape",
+  "fight_seconds": 1660,
+  "group_damage_dealt": 84482,
+  "group_dps": 50.9,
+  "deaths": {
+    "PistolScoundrel": 87,
+    "TankSoldier": 64,
+    "BlasterSoldier": 55,
+    "RifleScout": 49
+  },
+  "wards_worn_out_at": {
+    "PistolScoundrel": 356.1,
+    "TankSoldier": 561.6,
+    "RifleScout": 586.2,
+    "BlasterSoldier": 622.1
+  },
+  "gear_checks": [
+    {
+      "kind": "terror",
+      "protected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 149.6
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 179.7
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [],
+      "uncrafted": [],
+      "killed": [],
+      "t": 235.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 292.2
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "BlasterSoldier",
+        "TankSoldier"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 355.8
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 416.9
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout"
+      ],
+      "unprotected": [],
+      "uncrafted": [],
+      "killed": [],
+      "t": 473.7
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "TankSoldier"
+      ],
+      "unprotected": [
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "PistolScoundrel"
+      ],
+      "t": 535.4
+    },
+    {
+      "kind": "toxin",
+      "protected": [
+        "BlasterSoldier"
+      ],
+      "unprotected": [
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "t": 591.3
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "t": 648.0
+    },
+    {
+      "kind": "terror",
+      "protected": [],
+      "unprotected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "t": 666.9
+    },
+    {
+      "kind": "toxin",
+      "protected": [],
+      "unprotected": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "uncrafted": [],
+      "killed": [
+        "BlasterSoldier",
+        "TankSoldier",
+        "RifleScout",
+        "PistolScoundrel"
+      ],
+      "t": 715.5
+    }
+  ],
+  "abilities": {
+    "Frightful Presence": {
+      "casts": 3,
+      "hits": 12,
+      "amount": 0,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Tail Sweep": {
+      "casts": 135,
+      "hits": 3,
+      "amount": 162,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Saliva": {
+      "casts": 98,
+      "hits": 188,
+      "amount": 390,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Bite": {
+      "casts": 199,
+      "hits": 202,
+      "amount": 90,
+      "saved": 0,
+      "frightened": 0
+    },
+    "Venom Deluge": {
+      "casts": 32,
+      "hits": 112,
+      "amount": 65,
+      "saved": 0,
+      "frightened": 0
+    }
+  },
+  "player2": {
+    "calls": {
+      "TankSoldier": 574,
+      "RifleScout": 584,
+      "PistolScoundrel": 536,
+      "BlasterSoldier": 601
+    },
+    "failures": {
+      "TankSoldier": 0,
+      "RifleScout": 0,
+      "PistolScoundrel": 0,
+      "BlasterSoldier": 0
+    },
+    "models": {
+      "gpt-oss-120b": 2295
+    },
+    "median_seconds": 1.8
+  },
+  "checks": [
+    {
+      "name": "players joined the Dune Sea as level-50 characters with their kit",
+      "passed": true
+    },
+    {
+      "name": "each player passes exactly the checks their crafted wards cover",
+      "passed": false
+    },
+    {
+      "name": "hunt called (admin path)",
+      "passed": true
+    },
+    {
+      "name": "the 1-minute alert went out before the hunt opened",
+      "passed": true
+    },
+    {
+      "name": "the krayt surfaced with hide layers for the group",
+      "passed": true
+    },
+    {
+      "name": "Frightful Presence, Bite, Tail Sweep, Saliva and Venom Deluge all landed in the fight",
+      "passed": true
+    },
+    {
+      "name": "every gear check spared exactly the players whose crafted ward answered it then (not worn out), and killed the rest",
+      "passed": false
+    },
+    {
+      "name": "Player2 players were told the warnings in chat and chose moves while they stood",
+      "passed": true
+    },
+    {
+      "name": "Player2 chose the players' moves",
+      "passed": true
+    },
+    {
+      "name": "the hunt ended in a kill with rewards",
+      "passed": false
+    }
+  ],
+  "passed": 7,
+  "failed": 3,
+  "compared_with_shelf_gear_run": {
+    "run": "20261211T152950Z-krayt-hunt-kill",
+    "outcome": "escape",
+    "group_damage_dealt": 82428,
+    "group_dps": 49.2,
+    "deaths": {
+      "PistolScoundrel": 79,
+      "TankSoldier": 72,
+      "RifleScout": 58,
+      "BlasterSoldier": 49
+    }
+  },
+  "harness_notes": [
+    "PistolScoundrel's class pick ('!class', a player command removed by DIEGETIC-1) did not take, so the server gave the soldier starter kit, which holds a retail g_a_class6001. 'coopequip g_a_class6001' then put on that retail copy, not the forged cuirass, so the scoundrel had no wards (check_passes []). A harness artefact: a player picks the item itself."
+  ],
+  "frames_looked_at": [
+    "02-surfaced.png",
+    "04-phase3.png"
+  ]
+}
