@@ -1329,6 +1329,8 @@ TEST(NetRoundTrip, guest_charge_pools_roundtrip_and_bounds) {
     GuestCharacter g;
     g.name = "Alice";
     g.classes = {{1, 1}};
+    g.baseHp = 12;
+    g.currentHp = 12;
     // Without pools the record is unchanged: no tag 4.
     auto plain = encode(g);
     g.chargePools = {GuestChargePool {"superiority", 4, 1, 0, 0}, GuestChargePool {"luck", 3, 3, 1, 2}};
