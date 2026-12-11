@@ -3,7 +3,7 @@ id: GEARCHECK-1
 title: Boss Gear Checks Keyed on Crafted Stats (Tiered Bosses, Lethal Checks, New SW5e-Inspired Crafted Wards)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, combat, raids, crafting, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/{flashpoint.py,mmo_krayt.py,mmo_raids.py,mmo_transit.py,world_director/{catalog.py,world_events.py,combat_loop.py},crafting/{catalog.py,rules_forging.py,mgr_synthesis.py,mgr_repair.py}}; kotor-coop/engine/src/libs/game/{coopfree.cpp,object/creature.cpp,effect/{frightened.h,poison.cpp}}; docs/research/2026-12-10-sw5e-survey.md; docs/research/2026-12-10-krayt-raid-references.md; SW5e (sw5e.com) enhanced-item properties and resistances, numbers only; Ken's ruling, 2026-12-11
 commits: -
@@ -58,31 +58,19 @@ Gaps this spec fills:
 5. **No boss has a gear check, and no boss tier names the gear it expects.** Leviathan and the Enclave flashpoint are not even level-gated.
 6. **Starter and vendor gear are not kept out of the checks.**
 
-## Proposals for Ken
+## Decisions (Ken, 2026-12-11)
 
-### 1. What a failed check does
-- **a. Death (recommended, as ruled).** The check's attack kills an unprotected player outright. It is telegraphed (a world cue, then a marking, about 3 s ahead), so it is never a surprise. Protected players take a small or no hit.
-- **b. Crippling.** Unprotected players take about 80% of their HP and a long debuff, so a second check kills them.
-- **c. Enrage.** Each unprotected player makes the boss stronger.
+Ken took all five recommended picks: *"I'll take your recommendations"*.
 
-### 2. Which gear counts
-- **a. Crafted only (recommended).** Only crafted properties count: the forged property, from an essence, catalyst or core. Retail, vendor and dropped items never carry check-grade wards, even if they carry the same property id. Starter kits can never pass.
-- **b. Any item with the property.** Cheaper to build, but an old K1 item could pass a check.
-
-### 3. How players learn what a fight needs
-- **a. World voice (recommended, no commands).**
-  - Before a raid, a lore NPC and the raid's news warn of the boss's threat in plain words, e.g. "Traya breaks minds; only those warded against the mind walk out."
-  - The first time a check fires, its world cue names the threat.
-  - The forge's item description names which threats a ward answers.
-- **b. A readiness panel** in the Comlink menu that lists the raid's checks against your gear. It is clearer, but more UI.
-
-### 4. The ladder
-- **a. Each tier's wards come from the tier below (recommended).** Its essences, catalysts or cores drop from the bosses one tier down. Example: Nihilus drops the Void-Warded Weave essence that Traya's check needs. You climb by crafting.
-- **b. Separate crafting tracks.** Wards come from planet sets and vendors' rare stock.
-
-### 5. The Player2 companion
-- **a. Same rules (recommended).** A companion without the ward dies to the check like anyone. Its feelings about that show in talk, as always. It never refuses to fight or steers combat.
-- **b. The companion is exempt.**
+1. **A failed check kills.** The check's attack kills an unprotected player outright. It is always telegraphed about 3 s ahead (a world cue, then a marking). Protected players take a small hit or none.
+2. **Only crafted gear passes.** Only properties forged from an essence, catalyst or core count. Retail, vendor and dropped items never pass a check, even with the same property. Starter kits can never pass.
+3. **Players learn from the world's voice, never a command:**
+   - a lore NPC and the raid's news warn of the boss's threat beforehand;
+   - the first cast's world cue names the threat;
+   - the forge's item description names what a ward answers.
+4. **Each tier's wards drop from the tier below.** Their essences, catalysts or cores drop from the bosses one tier down, so players climb by crafting.
+5. **The Player2 companion follows the same rules.** Without the ward it dies to the check like anyone. Its feelings show only in talk, and it never refuses to fight or steers combat.
+6. **Two crafted immunities at most per character.** Ken's separate ruling; see Design & Contracts.
 
 ## Design & Contracts
 
