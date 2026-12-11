@@ -358,6 +358,8 @@ def _take_marketable_asset(daemon, guest_entry: dict, speaker: str, tref: str, q
             if qlow in rec['essences'] and int(rec['essences'].get(qlow) or 0) > 0:
                 from . import mmo_crafting as craft_mod
                 ess_spec = craft_mod.AUGMENT_ESSENCES.get(qlow)
+                if ess_spec and ess_spec.get('bind_on_pickup'):
+                    return False, '', f"{ess_spec['name']} is bound to you and cannot be traded", {}
                 if ess_spec:
                     rec['essences'][qlow] = int(rec['essences'][qlow]) - 1
                     cmgr._save_unlocked()

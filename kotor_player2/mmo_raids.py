@@ -9,7 +9,7 @@ import random
 import threading
 import time
 
-from . import cluster_store as store_mod, factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ
+from . import boss_checks as checks_mod, cluster_store as store_mod, factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ
 
 
 RAID_ZONE_TO_KEY: dict[str, str] = {
@@ -518,6 +518,18 @@ def award_world_boss_rewards(daemon, guest_entry: dict, gname: str, *, rng=None,
         if hasattr(cmgr, 'grant_schematic_scroll'):
             cmgr.grant_schematic_scroll(gname, bp_id, 1)
 
+    # GEARCHECK-1 decision 4: the next tier's wards drop from these bosses.
+    ward = None
+    zone_id = str(getattr(getattr(daemon, 'zone', None), 'zone_id', '') or '')
+    if cmgr is not None and zone_id:
+        from . import sandbox as sandbox_mod
+        mode = getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1')
+        wards = checks_mod.wards_dropped_by(sandbox_mod.zone_target_level(zone_id, mode))
+        if wards and r_rng.random() < checks_mod.WARD_DROP_CHANCE:
+            ward = r_rng.choice(wards)
+            if not cmgr.grant_essence(gname, ward, 1)[0]:
+                ward = None
+
     boss_name = str((getattr(daemon, 'boss', None) or {}).get('name') or f'{planet} Apex')
     trophy = 'Krayt Skull' if planet.lower() == 'tatooine' else f'{boss_name} Trophy'
     prec = daemon._ensure_player(gname, mark_dirty=True)
@@ -529,6 +541,7 @@ def award_world_boss_rewards(daemon, guest_entry: dict, gname: str, *, rng=None,
         'label': loot_label,
         'schematic': bp_id,
         'trophy': trophy,
+        'ward': ward,
     }
 
 

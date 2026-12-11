@@ -112,6 +112,7 @@ class SandboxServerConfig:
     krayt_hunt_window_sec: int = 1800
     krayt_damage_multiplier: float = 1.0
     krayt_fear_dc: int = 35
+    boss_gear_checks: bool = True  # GEARCHECK-1: lethal boss checks keyed on crafted wards
     boss_hp_multiplier: float = 5.0
     boss_force_ward: bool = True
     rift_hold_sec: int = 45
@@ -205,6 +206,7 @@ class SandboxServerConfig:
         self.krayt_hunt_window_sec = _clean_int(self.krayt_hunt_window_sec, 1800, 300, 7200)
         self.krayt_damage_multiplier = _clean_float(self.krayt_damage_multiplier, 1.0, 0.25, 5.0, 3)
         self.krayt_fear_dc = _clean_int(self.krayt_fear_dc, 35, 10, 60)
+        self.boss_gear_checks = _clean_bool(self.boss_gear_checks, True)
         self.boss_hp_multiplier = _clean_float(self.boss_hp_multiplier, 5.0, 2.0, 12.0, 2)
         self.boss_force_ward = _clean_bool(self.boss_force_ward, True)
         self.rift_hold_sec = _clean_int(self.rift_hold_sec, 45, 5, 300)

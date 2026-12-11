@@ -63,6 +63,14 @@ Each band gets 2-3 bosses, one picked at random each time, so the same fight doe
 
 Recommended: **A and B together, with D**. A gives the surprise, B gives control, D brings new players to their first boss. C's fixed 600 s respawn goes.
 
+## Scope & Target Functions
+
+- `kotor_player2/boss_checks.py`: the band table, each band's boss pool and checks, and which wards each band drops.
+- `kotor_player2/world_director/catalog.py` (`BOSS_BY_ZONE`) and `combat_loop.py`: the band bosses and their check abilities.
+- `kotor_player2/world_director/world_events.py`: roaming appearances (A).
+- `kotor_player2/crafting/`: the summoning lure (B).
+- `kotor_player2/leads.py` and `dynamic_quests.py`: leading players to a nearby boss (D).
+
 ## Design & Contracts
 
 Waits on Ken's picks. Engine needs are the ones GEARCHECK-1 Phase 0 already built (`check:<kind>`, `gear_profile`, the immunity cap). The work is in Python:
@@ -70,9 +78,23 @@ Waits on Ken's picks. Engine needs are the ones GEARCHECK-1 Phase 0 already buil
 - appearance and summoning (`world_events.py`, a lure recipe in `crafting/`);
 - the world-voice cues (GUIDE-4).
 
-## Acceptance
+## Acceptance Criteria
 
 - Every band in the combined galaxy, and both K1 bands, has at least 2 bosses with the band's checks.
 - A level 1-10 boss has telegraphed checks that no gear answers, and a failure there does not kill (if Ken agrees).
 - A level 11-20 boss drops the materials for its band's first ward, and its check kills a player without that ward.
 - Bosses appear in the chosen way. A hidden-game run shows a boss appearing (or being summoned), its warning cue, and a check resolving, with Player2 evidence.
+
+## Negative & Edge-Case Checks
+
+- A level 1-10 player is never sent to a boss above their band. Leads keep to their level, as `leads.py` does today.
+- A boss that appears with nobody near leaves after a while, without loot and without a wipe.
+- A summoning lure used away from its lair, or while that boss is already up, is refused in the world's voice, and the lure is kept.
+- In a K1-only galaxy, which stops at level 20, both bands have bosses and nothing points at a missing level-30+ zone.
+- Friend co-op without the Persistent Galaxy is untouched.
+
+## Validation
+
+- Python tests: the band table covers every band, each band's checks and drops follow the ramp, and the appearance and summoning rules hold.
+- A hidden-game run per appearance kind, with frames: the warning cue, the boss arriving, and a check resolving.
+- Player2 evidence: the companion reacts to a boss appearing and follows the same check rules.

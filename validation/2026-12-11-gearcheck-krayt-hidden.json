@@ -1,0 +1,304 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "phase": 1,
+  "date": "20261211",
+  "tool": "tools/gearcheck_krayt_hidden_check.py",
+  "run": "20261211T150351Z",
+  "zone": "tat_m18aa",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Ward passes poison and fear, Brave fear only, Bare nothing",
+      "passed": true,
+      "detail": {
+        "Ward": {
+          "level": 50,
+          "check_passes": [
+            "fear",
+            "poison"
+          ],
+          "crafted": [
+            "poison",
+            "fear"
+          ],
+          "forged": {
+            "ok": true,
+            "guest": "Ward",
+            "id": 518,
+            "resref": "g_a_class6001",
+            "craftId": "gk11211150351",
+            "name": "Ward's Warded Suit",
+            "propCount": 2,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null
+        },
+        "Brave": {
+          "level": 50,
+          "check_passes": [
+            "fear"
+          ],
+          "crafted": [
+            "fear"
+          ],
+          "forged": {
+            "ok": true,
+            "guest": "Brave",
+            "id": 519,
+            "resref": "g_a_class6001",
+            "craftId": "gk21211150351",
+            "name": "Brave's Warded Suit",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null
+        },
+        "Bare": {
+          "level": 50,
+          "check_passes": [],
+          "crafted": [],
+          "forged": null,
+          "equip_error": null
+        }
+      }
+    },
+    {
+      "name": "The hunt opened and the krayt surfaced",
+      "passed": true,
+      "detail": {
+        "msg": "[KRAYT HUNT] Hunt scheduled (gearcheck-check): the Elder Krayt Matriarch surfaces in ~0 min.",
+        "stage": "fight",
+        "anchor": [
+          136.27999877929688,
+          100.02999877929688,
+          15.31259822845459
+        ],
+        "krayt": 520
+      }
+    },
+    {
+      "name": "The roar is warned about 3 s ahead, then kills Bare only",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "terror",
+          "protected": [
+            "Brave",
+            "Ward"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "warning_lead_s": 3.11,
+        "dead": {
+          "Ward": false,
+          "Brave": false,
+          "Bare": true
+        }
+      }
+    },
+    {
+      "name": "The venom deluge kills Brave (no antitoxin filter) and spares Ward",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "toxin",
+          "protected": [
+            "Ward"
+          ],
+          "unprotected": [
+            "Brave"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Brave"
+          ]
+        },
+        "dead": {
+          "Ward": false,
+          "Brave": true,
+          "Bare": false
+        }
+      }
+    },
+    {
+      "name": "Frames of the fight were captured from the survivor",
+      "passed": true,
+      "detail": [
+        {
+          "width": 1024,
+          "height": 768,
+          "bytes": 1234577,
+          "mean_rgb": [
+            184.7,
+            151.0,
+            106.2
+          ]
+        },
+        {
+          "width": 1024,
+          "height": 768,
+          "bytes": 1221352,
+          "mean_rgb": [
+            176.4,
+            144.9,
+            102.1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Players hear plain lines for each check; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "The krayt draws a vast breath. Its roar will break anyone without a steadfast core.",
+          "The roar breaks Bare. Brave and Ward hold firm.",
+          "The krayt's throat swells with venom. It will drown anyone without an antitoxin filter.",
+          "The venom drowns Brave. Ward holds firm."
+        ],
+        "admin": [
+          "[CHECK] Elder Krayt Matriarch begins Frightful Presence (terror).",
+          "[CHECK] Elder Krayt Matriarch Frightful Presence (terror): protected ['Brave', 'Ward']; killed ['Bare']",
+          "[CHECK] Elder Krayt Matriarch begins Venom Deluge (toxin).",
+          "[CHECK] Elder Krayt Matriarch Venom Deluge (toxin): protected ['Ward']; killed ['Brave']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Ward": {
+        "level": 50,
+        "check_passes": [
+          "fear",
+          "poison"
+        ],
+        "crafted": [
+          "poison",
+          "fear"
+        ],
+        "forged": {
+          "ok": true,
+          "guest": "Ward",
+          "id": 518,
+          "resref": "g_a_class6001",
+          "craftId": "gk11211150351",
+          "name": "Ward's Warded Suit",
+          "propCount": 2,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null
+      },
+      "Brave": {
+        "level": 50,
+        "check_passes": [
+          "fear"
+        ],
+        "crafted": [
+          "fear"
+        ],
+        "forged": {
+          "ok": true,
+          "guest": "Brave",
+          "id": 519,
+          "resref": "g_a_class6001",
+          "craftId": "gk21211150351",
+          "name": "Brave's Warded Suit",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null
+      },
+      "Bare": {
+        "level": 50,
+        "check_passes": [],
+        "crafted": [],
+        "forged": null,
+        "equip_error": null
+      }
+    },
+    "start": "[KRAYT HUNT] Hunt scheduled (gearcheck-check): the Elder Krayt Matriarch surfaces in ~0 min.",
+    "terror": {
+      "result": {
+        "kind": "terror",
+        "protected": [
+          "Brave",
+          "Ward"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "warning_lead_s": 3.11,
+      "dead": {
+        "Ward": false,
+        "Brave": false,
+        "Bare": true
+      }
+    },
+    "toxin": {
+      "result": {
+        "kind": "toxin",
+        "protected": [
+          "Ward"
+        ],
+        "unprotected": [
+          "Brave"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Brave"
+        ]
+      },
+      "dead": {
+        "Ward": false,
+        "Brave": true,
+        "Bare": false
+      }
+    },
+    "said": [
+      "The krayt draws a vast breath. Its roar will break anyone without a steadfast core.",
+      "The roar breaks Bare. Brave and Ward hold firm.",
+      "The krayt's throat swells with venom. It will drown anyone without an antitoxin filter.",
+      "The venom drowns Brave. Ward holds firm."
+    ],
+    "said_other": [
+      "[ARRIVAL] Ward outfitted with Soldier starter gear (7 items equipped/in bag).",
+      "[ARRIVAL] Brave outfitted with Soldier starter gear (7 items equipped/in bag).",
+      "[ARRIVAL] Bare outfitted with Soldier starter gear (7 items equipped/in bag).",
+      "[DEATH RECAP] Bare was defeated by Krayt Dragon (-650 HP) in Tatooine — Dune Sea — medical evac in 3s...",
+      "[MEDBAY] Bare evacuated and revived at hub_plaza (15s sanctuary grace).",
+      "The krayt rears toward Brave, spitting poisonous saliva. Step aside!",
+      "The saliva catches Brave."
+    ],
+    "admin_checks": [
+      "[CHECK] Elder Krayt Matriarch begins Frightful Presence (terror).",
+      "[CHECK] Elder Krayt Matriarch Frightful Presence (terror): protected ['Brave', 'Ward']; killed ['Bare']",
+      "[CHECK] Elder Krayt Matriarch begins Venom Deluge (toxin).",
+      "[CHECK] Elder Krayt Matriarch Venom Deluge (toxin): protected ['Ward']; killed ['Brave']"
+    ]
+  },
+  "frames": [
+    "krayt-after-terror.png",
+    "krayt-after-toxin.png"
+  ]
+}

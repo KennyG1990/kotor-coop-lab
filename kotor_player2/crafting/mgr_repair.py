@@ -202,7 +202,7 @@ class RepairMixin:
         if rng.random() < essence_chance:
             eligible_ess = [
                 k for k, v in AUGMENT_ESSENCES.items()
-                if fam in v['families'] and not v.get('requires_engine_riders')
+                if fam in v['families'] and not v.get('requires_engine_riders') and not v.get('ward')
             ]
             if eligible_ess:
                 extracted_ess = rng.choice(eligible_ess)

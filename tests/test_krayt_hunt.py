@@ -352,6 +352,7 @@ class FightTest(unittest.TestCase):
         self.assertFalse([op for op in solo.daemon.ops_named('telegraph') if op[1].startswith('krayt_saliva')])
 
     def test_frightful_presence_on_the_pull_and_a_save_makes_a_player_immune(self):
+        # With boss gear checks off (GEARCHECK-1's switch), Frightful Presence is the old Will save.
         daemon_reply = {}
 
         def aoe(args):
@@ -363,6 +364,7 @@ class FightTest(unittest.TestCase):
         fight = _Fight.__new__(_Fight)
         fight.test = self
         fight.daemon = _Daemon()
+        fight.daemon.config.boss_gear_checks = False
         fight.daemon.aoe_reply = aoe
         fight.mgr = krayt_mod.KraytHuntManager(rng=random.Random(5))
         fight.now = 0.0
@@ -387,6 +389,92 @@ class FightTest(unittest.TestCase):
         self.assertEqual(3, len(fears), 'only Hunter1 is checked again')
         self.assertEqual(2, fight.mgr.hunt['phase'])
         del daemon_reply
+
+    def _checked_fight(self, protected_name):
+        """Two hunters; the engine's check answers that only `protected_name` is protected."""
+        def aoe(args):
+            effect = str(args[9])
+            if 'check:' in effect:
+                others = [n for n in ('Hunter0', 'Hunter1') if n != protected_name]
+                return {'ok': True, 'protected': [protected_name], 'unprotected': others,
+                        'uncrafted': ['Hunter1'] if 'Hunter1' in others else []}
+            return {'ok': True}
+
+        fight = _Fight.__new__(_Fight)
+        fight.test = self
+        fight.daemon = _Daemon()
+        fight.daemon.aoe_reply = aoe
+        fight.mgr = krayt_mod.KraytHuntManager(rng=random.Random(5))
+        fight.now = 0.0
+        fight.clients = [_client('Hunter0', 10, (100.0, 52.0, 2.0)), _client('Hunter1', 11, (101.0, 52.0, 2.0))]
+        fight.players = {10: _player_obj(10, (100.0, 52.0, 2.0)), 11: _player_obj(11, (101.0, 52.0, 2.0))}
+        fight.krayt = None
+        fight.mgr.start_hunt(fight.daemon, now=0.0, lead_sec=0)
+        fight.step()
+        fight.krayt = {'id': fight.mgr.hunt['krayt_id'], 'pos': [100.0, 50.0, 2.0], 'hp': 30000, 'facing': 0.0,
+                       'attackTarget': 10}
+        return fight
+
+    def test_frightful_presence_is_a_lethal_terror_check_warned_3_s_ahead(self):
+        fight = self._checked_fight('Hunter0')
+        fight.step(0.5)  # the pull
+        self.assertTrue(any('steadfast core' in s for s in fight.daemon.said), 'the world names what answers it')
+        marks = [op for op in fight.daemon.ops_named('telegraph') if str(op[1]).startswith('krayt_terror')]
+        self.assertEqual(1, len(marks))
+        self.assertEqual('36.00', marks[0][6])
+        self.assertFalse([op for op in fight.daemon.ops_named('aoe_resolve') if 'check:' in str(op[9])],
+                         'nothing lands before the warning runs out')
+        self.assertFalse(fight.daemon.ops_named('kill'))
+        fight.step(2.0)
+        self.assertFalse(fight.daemon.ops_named('kill'), 'still inside the 3 s warning')
+        fight.step(1.5)
+        checks = [op for op in fight.daemon.ops_named('aoe_resolve') if 'check:' in str(op[9])]
+        self.assertEqual(['check:fear'], [str(op[9]) for op in checks])
+        self.assertEqual([('kill', 11)], fight.daemon.ops_named('kill'), 'only the unprotected hunter dies')
+        self.assertEqual(['Hunter1'], fight.mgr.last_check['killed'])
+        self.assertTrue(any('breaks Hunter1' in s for s in fight.daemon.said))
+        self.assertTrue(any('Store-bought protection did not hold for Hunter1' in s for s in fight.daemon.said))
+        self.assertFalse([s for s in fight.daemon.said if s.startswith('[')])   # #268: no bracketed callouts
+
+    def test_venom_deluge_is_a_toxin_check_30_s_after_the_pull_and_hurts_the_protected(self):
+        fight = self._checked_fight('Hunter1')
+        fight.step(0.5)
+        fight.run(4.0)  # the terror check resolves: Hunter0 dies
+        self.assertEqual([('kill', 10)], fight.daemon.ops_named('kill'))
+        fight.run(26.0)
+        self.assertFalse([op for op in fight.daemon.ops_named('aoe_resolve') if 'check:poison' in str(op[9])])
+        fight.run(5.0)
+        deluge = [op for op in fight.daemon.ops_named('aoe_resolve') if 'check:poison' in str(op[9])]
+        self.assertEqual(1, len(deluge))
+        self.assertEqual('damage+check:poison', deluge[0][9])
+        self.assertEqual('30.00', deluge[0][5])
+        self.assertGreater(int(deluge[0][8]), 0, 'protected hunters still take a hit')
+        self.assertTrue(any('antitoxin filter' in s for s in fight.daemon.said))
+        self.assertEqual(2, len(fight.daemon.ops_named('kill')))
+
+    def test_alerts_name_both_threats_only_with_checks_on(self):
+        daemon = _Daemon()
+        mgr = krayt_mod.KraytHuntManager(rng=random.Random(5))
+        mgr.start_hunt(daemon, now=0.0)
+        for t in (0.0, 600.0, 840.0):
+            mgr.step(daemon, [], {}, t)
+        stirring = [n['what'] for n in daemon.news if n['phase'] == 'stirring']
+        self.assertTrue(stirring)
+        self.assertTrue(all('steadfast core' in w and 'antitoxin filter' in w for w in stirring))
+        daemon = _Daemon()
+        daemon.config.boss_gear_checks = False
+        mgr = krayt_mod.KraytHuntManager(rng=random.Random(5))
+        mgr.start_hunt(daemon, now=0.0)
+        for t in (0.0, 600.0, 840.0):
+            mgr.step(daemon, [], {}, t)
+        self.assertFalse(any('steadfast' in n['what'] for n in daemon.news))
+
+    def test_no_deluge_with_checks_off(self):
+        fight = self._checked_fight('Hunter0')
+        fight.daemon.config.boss_gear_checks = False
+        fight.run(80.0)
+        self.assertFalse([op for op in fight.daemon.ops_named('aoe_resolve') if 'check:' in str(op[9])])
+        self.assertFalse(fight.daemon.ops_named('kill'))
 
     def test_phase_3_frenzy_stacks_every_30_s_and_the_swarm_comes_at_15_percent(self):
         fight = _Fight(self, players=2)

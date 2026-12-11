@@ -10,7 +10,10 @@ on the Dune Sea shard (`tat_m18aa`):
 - Hide layers: 22,500 HP per player in layers of 30,000 (3 to 24 layers). While layers remain the
   engine keeps it at 1 HP (`min_one_hp`) and the host refills the next layer (`sethp`).
 - Phase 1 kit: Bite (tank, venom), Tail Sweep (rear cone, push), Poisonous Saliva (telegraphed cone,
-  venom) and Frightful Presence (Will save or Frightened; one save makes a player immune for the hunt).
+  venom) and Frightful Presence.
+- GEARCHECK-1 (#270, `boss_gear_checks`, on by default): Frightful Presence is the Terror check and Venom
+  Deluge the Toxin check (`boss_checks.py`). Each is warned 3 s ahead; anyone without the crafted ward dies.
+  With checks off, Frightful Presence is a Will save or Frightened, and one save makes a player immune.
   P3 below 30%: Frenzy (+10% damage every 30 s), faster Tail Sweep and Saliva, a wraid swarm at 15%.
   P2's dives and the RAID-3 legendary actions come in Phase 2; until then P2 keeps P1's kit.
 - Wipes never reset it. With no hunter within 60 m for 60 s it returns to its lair and only the
@@ -25,7 +28,7 @@ import math
 import random
 import time
 
-from . import flashpoint as flashpoint_mod, mmo_raids as raids_mod
+from . import boss_checks as checks_mod, flashpoint as flashpoint_mod, mmo_raids as raids_mod
 
 
 KRAYT_ZONE_ID = 'tat_m18aa'
@@ -81,6 +84,13 @@ SALIVA_EVERY_SEC = (18.0, 24.0)
 SALIVA_EVERY_P3_SEC = (12.0, 16.0)
 FEAR_RADIUS_M = 36.0
 FEAR_SECONDS = 30
+DELUGE_RADIUS_M = 30.0
+DELUGE_SHARE = 0.10  # what protected players take
+DELUGE_FIRST_SEC = 30.0
+DELUGE_EVERY_SEC = (55.0, 70.0)
+DELUGE_EVERY_P3_SEC = (40.0, 50.0)
+THREAT_WARNING = ('old hunters warn that its roar breaks anyone without a steadfast core, '
+                  'and its venom drowns anyone without an antitoxin filter')
 
 REFERENCE_HP = 600  # a level-50 character's HP when nobody's can be read
 
@@ -128,6 +138,9 @@ class KraytHuntManager:
         self.hunt: dict | None = None
         self.hunts_completed = 0
         self.telegraphs = None
+        self._last_clients: list = []
+        self._last_now = 0.0
+        self.last_check: dict | None = None  # the last gear check's result, for harnesses and admins
 
     # ----- schedule -------------------------------------------------------------------------
 
@@ -209,6 +222,7 @@ class KraytHuntManager:
             next_bite_at=0.0,
             next_tail_at=0.0,
             next_saliva_at=0.0,
+            next_deluge_at=0.0,
             swarm_done=False,
             pulled=False,
             last_near_at=now,
@@ -282,6 +296,7 @@ class KraytHuntManager:
             next_bite_at=now + BITE_EVERY_SEC,
             next_tail_at=now + TAIL_EVERY_SEC,
             next_saliva_at=now + self.rng.uniform(*SALIVA_EVERY_SEC),
+            next_deluge_at=0.0,
         )
         self._broadcast(
             daemon,
@@ -370,7 +385,55 @@ class KraytHuntManager:
             f'{float(radius):.2f}', f'{float(facing):.1f}', f'{float(arc):.1f}', int(amount), effect,
         ) or {}
 
+    @staticmethod
+    def _gear_checks(daemon) -> bool:
+        return bool(getattr(getattr(daemon, 'config', None), 'boss_gear_checks', True))
+
+    def _gid_by_name(self, clients) -> dict:
+        return {self._client_name(c): self._client_gid(c) for c in (clients or ()) if self._client_name(c)}
+
+    def _gear_check(self, daemon, key, label, kpos, radius, amount, warning, now) -> None:
+        """A lethal check (GEARCHECK-1): warn now, mark the ground, and after 3 s kill everyone it leaves
+        unprotected."""
+        if self.telegraphs is None:
+            self.telegraphs = flashpoint_mod.RaidTelegraphEngine(daemon)
+        self._callout(daemon, warning, f'[CHECK] {KRAYT_NAME} begins {label} ({key}).')
+        kind = checks_mod.check_kind(key)
+
+        def resolved(res, _hits, _key=key, _label=label):
+            result = checks_mod.settle(lambda *a: self._op_raise(daemon, *a), _key, res, self._gid_by_name(self._last_clients))
+            self.last_check = result
+            seen = []
+            if result['killed']:
+                what = {'terror': 'The roar breaks', 'toxin': 'The venom drowns'}.get(_key, f'The {_label.lower()} kills')
+                seen.append(f"{what} {checks_mod.names(result['killed'])}.")
+            if result['protected']:
+                seen.append(f"{checks_mod.names(result['protected'])} {'holds' if len(result['protected']) == 1 else 'hold'} firm.")
+            if result['uncrafted']:
+                seen.append(f"Store-bought protection did not hold for {checks_mod.names(result['uncrafted'])}.")
+            if seen:
+                self._callout(daemon, ' '.join(seen), checks_mod.outcome_admin_line(KRAYT_NAME, _label, result))
+
+        self.telegraphs.spawn(
+            self.telegraphs.next_id(f'krayt_{kind.key}'), 'circle', kpos, radius, dur_ms=checks_mod.TELEGRAPH_MS,
+            color_kind='danger', effect_kind=checks_mod.check_effect(key, damage_protected=amount > 0),
+            amount=int(amount), on_resolve=resolved, label=label, now=now,
+        )
+
+    def _op_raise(self, daemon, *args):
+        return daemon._sandbox_op(*args)
+
+    def _venom_deluge(self, daemon, hunt, engaged, kpos, now) -> None:
+        amount = int(round(DELUGE_SHARE * self._reference_hp(engaged, self._last_by_id)))
+        self._gear_check(daemon, 'toxin', 'Venom Deluge', kpos, DELUGE_RADIUS_M, amount,
+                         "The krayt's throat swells with venom. It will drown anyone without an antitoxin filter.", now)
+
     def _frightful_presence(self, daemon, hunt, engaged, kpos) -> None:
+        if self._gear_checks(daemon):
+            self._gear_check(daemon, 'terror', 'Frightful Presence', kpos, FEAR_RADIUS_M, 0,
+                             'The krayt draws a vast breath. Its roar will break anyone without a steadfast core.',
+                             self._last_now)
+            return
         cfg = getattr(daemon, 'config', None)
         dc = int(getattr(cfg, 'krayt_fear_dc', DEFAULT_FEAR_DC) or DEFAULT_FEAR_DC)
         feared = []
@@ -514,7 +577,8 @@ class KraytHuntManager:
                         self._broadcast(
                             daemon, f'[KRAYT HUNT] Tremors in the Dune Sea: the {KRAYT_NAME} surfaces in ~{mins} min.',
                             phase='stirring',
-                            what=f'something enormous is moving deep under the Dune Sea; old hunters say a krayt is waking',
+                            what=f'something enormous is moving deep under the Dune Sea; old hunters say a krayt is waking'
+                                 + (f'; {THREAT_WARNING}' if self._gear_checks(daemon) else ''),
                         )
             if now >= self.next_open_at:
                 self._open(daemon, now)
@@ -522,6 +586,8 @@ class KraytHuntManager:
                 return
 
         hunt = self.hunt
+        self._last_clients = list(clients or ())
+        self._last_now = now
         if self.telegraphs is not None:
             self.telegraphs.tick(now, clients)
 
@@ -647,6 +713,12 @@ class KraytHuntManager:
         if now >= hunt['next_saliva_at']:
             hunt['next_saliva_at'] = now + self.rng.uniform(*(SALIVA_EVERY_P3_SEC if phase == 3 else SALIVA_EVERY_SEC))
             self._saliva(daemon, hunt, engaged, kpos, kobj, now)
+        if self._gear_checks(daemon):
+            if not hunt.get('next_deluge_at'):
+                hunt['next_deluge_at'] = now + DELUGE_FIRST_SEC
+            elif now >= hunt['next_deluge_at']:
+                hunt['next_deluge_at'] = now + self.rng.uniform(*(DELUGE_EVERY_P3_SEC if phase == 3 else DELUGE_EVERY_SEC))
+                self._venom_deluge(daemon, hunt, engaged, kpos, now)
 
     # ----- reporting ------------------------------------------------------------------------
 

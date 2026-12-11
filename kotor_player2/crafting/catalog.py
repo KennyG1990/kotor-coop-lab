@@ -763,6 +763,26 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'prop': {'kind': 'immunity', 'subtype': 'mind_affecting'},
         'npc_value_cap': 95,
     },
+    # GEARCHECK-1 (#270) wards: they answer a boss check, drop only from the tier below (boss_checks.py), are
+    # bind-on-pickup, and never come out of random dismantling.
+    'antitoxin_filter': {
+        'name': 'Antitoxin Filter Essence',
+        'families': ('armor', 'implant'),
+        'prop': {'kind': 'immunity', 'subtype': 'poison'},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'venom',
+    },
+    'steadfast_core': {
+        'name': 'Steadfast Core Essence',
+        'families': ('armor', 'robe'),
+        'prop': {'kind': 'immunity', 'subtype': 'fear'},
+        'npc_value_cap': 95,
+        'ward': True,
+        'bind_on_pickup': True,
+        'answers': 'terror',
+    },
     'precision_optics': {
         'name': 'Precision Repair Essence',
         'families': ('armor', 'robe', 'blaster', 'pistol', 'lightsaber', 'shortsaber', 'vibroblade', 'gadget'),
