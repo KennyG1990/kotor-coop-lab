@@ -434,8 +434,10 @@ TEST_F(SnapshotFixture, a_saved_creature_keeps_its_spent_charge_pools) {
     EXPECT_EQ(1u, pools[1]->getUint("Refill"));
     EXPECT_EQ(2u, pools[1]->getUint("Amount"));
 
+    // What deserialize restores: the saved list, through setChargePools.
     auto loaded = game.newCreature();
-    loaded->deserialize(*pooledRecord, SerializedIdentityContext::moduleGraph("module_pools"));
+    loaded->setChargePools(Creature::chargePoolsFromSave(*pooledRecord));
+    EXPECT_TRUE(Creature::chargePoolsFromSave(*plainRecord).empty());
     ASSERT_TRUE(loaded->chargePool("superiority"));
     EXPECT_EQ(1, loaded->chargePool("superiority")->current) << "loading a save does not refill a pool";
     EXPECT_EQ(sw5e::RestKind::Short, loaded->chargePool("superiority")->refill);

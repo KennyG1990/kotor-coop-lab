@@ -817,6 +817,8 @@ public:
     const std::vector<sw5e::ChargePool> &chargePools() const { return _chargePools; }
     /** Restore pools as saved: invalid entries are dropped, current is clamped to max. */
     void setChargePools(const std::vector<sw5e::ChargePool> &pools);
+    /** The pools a saved creature record carries (its optional COOPChargePools list), unvalidated. */
+    static std::vector<sw5e::ChargePool> chargePoolsFromSave(const resource::Gff &gff);
 
     // Wave 2 COMBAT-1 & FORCE-1 state
     float abilityCooldownRemaining(int spellId) const;
