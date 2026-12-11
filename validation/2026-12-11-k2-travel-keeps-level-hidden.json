@@ -1,0 +1,134 @@
+{
+  "spec": "#275 K2 worlds keep a travelling character's level",
+  "date": "20261211",
+  "tool": "tools/k2_travel_keeps_level_hidden_check.py",
+  "run": "20261211T212100Z",
+  "route": "tar_m02aa (K1) -> ebo_m12aa (K1) -> 401dxn (K2), combined galaxy",
+  "passed": 5,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "The soldier is level 50 on Taris (K1)",
+      "passed": true,
+      "detail": {
+        "zone": "tar_m02aa",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      }
+    },
+    {
+      "name": "It keeps its level and HP on the Ebon Hawk (K1)",
+      "passed": true,
+      "detail": {
+        "zone": "ebo_m12aa",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      }
+    },
+    {
+      "name": "It keeps its level and HP on Dxun (K2)",
+      "passed": true,
+      "detail": {
+        "zone": "401dxn",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      }
+    },
+    {
+      "name": "Every world accepts the saved character, and no [VAULT] refusal is logged",
+      "passed": true,
+      "detail": {
+        "imports": [
+          {
+            "zone": "ebo_m12aa",
+            "ok": true
+          },
+          {
+            "zone": "ebo_m12aa",
+            "ok": true
+          },
+          {
+            "zone": "401dxn",
+            "ok": true
+          },
+          {
+            "zone": "401dxn",
+            "ok": true
+          }
+        ],
+        "refusals": []
+      }
+    },
+    {
+      "name": "A frame on Dxun was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 3381532,
+        "mean_rgb": [
+          19.4,
+          27.4,
+          18.6
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "worlds": [
+      {
+        "zone": "tar_m02aa",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      },
+      {
+        "zone": "ebo_m12aa",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      },
+      {
+        "zone": "401dxn",
+        "host_level": 50,
+        "host_hp": 600,
+        "client_level": 50
+      }
+    ],
+    "imports": [
+      {
+        "zone": "ebo_m12aa",
+        "ok": true
+      },
+      {
+        "zone": "ebo_m12aa",
+        "ok": true
+      },
+      {
+        "zone": "401dxn",
+        "ok": true
+      },
+      {
+        "zone": "401dxn",
+        "ok": true
+      }
+    ],
+    "refusals": [],
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 3381532,
+      "mean_rgb": [
+        19.4,
+        27.4,
+        18.6
+      ]
+    }
+  },
+  "frames": [
+    "k2-travel-keeps-level-dxun.png"
+  ]
+}
