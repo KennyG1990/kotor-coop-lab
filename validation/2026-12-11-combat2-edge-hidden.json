@@ -1,0 +1,125 @@
+{
+  "spec": "COMBAT-2 (#185)",
+  "date": "2026-12-11",
+  "slice": "edge layer: rules module, edge query on attack and save rolls",
+  "engine": "play/fork staged 2026-12-11 from 091d7a6 (sha256 56108266...)",
+  "engine_tests": "4247 ran, 0 failed, 13 skipped (14 new Sw5eRules tests)",
+  "friend_checks": {
+    "friend_seat": "9/9",
+    "smoke_free": "32/32",
+    "smoke_story": "24/24"
+  },
+  "hidden_check": {
+    "tool": "tools/combat2_edge_hidden_check.py",
+    "run": "20261211T125441Z",
+    "zone": "tar_m02aa",
+    "passed": 4,
+    "failed": 0,
+    "checks": [
+      {
+        "name": "Advantage rolls two dice and keeps the higher, on both clients",
+        "passed": true,
+        "detail": {
+          "grant": {
+            "ok": true,
+            "id": 220,
+            "edge": "adv",
+            "grants": 1
+          },
+          "alice_log": {
+            "text": "Alice hits Bob (d20 7 (adv 7/3) -> 20 vs Def 21, 4 dmg)",
+            "kept": 7,
+            "edge": "adv",
+            "dice": [
+              7,
+              3
+            ]
+          },
+          "bob_log": {
+            "text": "Alice hits Bob (d20 7 (adv 7/3) -> 20 vs Def 21, 4 dmg)",
+            "kept": 7,
+            "edge": "adv",
+            "dice": [
+              7,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "name": "Disadvantage rolls two dice and keeps the lower, on both clients",
+        "passed": true,
+        "detail": {
+          "grant": {
+            "ok": true,
+            "id": 220,
+            "edge": "dis",
+            "grants": 1
+          },
+          "alice_log": {
+            "text": "Alice hits Bob (d20 19 (dis 19/19) -> 32 vs Def 21, 11 dmg)",
+            "kept": 19,
+            "edge": "dis",
+            "dice": [
+              19,
+              19
+            ]
+          },
+          "bob_log": {
+            "text": "Alice hits Bob (d20 19 (dis 19/19) -> 32 vs Def 21, 11 dmg)",
+            "kept": 19,
+            "edge": "dis",
+            "dice": [
+              19,
+              19
+            ]
+          }
+        }
+      },
+      {
+        "name": "With no edge the log shows one die, as before",
+        "passed": true,
+        "detail": {
+          "grant": {
+            "ok": true,
+            "id": 220,
+            "edge": "none",
+            "grants": 0
+          },
+          "alice_log": {
+            "text": "Alice hits Bob (d20 11 -> 24 vs Def 21, 6 dmg)",
+            "kept": 11,
+            "edge": null,
+            "dice": null
+          },
+          "bob_log": {
+            "text": "Alice hits Bob (d20 11 -> 24 vs Def 21, 6 dmg)",
+            "kept": 11,
+            "edge": null,
+            "dice": null
+          }
+        }
+      },
+      {
+        "name": "A frame of the advantage exchange was captured",
+        "passed": true,
+        "detail": {
+          "width": 1024,
+          "height": 768,
+          "bytes": 1084058,
+          "mean_rgb": [
+            52.2,
+            69.7,
+            66.5
+          ]
+        }
+      }
+    ],
+    "frame": "combat2-advantage.png"
+  },
+  "notes": [
+    "Run 1 passed 4/4 but its no-edge row was Bob's swing at Alice: the filter only looked for Alice's name. The filter now takes only the attacker's own swings; run 3 is recorded here.",
+    "The frame shows the advantage line in Alice's combat chat.",
+    "Pre-existing, not from COMBAT-2: the log's total uses the attack-bonus breakdown, which can differ from the bonus the roll used (a hit shown as 20 vs Def 21)."
+  ]
+}

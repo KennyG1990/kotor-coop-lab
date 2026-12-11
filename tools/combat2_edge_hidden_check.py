@@ -45,8 +45,8 @@ def _wait_roll(cluster, ch, attacker, want, timeout=25.0):
     while time.monotonic() < deadline:
         mmo_h._pump_cluster(cluster, 0.35)
         for text in _combat_rows(ch):
-            if attacker not in text:
-                continue
+            if not re.search(rf'\b{re.escape(attacker)} (hits|misses|CRIT|deflected by|parried by) ', text):
+                continue          # only the attacker's own swings, not swings at them
             m = ROLL_RE.search(text)
             if m and m.group(2) == want:
                 return dict(text=text, kept=int(m.group(1)), edge=m.group(2),
