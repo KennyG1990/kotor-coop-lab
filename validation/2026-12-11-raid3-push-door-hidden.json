@@ -1,0 +1,226 @@
+{
+  "spec": "RAID-3 (#205) Phase 2",
+  "feature": "push stops at a closed door",
+  "date": "20261211",
+  "tool": "tools/raid3_push_door_hidden_check.py",
+  "run": "20261211T230632Z",
+  "zone": "tar_m02aa (combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "A closed door with walkable ground 1.6 m in front of it and 1.6 m behind it was found",
+      "passed": true,
+      "detail": {
+        "zone": "tar_m02aa",
+        "id": 34,
+        "tag": "ptar_lockde",
+        "pos": [
+          90.75,
+          90.75,
+          0
+        ],
+        "facing": 2.356,
+        "locked": true,
+        "axis": [
+          -0.707,
+          -0.707
+        ]
+      }
+    },
+    {
+      "name": "With the door closed, the push drives the player at it and they stay on their own side",
+      "passed": true,
+      "detail": {
+        "start": [
+          89.62,
+          89.62,
+          0.0
+        ],
+        "end": [
+          90.21,
+          90.21,
+          -0.0
+        ],
+        "start_side": 1.6,
+        "end_side": 0.77,
+        "moved": 0.83,
+        "hit": [
+          "Pushed"
+        ],
+        "inside": [
+          "Pushed"
+        ],
+        "slam_lines": [
+          {
+            "channel": "combat",
+            "text": "Pushed slams into obstacle (19 dmg)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "open_doors opens the same door",
+      "passed": true,
+      "detail": {
+        "opened": 4,
+        "door_open": true
+      }
+    },
+    {
+      "name": "With the door open, the same push carries the player through to the far side",
+      "passed": true,
+      "detail": {
+        "start": [
+          89.62,
+          89.62,
+          0.0
+        ],
+        "end": [
+          92.8,
+          92.8,
+          0.0
+        ],
+        "start_side": 1.6,
+        "end_side": -2.9,
+        "moved": 4.5,
+        "hit": [
+          "Pushed"
+        ],
+        "inside": [
+          "Pushed"
+        ],
+        "slam_lines": []
+      }
+    },
+    {
+      "name": "The player's combat log says \"<name> slams into obstacle\" for the closed door, and nothing for the open one",
+      "passed": true,
+      "detail": {
+        "closed": [
+          {
+            "channel": "combat",
+            "text": "Pushed slams into obstacle (19 dmg)"
+          }
+        ],
+        "open": []
+      }
+    },
+    {
+      "name": "A frame of the player at the closed door was captured",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2098564,
+        "mean_rgb": [
+          39.0,
+          53.8,
+          60.7
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "door": {
+      "zone": "tar_m02aa",
+      "id": 34,
+      "tag": "ptar_lockde",
+      "pos": [
+        90.75,
+        90.75,
+        0
+      ],
+      "facing": 2.356,
+      "locked": true,
+      "axis": [
+        -0.707,
+        -0.707
+      ]
+    },
+    "doors_tried": [
+      {
+        "tag": "ptar_lockde",
+        "axis": [
+          -0.707,
+          -0.707
+        ],
+        "drift": [
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "closed_push": {
+      "start": [
+        89.62,
+        89.62,
+        0.0
+      ],
+      "end": [
+        90.21,
+        90.21,
+        -0.0
+      ],
+      "start_side": 1.6,
+      "end_side": 0.77,
+      "moved": 0.83,
+      "hit": [
+        "Pushed"
+      ],
+      "inside": [
+        "Pushed"
+      ],
+      "slam_lines": [
+        {
+          "channel": "combat",
+          "text": "Pushed slams into obstacle (19 dmg)"
+        }
+      ]
+    },
+    "screens_before_frame": [
+      "5",
+      "5",
+      "4"
+    ],
+    "frame": {
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2098564,
+      "mean_rgb": [
+        39.0,
+        53.8,
+        60.7
+      ]
+    },
+    "opened": {
+      "opened": 4,
+      "door_open": true
+    },
+    "open_push": {
+      "start": [
+        89.62,
+        89.62,
+        0.0
+      ],
+      "end": [
+        92.8,
+        92.8,
+        0.0
+      ],
+      "start_side": 1.6,
+      "end_side": -2.9,
+      "moved": 4.5,
+      "hit": [
+        "Pushed"
+      ],
+      "inside": [
+        "Pushed"
+      ],
+      "slam_lines": []
+    }
+  },
+  "frames": [
+    "raid3-push-door.png"
+  ]
+}

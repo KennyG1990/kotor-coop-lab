@@ -148,5 +148,9 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
     attack), both fixed.
 - **Phase 2 Remaining:**
   - `aoe_resolve shocked` waits on COND-1 (#190).
-  - Push: `knockbackCreature` tests the walk against door walkmeshes, and a closed door's walkmesh is enabled. A hidden
-    test beside a closed door is still to do.
+- **Push stops at a closed door (VERIFIED, hidden):** `knockbackCreature` tests the walk against door walkmeshes, and a
+  closed door's walkmesh is enabled. `tools/raid3_push_door_hidden_check.py` puts a player 1.6 m in front of a closed
+  Upper City door and pushes them 4.5 m at it (`aoe_resolve circle ... push 4.5`).
+  - They stop after 0.83 m, still on their own side, and the combat log says "Pushed slams into obstacle (19 dmg)".
+  - With the door opened, the same push carries them the full 4.5 m to the far side, with no slam.
+  - Evidence: `validation/2026-12-11-raid3-push-door-hidden.json`, 6/6.
