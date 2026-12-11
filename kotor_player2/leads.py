@@ -26,15 +26,15 @@ MIN_GAP_SEC = 180.0
 HOUR_SEC = 3600.0
 LEVEL_SLACK = 2             # a lead may point to a zone up to this many levels above the player
 KEEP_LEADS = 40
-FIRST_WORK_DELAY_SEC = 75.0
-SETTLE_SEC = 45.0          # no lead in a newcomer's first moments in a zone, while the greeter and locals speak  # a fresh arrival hears about work this long after reaching a hub
+FIRST_WORK_DELAY_SEC = 75.0  # a fresh arrival hears about work this long after reaching a hub
+SETTLE_SEC = 45.0            # no lead in a newcomer's first moments in a zone, while the greeter and locals speak
 COURIER_STAY_SEC = 90.0      # an emissary or courier stays this long before walking off
 LEVEL_MARKS_K1 = (3, 5, 8, 11, 14, 17)
 LEVEL_MARKS_EXT = LEVEL_MARKS_K1 + (20, 24, 28, 32, 36, 40, 45)
 NOTICED_REP = 50            # standing at which a faction the player has not joined notices them
 DATAPAD_CHANCE = 0.10
 DATAPAD_GAP_SEC = 900.0
-SPOKEN_MAX = 200
+SPOKEN_MAX = 240
 
 FORMS = ('call', 'emissary', 'courier', 'datapad', 'notice')
 OPEN_STATES = ('open', 'arrived', 'followed')
@@ -73,7 +73,10 @@ DATAPAD_BUYERS = (
     (('droid',), ('czerka_corp',)),
 )
 
-COURIER_NAMES = ('Tavi', 'Moro', 'Seska', 'Jun Ralo', 'Pell', 'Ressa Vin', 'Dorn', 'Kael Brin', 'Ivra', 'Sollo')
+COURIER_NAMES = ('Tavi', 'Moro', 'Seska', 'Jun Ralo', 'Pell', 'Ressa Vin', 'Dorn', 'Kael Brin', 'Ivra', 'Sollo',
+                 'Bexa Tor', 'Orrin', 'Talla Vey', 'Gesh', 'Mira Coss', 'Vant', 'Nyle Ardo', 'Sefi', 'Corvan',
+                 'Lisk Mabe', 'Ondra', 'Halm', 'Yeva Quill', 'Tobin Rusk', 'Asha Dren', 'Kip', 'Varra',
+                 'Edda Lorn', 'Rhet', 'Zun Palo')
 
 _META_RE = re.compile(
     r"(\bmenus?\b|\bbuttons?\b|\bclick|\bpress\b|\bcommand|\bjournal\b|\bquest ?log\b|\binventory\b|\bhotkey|"
@@ -460,8 +463,10 @@ def fallback_line(lead: dict, player_name: str, rng=None) -> str:
         return (f"Note on the body: \"{faction} agents are paying for our patrol routes. "
                 f"Keep clear of {where} - {who} runs them from there.\"")
     if form == 'emissary':
-        return f"You're {player_name}? {who} sent me. The {faction} has an eye on you. Find {who} at {where}.{take}"
-    return f"{player_name}, {c.get('name')} of the {faction}. {who} wants you at {where}.{take}"
+        return (f"You're {player_name}? {who} sent me. The {faction} wants you with us: work, pay, people at your back. "
+                f"Find {who} at {where}.{take}")
+    return (f"{player_name}, {c.get('name')} of the {faction}. We want you with us; {who} will take you in at "
+            f"{where}.{take}")
 
 
 def _key_tokens(text: str) -> list:
@@ -531,10 +536,22 @@ def points_to(text: str, lead: dict) -> bool:
     return (not place) or any(p in low for p in place)
 
 
+def route_in_order(text: str, route: str) -> bool:
+    """A line that names the steps of the way there names them in the right order (spaceport before ship, or after)."""
+    low, way = str(text or '').lower(), str(route or '').lower()
+    steps = [w for w in ('spaceport', 'ship') if w in way]
+    if len(steps) < 2:
+        return True
+    said = [low.find(w) for w in steps]
+    if min(said) < 0:
+        return True
+    return (way.find(steps[0]) < way.find(steps[1])) == (said[0] < said[1])
+
+
 def accept_line(text: str, lead: dict, fallback: str) -> tuple[str, bool]:
     """(line, used_model): the model's words when they point true, otherwise the written fallback."""
     s = ' '.join(str(text or '').split())[:SPOKEN_MAX]
-    if s and points_to(s, lead):
+    if s and points_to(s, lead) and route_in_order(s, lead.get('route')):
         return s, True
     return fallback[:SPOKEN_MAX + 60], False
 
@@ -652,6 +669,8 @@ def messenger_brief(lead: dict, player_name: str) -> str:
                 f"for {player_name}. The job board is {t.get('where') or 'close by'}.")
     route = lead.get('route') or ''
     way = f" The way there from here: {route}." if route and route != 'right here' else ''
+    if way and lead.get('first_step'):
+        way += f" It starts at {lead['first_step']}."
     return (f"You carry word for {player_name}: {_first(t.get('npc_name'))} of the "
             f"{(lead.get('contact') or {}).get('faction') or 'your faction'} wants them at {t.get('place')}.{way}")
 

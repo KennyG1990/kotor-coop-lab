@@ -370,6 +370,76 @@ class ServerLeadTests(unittest.TestCase):
             self.assertEqual(lead['form'], 'call')
             self.assertTrue(_said_to_aria(host)[-1].startswith('[Comlink - '))
 
+    def test_a_job_board_stands_by_the_broker_and_its_rows_speak_in_places(self):
+        import math
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock = _boot(Path(tmp), 'tat_m17aa', level=3)
+            board = daemon.terminals['job_board']
+            self.assertEqual(board['name'], 'Job Board')
+            self.assertLess(math.dist(board['pos'][:2], daemon.quest_broker['pos'][:2]), 5.0)
+            self.assertIn('Job Board', [pl['name'] for pl in area_mod.build_area_card(daemon)['places']])
+            menus = []
+            daemon.send_remote_menu = lambda cid, spec, acts, **k: menus.append((spec, acts)) or True
+            daemon.board_offers = [
+                dict(qid='a', title='Bounty: Sand-Skiff Killer Marok', target_zone='tat_m18aa', archetype='bounty'),
+                dict(qid='b', title='Mediate: Water Guild vs Czerka', target_zone='tat_m17aa', archetype='mediation'),
+            ]
+            daemon._poll_interactions(host.clients, {}, 0.0, polled_events=[
+                dict(clientId=7, player='Aria', role='job_board', targetId=int(board['id']))])
+            rows = menus[-1][0]['rows']
+            self.assertEqual(rows[0], '1. Mediate: Water Guild vs Czerka - here')     # what they can do comes first
+            self.assertEqual(rows[1], '2. Bounty: Sand-Skiff Killer Marok - Dune Sea, dangerous')
+            self.assertFalse([r for r in rows if re.search(r'\b[a-z]{3}_m\d', r)])     # no zone ids
+
+    def test_the_way_there_exists_a_spaceport_has_a_local_transit_kiosk(self):
+        # Blind testers told "take local transit to the Hunting Lodge" walked the spaceport looking for it (2026-12-11).
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock = _boot(Path(tmp), 'tat_m17aa', level=3)
+            kiosk = daemon.terminals['local_transit']
+            self.assertEqual(kiosk['name'], 'Local City Transit')
+            self.assertIn('Local City Transit', [pl['name'] for pl in area_mod.build_area_card(daemon)['places']])
+            menus = []
+            daemon.send_remote_menu = lambda cid, spec, acts, **k: menus.append((spec, acts)) or True
+            daemon._poll_interactions(host.clients, {}, 0.0, polled_events=[
+                dict(clientId=7, player='Aria', role='local_transit', targetId=int(kiosk['id']))])
+            rows = menus[-1][0]['rows']
+            self.assertTrue(any('Anchorhead Hunting Lodge' in r for r in rows), rows)
+            self.assertTrue(any('Czerka Office' in r for r in rows), rows)
+
+    def test_a_lead_names_the_first_step_the_player_can_see(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host, clock = _boot(Path(tmp), 'tat_m17aa', level=3)
+            here = (host.clients[0].get('guest') or {}).get('position')
+            step = daemon._first_step_words('local transit to Anchorhead Hunting Lodge', here)
+            self.assertTrue(step.startswith('the Local City Transit'), step)
+            self.assertIn(',', step)                                    # with a direction from where they stand
+            ship = daemon._first_step_words('your ship to Manaan, then local transit to Ahto East', here)
+            self.assertIn('Docking Terminal', ship)
+            self.assertEqual(daemon._first_step_words('right here', here), '')
+            brief = leads_mod.messenger_brief(dict(kind='faction', route='local transit to Anchorhead Hunting Lodge',
+                                                   first_step=step, target=dict(npc_name='Fazil', place='the lodge'),
+                                                   contact=dict(faction="Hunters' Lodge")), 'Aria')
+            self.assertIn('It starts at the Local City Transit', brief)
+
+    def test_a_line_that_gives_the_way_in_the_wrong_order_is_not_said(self):
+        lead = dict(kind='recruit', form='call', route='local transit back to the spaceport, then your ship to Tatooine, '
+                                                        'then local transit to Anchorhead Hunting Lodge',
+                    target=dict(npc_name='Fazil the Huntmaster', place='the Anchorhead Hunting Lodge on Tatooine',
+                                planet='Tatooine'))
+        wrong = 'Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge. Take your ship, transit to spaceport, then on.'
+        right = 'Meet Fazil the Huntmaster at the Anchorhead Hunting Lodge. Transit to the spaceport, then your ship.'
+        self.assertEqual(leads_mod.accept_line(wrong, lead, 'FALLBACK'), ('FALLBACK', False))
+        self.assertEqual(leads_mod.accept_line(right, lead, 'FALLBACK'), (right, True))
+
+    def test_a_recruiter_invites(self):
+        spec = factions_mod.FACTION_BY_ID['republic_fleet']
+        lead = leads_mod.recruit_lead(random.Random(1), 0.0, {}, spec, 'k1', key='level:3', form='emissary', level=3,
+                                      reason='a capable newcomer')
+        lead['contact'] = leads_mod.envoy_contact(spec, random.Random(2))
+        self.assertIn('wants you with us', leads_mod.fallback_line(lead, 'Brakk'))
+        lead['form'] = 'call'
+        self.assertIn('We want you with us', leads_mod.fallback_line(lead, 'Brakk'))
+
     def test_npcs_know_where_a_contract_leads_and_the_way_there(self):
         with tempfile.TemporaryDirectory() as tmp:
             daemon, host, clock = _boot(Path(tmp), 'tat_m17aa', level=3)

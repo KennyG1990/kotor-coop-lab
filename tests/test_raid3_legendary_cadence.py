@@ -75,7 +75,7 @@ class _FakeDaemon:
     def _say(self, text):
         self.messages.append(str(text))
 
-    def broadcast_world_event(self, text):
+    def broadcast_world_event(self, text, **_facts):
         self.world_events.append(str(text))
 
     def _ensure_player(self, name, mark_dirty=False, refresh_from_disk=False):

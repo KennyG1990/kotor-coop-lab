@@ -140,11 +140,19 @@ class KraytHuntManager:
         self.next_open_at = now + interval * jitter
         self.alerts_sent = set()
 
-    def _broadcast(self, daemon, text: str) -> None:
-        if hasattr(daemon, 'broadcast_world_event'):
-            daemon.broadcast_world_event(text)
-        elif hasattr(daemon, '_say'):
-            daemon._say(text)
+    def _broadcast(self, daemon, text: str, *, phase: str = 'stirring', what: str = '', pos=None) -> None:
+        """News of the hunt (GUIDE-4): tremors and talk on Tatooine, a call to hunters nearby; the raw line for admins."""
+        if not getattr(self, '_news_key', None):
+            # One piece of news per hunt, from the first tremor to its end, so each hunt is news again.
+            self._news_key = f'krayt:{int(time.time())}:{self.hunts_completed}'
+        key = self._news_key
+        if phase in ('fallen', 'gone', 'called_off'):
+            self._news_key = None
+        if hasattr(daemon, 'world_event'):
+            daemon.world_event('krayt', phase=phase, what=what or text, zone_id=KRAYT_ZONE_ID, key=key,
+                               name=f'the {KRAYT_NAME}', pos=pos, admin_line=text)
+        elif hasattr(daemon, '_log_admin'):
+            daemon._log_admin(text)
 
     def _say(self, daemon, text: str) -> None:
         if hasattr(daemon, '_say'):
@@ -203,6 +211,9 @@ class KraytHuntManager:
             daemon,
             f"[KRAYT HUNT] The {KRAYT_NAME} stirs beneath the Dune Sea! The hunt is open for "
             f"{int(self._window(daemon) // 60)} min - it surfaces when hunters arrive. Level 45+ for gear materials.",
+            phase='open',
+            what=(f"the {KRAYT_NAME} is stirring just under the Dune Sea and will rise when hunters come close; only "
+                  f"the most seasoned hunters stand a chance against it, and a krayt pearl is worth a fortune"),
         )
 
     def _anchor(self, daemon):
@@ -264,6 +275,8 @@ class KraytHuntManager:
             daemon,
             f"[KRAYT HUNT] The {KRAYT_NAME} has surfaced in the Dune Sea at ({anchor[0]:.0f}, {anchor[1]:.0f})! "
             f"{layers} hide layers ({layers * LAYER_HP:,} HP).",
+            phase='surfaced', what=f'the {KRAYT_NAME} has broken the surface of the Dune Sea and hunters are on it',
+            pos=anchor,
         )
         return True
 
@@ -283,7 +296,8 @@ class KraytHuntManager:
         self._remove(daemon, self.hunt)
         self.hunt = None
         self._schedule_next(daemon, float(time.monotonic() if now is None else now))
-        self._say(daemon, f'[KRAYT HUNT] Hunt {reason}. No rewards.')
+        self._broadcast(daemon, f'[KRAYT HUNT] Hunt {reason}. No rewards.', phase='called_off',
+                        what=f'the {KRAYT_NAME} sank back under the Dune Sea before anyone could reach it')
         return True
 
     def cleanup(self, daemon) -> bool:
@@ -446,16 +460,20 @@ class KraytHuntManager:
         self._remove(daemon, hunt)
         self.hunt = None
         self._schedule_next(daemon, now)
+        names = [w.split(' (')[0] for w in winners]
         self._broadcast(
             daemon,
             f"[KRAYT HUNT] The {KRAYT_NAME} has fallen! Hunters: {', '.join(winners) if winners else 'none present'}.",
+            phase='fallen',
+            what=(f"hunters brought down the {KRAYT_NAME} in the Dune Sea" + (f": {', '.join(names[:4])}" if names else '')),
         )
 
     def _escape(self, daemon, hunt, now) -> None:
         self._remove(daemon, hunt)
         self.hunt = None
         self._schedule_next(daemon, now)
-        self._broadcast(daemon, f'[KRAYT HUNT] The {KRAYT_NAME} escaped beneath the Dune Sea. No rewards this time.')
+        self._broadcast(daemon, f'[KRAYT HUNT] The {KRAYT_NAME} escaped beneath the Dune Sea. No rewards this time.',
+                        phase='gone', what=f'the {KRAYT_NAME} escaped back beneath the Dune Sea')
 
     def step(self, daemon, clients: list[dict], by_id: dict, now: float) -> None:
         if not manages_zone(daemon):
@@ -471,6 +489,8 @@ class KraytHuntManager:
                         mins = max(1, int(round((self.next_open_at - now) / 60.0)))
                         self._broadcast(
                             daemon, f'[KRAYT HUNT] Tremors in the Dune Sea: the {KRAYT_NAME} surfaces in ~{mins} min.',
+                            phase='stirring',
+                            what=f'something enormous is moving deep under the Dune Sea; old hunters say a krayt is waking',
                         )
             if now >= self.next_open_at:
                 self._open(daemon, now)
@@ -485,7 +505,8 @@ class KraytHuntManager:
             if hunt['stage'] == 'open':
                 self.hunt = None
                 self._schedule_next(daemon, now)
-                self._say(daemon, '[KRAYT HUNT] Nobody answered the hunt. The krayt sleeps on.')
+                self._broadcast(daemon, '[KRAYT HUNT] Nobody answered the hunt. The krayt sleeps on.', phase='gone',
+                                what=f'the {KRAYT_NAME} sank back to sleep under the Dune Sea; no hunter went out')
             else:
                 self._escape(daemon, hunt, now)
             return
@@ -495,7 +516,8 @@ class KraytHuntManager:
                 if not self._surface(daemon, clients, now):
                     self.hunt = None
                     self._schedule_next(daemon, now)
-                    self._say(daemon, '[KRAYT HUNT] The krayt could not surface. The hunt is called off.')
+                    self._broadcast(daemon, '[KRAYT HUNT] The krayt could not surface. The hunt is called off.',
+                                    phase='called_off', what=f'the tremors under the Dune Sea have died away')
             return
 
         kid = int(hunt.get('krayt_id') or 0)

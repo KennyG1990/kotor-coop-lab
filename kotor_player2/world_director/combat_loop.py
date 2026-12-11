@@ -7,6 +7,7 @@ from .. import dynamic_quests as dq_mod
 from .. import factions as factions_mod
 from .. import mmo_crafting as craft_mod
 from .. import mmo_raids as raids_mod
+from .. import world_news as news_mod
 
 from .catalog import MOB_LOOT_TABLE
 from .loot import is_unique_item
@@ -429,6 +430,7 @@ class CombatLoopMixin:
         self._maintain_ambient_and_hq_npcs(now, by_id)
         self._tick_hub_guides(now, clients)
         self._tick_leads(now, clients)
+        self._tick_world_cues(now, clients)
         self._poll_force_combos(living_guests, by_id, now, guest_actions=guest_actions)
         self._tick_relic_rift(now, clients, by_id)
         if self.flashpoint is not None:
@@ -557,15 +559,20 @@ class CombatLoopMixin:
                             c, int(round(self.boss['xp'] * synergy)), int(round(self.boss['credits'] * synergy)),
                         )
                         last_wb = raids_mod.award_world_boss_rewards(self, c, cname, rng=self.rng)
+                        if last_wb and cname and hasattr(self, '_say_private'):
+                            self._say_private(cname, c, f"{self.boss['name']} falls. You take {last_wb.get('label')}, "
+                                                        f"{last_wb.get('trophy')} and a schematic.")
                         if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None and cname:
                             self.bounty_mgr.record_progress(self, cname, 'elite', 1)
                     self._save_players()
                     lbl = last_wb['label'] if last_wb else 'Chassis & Schematic'
                     tr_lbl = last_wb['trophy'] if last_wb else 'Trophy'
-                    self._say(f"[WORLD BOSS SLAIN] {self.boss['name']} defeated! Heroes looted: {lbl}, {tr_lbl} & Schematic!")
+                    self._boss_news('fallen', f"{self.boss['name']} was brought down in the {news_mod.place_of(self.zone.zone_id)}",
+                                    admin_line=f"[WORLD BOSS SLAIN] {self.boss['name']} defeated! Heroes looted: {lbl}, {tr_lbl} & Schematic!")
                     if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
                         self.merc_mgr.on_boss_slain(self, self.boss['name'], raid_heroes, now=now)
                 else:
+                    self._refresh_boss_news(bobj)
                     hp = int(bobj.get('hp') or 0)
                     mhp = max(self.boss['maxhp'], int(bobj.get('maxhp') or 1))
                     self.boss['maxhp'] = mhp
@@ -598,7 +605,8 @@ class CombatLoopMixin:
                             self.boss['maxhp'] = new_mhp
                             self.boss['scaled_players'] = cur_players
                             mhp = new_mhp
-                            self._say(f"[WORLD BOSS] {self.boss['name']} surges to {new_mhp} HP to match {cur_players} heroes!")
+                            self._boss_news('fighting', f"hunters are fighting {self.boss['name']}, and it is not going down easily",
+                                            admin_line=f"[WORLD BOSS] {self.boss['name']} surges to {new_mhp} HP to match {cur_players} heroes!")
                     frac_map = {4: 0.75, 3: 0.50, 2: 0.25}
                     while self.boss['phase'] in frac_map and hp <= max(15, int(mhp * frac_map[self.boss['phase']])):
                         self.boss['phase'] -= 1
@@ -654,7 +662,8 @@ class CombatLoopMixin:
                                 tier='mob',
                             )
                         pct = int(round(frac_map.get(self.boss['phase'] + 1, 0.25) * 100))
-                        self._say(
-                            f"[WORLD BOSS] {self.boss['name']} enters Phase {phase_num}/{self.boss['total_phases']} "
-                            f"({pct}% HP) and summons reinforcements!"
+                        self._boss_news(
+                            'fighting', f"hunters are fighting {self.boss['name']}; it is wounded and calling its kind to it",
+                            admin_line=(f"[WORLD BOSS] {self.boss['name']} enters Phase {phase_num}/{self.boss['total_phases']} "
+                                        f"({pct}% HP) and summons reinforcements!"),
                         )

@@ -10,6 +10,7 @@ from .npc_barks import NpcBarksMixin
 from .respawns import RespawnsMixin
 from .spawning import SpawningMixin
 from .world_events import WorldEventsMixin
+from .world_cues import WorldCuesMixin
 from .world_init import WorldInitMixin
 
 
@@ -20,6 +21,7 @@ class WorldDirectorMixin(
     HubSetupMixin,
     HubGuidesMixin,
     LeadsMixin,
+    WorldCuesMixin,
     WorldInitMixin,
     RespawnsMixin,
     WorldEventsMixin,

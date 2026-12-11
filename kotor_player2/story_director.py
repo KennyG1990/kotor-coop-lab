@@ -825,6 +825,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
                           if hasattr(daemon, '_lead_note_for_npc') else ''),
             active_nemeses=[f"{n.get('name')} ({n.get('grudge')})" for n in active_nemeses(prec)],
         ),
+        world_news=(daemon._news_fact_for_talk(npc_rec.get('pos')) if hasattr(daemon, '_news_fact_for_talk') else ''),
         induction_status=ind_status,
         active_quests=active_summaries,
         available_offers=[

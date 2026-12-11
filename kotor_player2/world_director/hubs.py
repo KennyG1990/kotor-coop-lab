@@ -377,6 +377,15 @@ class HubSetupMixin:
             )
             if rec1:
                 occupied_terms.append(rec1['pos'])
+            if is_spaceport and sandbox_mod.same_planet_zones(self.zone.zone_id):
+                # Everyone says "take local transit", so a spaceport has a transit kiosk to see, not only the ship's
+                # docking terminal.
+                rec_lt = self._spawn_placeable_terminal(
+                    self.PLC_INFO_TERMINAL, 'mmo_local_transit', 'local_transit',
+                    (bx + 5.2, by + 0.6, bz), 'Local City Transit', avoid_pts=avoid + occupied_terms,
+                )
+                if rec_lt:
+                    occupied_terms.append(rec_lt['pos'])
             rec2 = self._spawn_placeable_terminal(
                 self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
                 (bx - 3.2, by + 2.2, bz), 'Sanctuary Med-Station', avoid_pts=avoid,

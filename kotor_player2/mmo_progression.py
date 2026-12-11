@@ -1941,6 +1941,28 @@ class ProgressionAndQuestsMixin:
         )
         return True
 
+    @staticmethod
+    def _offer_is_dangerous(off: dict, level: int, galaxy_mode: str) -> bool:
+        tz = str((off or {}).get('target_zone') or '').strip().lower()
+        if not tz or tz not in sandbox_mod.ZONE_BY_ID:
+            return False
+        from . import leads as leads_mod
+        return not leads_mod.zone_reachable(tz, level, galaxy_mode)
+
+    def _offer_row(self, num: int, off: dict, level: int, galaxy_mode: str) -> str:
+        """A job board row in words: the contract, where it is, and a warning if it is above the player's reach."""
+        tz = str((off or {}).get('target_zone') or '').strip().lower()
+        zs = sandbox_mod.ZONE_BY_ID.get(tz)
+        where = ''
+        if zs is not None:
+            where = 'here' if tz == self.zone.zone_id else zs.label.split(' — ')[-1].split(' - ')[-1].strip()
+        tail = (f' - {where}' if where else '') + (', dangerous' if self._offer_is_dangerous(off, level, galaxy_mode) else '')
+        title = str(off.get('title') or 'Contract')
+        room = max(12, 62 - len(f'{num}. ') - len(tail))
+        if len(title) > room:
+            title = title[:room - 1].rstrip() + '.'
+        return f'{num}. {title}{tail}'
+
     def _open_job_board_menu(self, cid: int, pname: str, guest_entry: dict, *, refresh: bool = False):
         if hasattr(self, '_lead_note_for_npc') and isinstance(getattr(self, 'quest_broker', None), dict):
             self._lead_note_for_npc(pname, self.quest_broker, guest_entry)
@@ -1965,8 +1987,10 @@ class ProgressionAndQuestsMixin:
         )
         rows = []
         actions = []
-        for idx, off in enumerate(self.board_offers[:3]):
-            rows.append(f"{idx + 1}. {off['title']} ({off.get('target_zone', '')})"[:62])
+        gm = str(getattr(self.config, 'galaxy_mode', 'k1') or 'k1')
+        shown = sorted(self.board_offers, key=lambda o: self._offer_is_dangerous(o, lvl, gm))[:3]
+        for idx, off in enumerate(shown):
+            rows.append(self._offer_row(idx + 1, off, lvl, gm))
             actions.append(lambda p=pname, g=guest_entry, q=off: self._accept_dynamic_quest(p, g, q))
         if ready_ti is not None:
             rows.append(f"4. Turn In: {ready_ti['title']}"[:62])

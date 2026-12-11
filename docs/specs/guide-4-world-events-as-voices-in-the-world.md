@@ -3,10 +3,10 @@ id: GUIDE-4
 title: World Events and Banners Become Voices in the World
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, ux, immersion, world, multiplayer, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/world_director/clock.py, kotor-coop/kotor_player2/world_director/world_events.py, kotor-coop/kotor_player2/mmo_events.py, kotor-coop/kotor_player2/mmo_krayt.py, kotor-coop/kotor_player2/mmo_server/daemon_messages.py; Ken's requests, 2026-12-10 (#207, #246)
-commits: (pending)
+commits: (this branch, see #266)
 validation: Pending
 ---
 
@@ -49,3 +49,41 @@ Server admins still see the raw event lines through RCON.
 
 - `pytest` for event-to-cue routing.
 - A hidden-game run with Player2 testers, with frames captured of each cue.
+
+## What was built (2026-12-11, first slice)
+
+### `kotor_player2/world_news.py` (pure logic)
+
+- **A news item** is facts, not words to say: kind (krayt, boss, flashpoint, galaxy event, rift, conquest), zone, planet, place name, phase, what is happening, who, where it stands, when it lapses, and whether it is galaxy-wide.
+- **Where it is felt** (`reach`): `here` (its zone), `near` (the krayt's Dune Sea reaches Anchorhead, the Hunting Lodge and the Sand People enclave), `planet`, `galaxy` (only galaxy-wide news), or not at all.
+- **Tremors** (`tremor_for`) use the engine's own camera shakes, visualeffects.2da rows 6002 (heavy, 1 s, no model) and 6003 (light). They replicate to guests through the existing `vfx` op.
+  - The krayt shakes its whole zone hard, and the zones next to it lightly, while it stirs and rises.
+  - A boss is felt by its footfalls: heavy within 45 m, light within 120 m, nothing beyond. So the ground itself leads a player to it.
+  - Nobody on another planet is shaken.
+- **Spoken cues** (`cues_for`): locals talk of anything that reaches their zone; a contact calls about news on the same planet. Galaxy-wide news is talked of everywhere and calls nobody.
+- **Priority** (`lead_item`): when news overlaps, the krayt leads, then bosses, flashpoints, invasions, rifts, and territory news last.
+- **Written words** for when no model answers: short remarks (at most 72 characters, the overhead line's limit) and calls. A boss in the same zone gets a remark that points its direction from where the local stands.
+- **Checks on the model's words**: a remark or call is used only if it is clean (no command or UI words) and names the place; a call that names the way there must give the steps in the right order.
+- **Shared between shards** (`WorldNews`): a small file in the server's state folder, written atomically. A local in Anchorhead knows the krayt is stirring in the Dune Sea, though the Dune Sea is another shard. News lapses on its own; an ended event is talked of as over for 90 s, then not at all.
+
+### `kotor_player2/world_director/world_cues.py` (`WorldCuesMixin`)
+
+- `world_event(kind, phase=, what=, zone_id=, key=, name=, pos=, ...)` records the news, sends the raw line to the admin event list (RCON), and starts the cues. The same news kept fresh (same phase, same facts) brings no new words and no new jolt.
+- **Each tick:** players feel tremors 35–75 s apart, as strong as the nearest event warrants; a contact on the planet calls once per event, 8–20 s after the news reaches them, never in a newcomer's first 45 s, at most one event call per player per 4 minutes, and never about a zone above the player's reach.
+- **The model words it** (`ai_router.voice_news`): once per phase, three remarks locals use in passing, stored on the shared news so every shard's locals say the same things; and each comlink call. Both run through the async queue, with the written lines as fallback.
+- **Locals know it:** GUIDE-2's overheard remarks prefer the leading news; grounded NPC talk gets a `WORLD NEWS` block with what, where (a direction when it is in the same zone) and the way there.
+
+### Event sources moved off banners
+
+- `broadcast_world_event` (`world_director/clock.py`) takes the facts as keywords, logs the raw text for admins, and posts news. It no longer calls the cluster's broadcast callback, so no `[WORLD EVENT]` banner reaches any shard. `sandbox_cluster.py` (Antigravity's lane) is untouched; its broadcast method is simply no longer called (noted on #155).
+- **Krayt** (`mmo_krayt.py`): alerts, opening, surfacing, the kill, an escape, an unanswered hunt and a stop are phases of one news item per hunt (stirring → open → surfaced → fallen / gone / called off).
+- **World bosses** (`world_director/world_events.py`, `combat_loop.py`): a spawn is news with the boss's position, refreshed about once a minute while it lives; a surge or a new fight phase is "fighting"; its fall is "fallen". Each hero is told privately what they took, instead of a zone-wide loot banner.
+- **Invasions** (`mmo_events.py`): landing, reinforcements and the commander are "fighting" news at the landing point; the end is "over" or "withdrawn". Participants are told privately where the salvage cache is; the cache's loot line is private.
+- **Revan** (`flashpoint.py`) and **territory** (`conquest.py`): galaxy-wide news with plain facts; a rally warrant is local news.
+
+## Limits and open points (first slice)
+
+- **No sounds yet.** The sandbox has no op to play a sound; distant roars and sirens need a new engine op (do-nothing-unless-called), with the smoke and friend-seat checks after it.
+- **In-fight lines remain.** The krayt's telegraphs ("Poisonous Saliva! Step aside!") and phase lines are fight feedback, not event banners; they stay for now.
+- **Admin replies remain.** `[WORLD TIME]` answers only the admin's own `!settime`.
+- **Acceptance 3 (blind testers find a boss from cues alone) is not yet run.**

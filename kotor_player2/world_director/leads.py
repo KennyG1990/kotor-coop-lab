@@ -227,6 +227,7 @@ class LeadsMixin:
         prec = self._ensure_player(pname, mark_dirty=True)
         if lead.get('kind') not in ('work', 'notice'):
             lead.setdefault('route', leads_mod.route_words(self.zone.zone_id, (lead.get('target') or {}).get('zone_id')))
+            lead.setdefault('first_step', self._first_step_words(lead['route'], (guest.get('guest') or {}).get('position')))
         fallback_line = leads_mod.fallback_line(lead, pname, self.rng)
         lead['line'], lead['source'] = fallback_line, 'pending'
         leads_mod.record(prec, lead)
@@ -259,7 +260,7 @@ class LeadsMixin:
         return dict(
             form=lead['form'], kind=lead['kind'], contact=lead.get('contact'), target=lead.get('target'),
             reason=lead.get('reason'), deed=leads_mod.recent_deed(prec), where=(lead.get('target') or {}).get('where'),
-            route=lead.get('route'),
+            route=lead.get('route'), first_step=lead.get('first_step'),
             notice_title=lead.get('notice_title'), notice_place=lead.get('notice_place'), camp=lead.get('camp'),
             zone_label=self.zone.label,
             player=dict(name=pname, level=self._effective_level(guest),
@@ -330,6 +331,23 @@ class LeadsMixin:
             pass
 
     # --- envoys and couriers who walk up ---
+
+    def _first_step_words(self, route: str, from_pos) -> str:
+        """Where the first leg of a route starts in this zone, as a place the player can see: the transit kiosk or the
+        ship's docking terminal, with a direction. Blind testers told "take local transit" walked the hub looking."""
+        route = str(route or '')
+        if route.startswith('local transit'):
+            roles = ('local_transit', 'shuttle_term')
+        elif route.startswith('your ship'):
+            roles = ('ebon_board', 'shuttle_term')
+        else:
+            return ''
+        for role in roles:
+            rec = (getattr(self, 'terminals', None) or {}).get(role)
+            if rec and rec.get('pos'):
+                where = area_mod.direction_words(from_pos, rec['pos']) if from_pos else ''
+                return f"the {rec.get('name') or 'terminal'}" + (f", {where}" if where else '')
+        return ''
 
     def _send_messenger(self, pname, guest, lead, now):
         here = (guest.get('guest') or {}).get('position')

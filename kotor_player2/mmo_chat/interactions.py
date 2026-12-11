@@ -296,7 +296,7 @@ class InteractionsMixin:
                         self._say(
                             f"[TRANSIT] {pname}: Sector '{target_mod}' is sealed — use the Rapid Transit Terminal or Ebon Hawk."
                         )
-            elif role == 'quest_broker':
+            elif role in ('quest_broker', 'job_board'):
                 self._open_job_board_menu(int(cid), pname, guest)
             elif role.startswith('hqnpc_'):
                 key_prefix = role[len('hqnpc_'):]

@@ -1745,7 +1745,10 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 sound_entry=11, style=2, duration=4.5,
             )
             if hasattr(self.daemon, 'broadcast_world_event'):
-                self.daemon.broadcast_world_event('The Rakatan Crucible on the Star Forge has ignited — Secret Boss DARTH REVAN has been summoned!')
+                self.daemon.broadcast_world_event(
+                    'The Rakatan Crucible on the Star Forge has ignited — Secret Boss DARTH REVAN has been summoned!',
+                    kind='flashpoint', phase='awake', key='revan:star_forge', name='Darth Revan',
+                    what='the Rakatan Crucible on the Star Forge has ignited and Darth Revan walks there again')
             self.daemon._say(
                 f'[SECRET BOSS SUMMONED!] DARTH REVAN — Dark Lord of the Sith ({maxhp} HP, {lvl_lbl}) takes command of the Star Forge!'
             )
@@ -2764,7 +2767,9 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.mirror_id = None
         if hasattr(self.daemon, 'broadcast_world_event'):
             self.daemon.broadcast_world_event(
-                'The Shattered Mirror in Korriban Secret Tomb has broken — DARTH REVAN & REVAN THE PRODIGAL KNIGHT awaken!'
+                'The Shattered Mirror in Korriban Secret Tomb has broken — DARTH REVAN & REVAN THE PRODIGAL KNIGHT awaken!',
+                kind='flashpoint', phase='awake', key='revan:korriban', name='Revan',
+                what='a mirror in a sealed tomb on Korriban shattered, and two Revans, one dark and one light, have woken',
             )
         self._start_stage3_twin_revans()
         return True
@@ -2898,7 +2903,10 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 sound_entry=11, style=2, duration=4.5,
             )
         if hasattr(self.daemon, 'broadcast_world_event'):
-            self.daemon.broadcast_world_event('Both halves of Revan have converged — REVAN REBORN walks in Korriban Secret Tomb!')
+            self.daemon.broadcast_world_event(
+                'Both halves of Revan have converged — REVAN REBORN walks in Korriban Secret Tomb!',
+                kind='flashpoint', phase='fighting', key='revan:korriban', name='Revan Reborn',
+                what='both halves of Revan have become one; Revan Reborn walks the sealed tomb on Korriban')
         self.daemon._say(
             '[PHASE 2 — CONVERGENCE!] REVAN REBORN merges Light & Dark! Shatter his Ward at the Resonance Pylons & survive Dual-Force telegraphs!'
         )
@@ -3032,7 +3040,10 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.beacon_props.clear()
         self.mirror_id = None
         if hasattr(self.daemon, 'broadcast_world_event'):
-            self.daemon.broadcast_world_event('REVAN REBORN has been conquered by the Alliance in Korriban Secret Tomb!')
+            self.daemon.broadcast_world_event(
+                'REVAN REBORN has been conquered by the Alliance in Korriban Secret Tomb!',
+                kind='flashpoint', phase='fallen', key='revan:korriban', name='Revan Reborn',
+                what='Revan Reborn was brought down in the sealed tomb on Korriban')
         self._finish_operation(
             clients,
             xp=15000,

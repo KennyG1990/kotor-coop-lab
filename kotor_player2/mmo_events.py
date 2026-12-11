@@ -82,6 +82,8 @@ INVASION_PACKS: tuple[dict, ...] = (
     dict(
         id='sith_incursion',
         name='Sith Raider Incursion',
+        news='Sith raiders have landed and are attacking anyone nearby',
+        raiders='Sith raiders',
         wave1_tpls=('g_sithtroop01', 'g_sithcomm01', 'g_sithtroop01'),
         wave2_tpls=('g_sithcomm01', 'g_darkjedi01', 'g_assaultdroid01', 'g_sithcomm01'),
         commander_name='Invasion Commander Malrik',
@@ -91,6 +93,8 @@ INVASION_PACKS: tuple[dict, ...] = (
     dict(
         id='mandalorian_drop',
         name='Mandalorian Drop-Pod Assault',
+        news='Mandalorian drop-pods came down and their warriors are attacking anyone nearby',
+        raiders='Mandalorians',
         wave1_tpls=('g_mandalor01', 'g_sithtroop01', 'g_assaultdroid01'),
         wave2_tpls=('g_mandalor01', 'g_assaultdroid01', 'g_sithcomm01', 'g_darkjedi01'),
         commander_name='Mandalorian War-Chief Kex',
@@ -100,6 +104,8 @@ INVASION_PACKS: tuple[dict, ...] = (
     dict(
         id='rogue_droid_uprising',
         name='Rogue Security Droid Uprising',
+        news='security droids have gone rogue and are shooting anyone nearby',
+        raiders='rogue droids',
         wave1_tpls=('g_assaultdroid01', 'g_combatdroid01', 'g_assaultdroid01'),
         wave2_tpls=('g_assaultdroid01', 'g_wardroid01', 'g_sithcomm01', 'g_assaultdroid01'),
         commander_name='Prime Siege Automaton',
@@ -295,17 +301,35 @@ class GalaxyEventManager:
             started_at=ts,
             expires_at=ts + EVENT_COMBAT_TIMEOUT_SEC,
             reason=reason,
+            news_key=f"{eid}:{int(time.time())}",
         )
         self._last_event_at = ts
         msg = (
             f"[EVENT ALERT] {pack['name']} landed at ({anchor[0]:.0f}, {anchor[1]:.0f}) in {daemon.zone.label}! "
             f"Wave 1 ({len(mob_ids)} raiders) active — defeat the Commander for shared Salvage Cores!"
         )
-        if hasattr(daemon, 'broadcast_world_event'):
-            daemon.broadcast_world_event(msg)
-        elif hasattr(daemon, '_say'):
-            daemon._say(msg)
+        self._news(daemon, self.active_event, 'fighting',
+                   pack.get('news') or f"raiders have landed and are attacking anyone nearby", msg)
         return True, msg
+
+    @staticmethod
+    def _news(daemon, ev: dict, phase: str, what: str, admin_line: str) -> None:
+        """An invasion is news where it lands (GUIDE-4): fighting shakes the ground near it, locals talk, a contact
+        calls. The raw line is for admins only."""
+        if hasattr(daemon, 'world_event'):
+            daemon.world_event('galaxy_event', phase=phase, what=what, key=f"invasion:{ev.get('news_key')}",
+                               name=str(ev.get('name') or ''), pos=ev.get('anchor'), admin_line=admin_line)
+        elif hasattr(daemon, '_log_admin'):
+            daemon._log_admin(admin_line)
+        elif hasattr(daemon, '_say'):
+            daemon._say(admin_line)
+
+    @staticmethod
+    def _tell(daemon, pname: str, text: str) -> None:
+        if hasattr(daemon, '_say_private'):
+            daemon._say_private(pname, None, text)
+        elif hasattr(daemon, '_say'):
+            daemon._say(text)
 
     def _record_nearby_participants(self, ev: dict, clients: list[dict], by_id: dict, *, radius: float = EVENT_PARTICIPANT_RADIUS_M) -> None:
         anchor = _finite_pt(ev.get('anchor'), 0.0) or (0.0, 0.0, 0.0)
@@ -374,10 +398,10 @@ class GalaxyEventManager:
             f"[EVENT VICTORY] {ev['pack']['commander_name']} defeated in {daemon.zone.label}! "
             f"Shared Invasion Victory Cache spawned ({int(EVENT_CHEST_TIMEOUT_SEC)}s) — click chest to claim Salvage Cores & Rep!"
         )
-        if hasattr(daemon, 'broadcast_world_event'):
-            daemon.broadcast_world_event(msg)
-        elif hasattr(daemon, '_say'):
-            daemon._say(msg)
+        self._news(daemon, ev, 'over', f"{ev['pack']['commander_name']} fell and the {ev['pack'].get('raiders') or 'raiders'} were driven off", msg)
+        for pname in sorted(ev.get('participants') or ()):
+            self._tell(daemon, pname, f"{ev['pack']['commander_name']} is down. The raiders left a cache of salvage "
+                                      f"where they made their stand.")
 
     def handle_chest_interact(self, daemon, guest_entry: dict, pname: str, event_id: str, now: float) -> tuple[bool, str]:
         ev = self.active_event
@@ -416,8 +440,9 @@ class GalaxyEventManager:
                 daemon.conquest_mgr.award_war_kill_pressure(daemon.zone.zone_id, pname, pfid, base_pressure=12.0)
         daemon._save_players(names=[pname])
         msg = f"[EVENT CACHE] {pname} looted +{cores} Salvage Cores, +{xp_amt} XP, +{cr_amt} cr{rep_note}!"
-        if hasattr(daemon, '_say'):
-            daemon._say(msg)
+        if hasattr(daemon, '_log_admin'):
+            daemon._log_admin(msg)
+        self._tell(daemon, pname, f"You take {cores} salvage cores, {xp_amt} XP and {cr_amt} credits{rep_note} from the cache.")
         return True, msg
 
     def step(self, daemon, clients: list[dict], by_id: dict, now: float) -> None:
@@ -449,8 +474,8 @@ class GalaxyEventManager:
             if ts >= _safe_float(ev.get('expires_at'), 0.0, minimum=0.0):
                 self._despawn_event_objects(daemon, ev)
                 self.active_event = None
-                if hasattr(daemon, '_say'):
-                    daemon._say(f"[EVENT TIMEOUT] {ev['name']} withdrew from {daemon.zone.label} (no orphaned enemies left).")
+                self._news(daemon, ev, 'withdrawn', f"the {ev['pack'].get('raiders') or 'raiders'} pulled out before anyone could stop them",
+                           f"[EVENT TIMEOUT] {ev['name']} withdrew from {daemon.zone.label} (no orphaned enemies left).")
                 return
 
             self._record_nearby_participants(ev, clients, by_id)
@@ -469,8 +494,8 @@ class GalaxyEventManager:
                 if w2:
                     ev['stage'] = 'wave2'
                     ev['mob_ids'] = w2
-                    if hasattr(daemon, '_say'):
-                        daemon._say(f"[EVENT WAVE 2] {pack['name']} elite reinforcements dropped ({len(w2)} hostiles)!")
+                    self._news(daemon, ev, 'fighting', f"more {pack.get('raiders') or 'raiders'} are coming in, better armed this time",
+                               f"[EVENT WAVE 2] {pack['name']} elite reinforcements dropped ({len(w2)} hostiles)!")
                     return
             if ev['stage'] in ('wave1', 'wave2'):
                 is_k2 = (
@@ -486,16 +511,16 @@ class GalaxyEventManager:
                         daemon._sandbox_op('npc_bark', cmd_ids[0], 11, 2, '4.5', f"{pack['commander_name']} enters the field!")
                     except RuntimeError:
                         pass
-                    if hasattr(daemon, '_say'):
-                        daemon._say(f"[EVENT COMMANDER] {pack['commander_name']} arrived in {daemon.zone.label}!")
+                    self._news(daemon, ev, 'fighting', f"{pack['commander_name']} has come to lead the {pack.get('raiders') or 'raiders'}",
+                               f"[EVENT COMMANDER] {pack['commander_name']} arrived in {daemon.zone.label}!")
                     return
             self._spawn_victory_chest(daemon, ev, ts)
         elif ev['stage'] == 'chest':
             if ts >= _safe_float(ev.get('chest_expires_at'), 0.0, minimum=0.0):
                 self._despawn_event_objects(daemon, ev)
                 self.active_event = None
-                if hasattr(daemon, '_say'):
-                    daemon._say(f"[EVENT ENDED] {ev['name']} victory cache despawned.")
+                if hasattr(daemon, '_log_admin'):
+                    daemon._log_admin(f"[EVENT ENDED] {ev['name']} victory cache despawned.")
 
     def status_summary(self, daemon, now: float | None = None) -> str:
         ts = _safe_float(now, float(time.monotonic())) if now is not None else float(time.monotonic())

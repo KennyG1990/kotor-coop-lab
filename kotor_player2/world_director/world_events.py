@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import math
+import time
 from .. import factions as factions_mod
 from .. import mmo_krayt as krayt_mod
+from .. import world_news as news_mod
 
 from .catalog import RELIC_CRYSTAL_LOOT
 
@@ -38,6 +40,31 @@ class WorldEventsMixin:
             self.boss['ward_hp_floor'] = 0
             self.boss['ward_guards'] = set()
             self.boss['ward_vulnerable_until'] = 0.0
+            self.boss['news_key'] = f"boss:{self.zone.zone_id}:{int(time.time())}:{getattr(self, 'boss_kills', 0)}"
+            self._boss_news('awake', f"{self.boss['name']} is roaming the {news_mod.place_of(self.zone.zone_id)}",
+                            admin_line=f"[WORLD BOSS] {self.boss['name']} spawned in {self.zone.zone_id}")
+
+    def _boss_news(self, phase: str, what: str, *, admin_line: str = '') -> None:
+        """A world boss is news (GUIDE-4): its footfalls shake the ground near it and locals talk of it."""
+        boss = self.boss or {}
+        if not hasattr(self, 'world_event') or not boss.get('news_key'):
+            if admin_line and hasattr(self, '_log_admin'):
+                self._log_admin(admin_line)
+            return
+        boss['news_phase'], boss['news_what'] = phase, what
+        self.world_event('boss', phase=phase, what=what, key=boss['news_key'], name=boss.get('name') or '',
+                         pos=boss.get('last_pos') or boss.get('anchor'), admin_line=admin_line)
+        self._boss_news_at = time.monotonic()
+        if phase in ('fallen', 'gone'):
+            boss['news_key'] = ''
+
+    def _refresh_boss_news(self, bobj: dict) -> None:
+        """Keep a living boss's news fresh, and where it now stands, about once a minute."""
+        boss = self.boss or {}
+        if bobj.get('x') is not None and bobj.get('y') is not None:
+            boss['last_pos'] = [float(bobj['x']), float(bobj['y']), float(bobj.get('z') or 0.0)]
+        if boss.get('news_key') and time.monotonic() - float(getattr(self, '_boss_news_at', 0.0)) >= 60.0:
+            self._boss_news(boss.get('news_phase') or 'awake', boss.get('news_what') or f"{boss.get('name')} is roaming")
 
     def _spawn_relic_rift(self, now, *, anchor=None):
         if self._zone_is_safe() or self.zone.kind in ('hq', 'sanctuary', 'cantina'):

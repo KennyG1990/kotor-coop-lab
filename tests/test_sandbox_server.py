@@ -1870,7 +1870,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # All 3 City Hub Terminals spawned in safe Spaceport Hub (manm26aa) + HUD Safe Zone ON;
             # click ebon_board -> remote ModMenu -> !_menu 0 boards ebo_m12aa -> Galaxy Map -> Boarding Ramp -> fp_enclave!
             hub_host = hosts['manm26aa']
-            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'kolto_tank', 'ops_board', 'craft_bench', 'holodeck_term'})
+            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'local_transit', 'kolto_tank', 'ops_board', 'craft_bench', 'holodeck_term', 'job_board'})
             board_term = next(p for p in hub_host.placeables if p['role'] == 'ebon_board')
             self.assertTrue(board_term['tag'].startswith('mmo_'))
             hub_host.interactions.append(
@@ -1936,7 +1936,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # Open-world danm14aa shard spawns ONLY Local Surface Transit (no kolto/ops, no cross-planet warp), HUD sn=False
             dan = cluster.ensure_shard('danm14aa')
             dan_host = hosts['danm14aa']
-            self.assertEqual({p['role'] for p in dan_host.placeables}, {'local_transit', 'craft_node_0', 'craft_node_1', 'craft_node_2', 'conquest_beacon'})
+            self.assertEqual({p['role'] for p in dan_host.placeables}, {'local_transit', 'job_board', 'craft_node_0', 'craft_node_1', 'craft_node_2', 'conquest_beacon'})
             self.assertFalse(dan['daemon']._is_in_sanctuary('Kael', [10.0, 10.0, 0.0], 100.0))
             self.assertFalse(fp['daemon']._is_in_sanctuary('Kael', [10.0, 10.0, 0.0], 100.0))
 
@@ -2256,10 +2256,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 cluster.ensure_shard('ebo_m12aa')
                 cluster.ensure_shard('danm14aa')
                 for zname, expected_roles in (
-                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53}),
-                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53}),
+                    ('tar_m02aa', {'ebon_board': 53, 'local_transit': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53, 'job_board': 53}),
+                    ('manm26aa', {'ebon_board': 53, 'local_transit': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 168, 'holodeck_term': 53, 'job_board': 53}),
                     ('ebo_m12aa', {'galaxy_map': 23, 'ebon_ramp': 53, 'kolto_tank': 39, 'holodeck_term': 53, 'ship_vault': 39, 'craft_bench': 23}),
-                    ('danm14aa', {'local_transit': 53, 'craft_node_0': 72, 'craft_node_1': 133, 'craft_node_2': 77, 'conquest_beacon': 53}),
+                    ('danm14aa', {'local_transit': 53, 'job_board': 53, 'craft_node_0': 72, 'craft_node_1': 133, 'craft_node_2': 77, 'conquest_beacon': 53}),
                 ):
                     by_role = {p['role']: p['appearance'] for p in hosts[zname].placeables}
                     self.assertEqual(by_role, expected_roles, zname)

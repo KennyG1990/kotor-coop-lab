@@ -73,6 +73,7 @@ class _EventFakeDaemon:
         self.players = {}
         self.messages = []
         self.world_events = []
+        self.world_event_facts = []
         self.menus = []
 
     def _sandbox_op(self, op, *args):
@@ -84,9 +85,10 @@ class _EventFakeDaemon:
     def _say(self, text):
         self.messages.append(str(text))
 
-    def broadcast_world_event(self, text):
+    def broadcast_world_event(self, text, **facts):
+        # GUIDE-4: world news, not a banner; the facts say what and where for the world's cues.
         self.world_events.append(str(text))
-        self._say(f'[WORLD EVENT] {text}')
+        self.world_event_facts.append(dict(facts))
 
     def _ensure_player(self, name, mark_dirty=False, refresh_from_disk=False):
         return self.players.setdefault(name, {

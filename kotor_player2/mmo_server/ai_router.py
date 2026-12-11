@@ -613,7 +613,7 @@ class SandboxAiRouter:
             type='object',
             additionalProperties=False,
             properties=dict(
-                spoken=dict(type='string', minLength=6, maxLength=200),
+                spoken=dict(type='string', minLength=6, maxLength=240),
                 npc_bark=dict(type='string', maxLength=72),
             ),
             required=['spoken', 'npc_bark'],
@@ -633,6 +633,8 @@ class SandboxAiRouter:
             way = f" The way there from where they stand: {route}. Say it in a few words"
             way += ("; the ship is THEIR ship, never yours." if 'ship' in route
                     else "; it is all on this planet, no ship needed.")
+            if packet.get('first_step'):
+                way += f" The first step is right here: {packet['first_step']}; name it, and invent no other landmark."
         if kind == 'work':
             role = (f"YOU are {c.get('name')}, a runner for {who} at the job board in {packet.get('zone_label')}. "
                     f"You walk up to {player}, a newcomer who has not taken any work yet. Tell them paying work is "
@@ -651,19 +653,22 @@ class SandboxAiRouter:
             ask = 'Write the note.'
         elif form == 'emissary':
             role = (f"YOU are {c.get('name')}, {c.get('title')}, sent in person by {who} of the {c.get('faction')}. "
-                    f"You walk up to {player}. Why they caught your people's eye: {reason}.{deed} Tell them to come to "
-                    f"{place} and ask for {t.get('npc_name')}.{way}")
+                    f"You walk up to {player}. Why they caught your people's eye: {reason}.{deed} INVITE them to join "
+                    f"the {c.get('faction')}: say plainly that you want them with you, and what they get (work, pay, "
+                    f"people at their back). Tell them to come to {place} and ask for {t.get('npc_name')}.{way}")
             ask = f"Walk up to {pl.get('name')} and deliver the message."
         else:
             extra = (f" Tell them {t.get('npc_name')} has something for them at {place}."
-                     if kind == 'rank' else f" Tell them to come to {place} and ask for {t.get('npc_name')}.")
+                     if kind == 'rank' else
+                     f" INVITE them to join the {c.get('faction')}: say plainly you want them with you and what they "
+                     f"get (work, pay, people at their back). Tell them to come to {place} and ask for {t.get('npc_name')}.")
             role = (f"YOU are {c.get('name')}, {c.get('title')} of the {c.get('faction')}, calling {player} over a "
                     f"comlink. Why you are calling: {reason}.{deed}{extra}{way}")
             ask = f"{pl.get('name')} answers the comlink. Speak."
         sys_prompt = (
             f"ROLEPLAY in Star Wars KotOR. {role}\n"
             f"RULES: first-person spoken words only, no narration, no *actions*, no name prefix, two or three short "
-            f"sentences, under 200 characters in all. Name {t.get('npc_name') if kind not in ('work',) else 'the job board'} and "
+            f"sentences, under 220 characters in all. Name {t.get('npc_name') if kind not in ('work',) else 'the job board'} and "
             f"{place if kind not in ('work', 'notice') else (packet.get('notice_place') or 'the job board')} exactly as "
             f"given. Never mention commands, menus, buttons, keys, the journal, or anything outside the story. "
             f"`npc_bark` is at most 6 spoken words, or empty."
@@ -683,6 +688,72 @@ class SandboxAiRouter:
                     spoken=' '.join(str(v['spoken']).split()),
                     npc_bark=' '.join(str(v.get('npc_bark') or '').split()),
                 ),
+                max_tokens=max_tokens,
+                wait=wait,
+            )
+            out['source'] = self.config.ai_provider
+            out['model'] = model_used
+            out['latency_ms'] = max(1, int(round((time.monotonic() - began) * 1000)))
+            return out
+        except Exception as err:
+            self.record_fallback('npc', 'call_error')
+            fb = dict(fallback)
+            fb['error'] = f'{type(err).__name__}: {err}'[:160]
+            return fb
+
+    def voice_news(self, packet: dict, *, fallback: dict, max_tokens: int = 220, wait: int = 25) -> dict:
+        """Word world news (GUIDE-4) from facts code chose: a contact's comlink call, or what locals say in passing."""
+        began = time.monotonic()
+        mode = 'call' if packet.get('mode') == 'call' else 'remarks'
+        what, place, planet = packet.get('what') or '', packet.get('place') or 'there', packet.get('planet') or ''
+        phase = packet.get('phase') or 'active'
+        facts = (f"What is happening: {what}. Where: {place}{', ' + planet if planet else ''}. Stage: {phase}."
+                 + (f" Who or what: {packet['name']}." if packet.get('name') else ''))
+        if mode == 'call':
+            schema = dict(type='object', additionalProperties=False,
+                          properties=dict(spoken=dict(type='string', minLength=6, maxLength=240)), required=['spoken'])
+            route = str(packet.get('route') or '')
+            way = ''
+            if route and route != 'right here':
+                way = (f" The way there from where they stand: {route}. Say it in a few words"
+                       + ("; the ship is THEIR ship, never yours." if 'ship' in route
+                          else "; it is all on this planet, no ship needed."))
+            role = (f"YOU are {packet.get('contact')}, someone {packet.get('player')} knows on {planet or 'this world'}, "
+                    f"calling them over a comlink because of news nearby. {facts}{way}")
+            rules = (f"first-person spoken words only, no narration, no *actions*, no name prefix, two or three short "
+                     f"sentences, under 220 characters in all. Name {place} exactly as given. You are NOT there and NOT "
+                     f"going: you are passing on what you heard. Never ask them to meet you, never name a vehicle, "
+                     f"meeting point or landmark that is not in the facts, and say only what the facts say (if it is "
+                     f"stirring, it has not surfaced).")
+            ask = f"{packet.get('player')} answers the comlink. Speak."
+            fields = ('spoken',)
+        else:
+            schema = dict(type='object', additionalProperties=False,
+                          properties={f'remark{i}': dict(type='string', minLength=6, maxLength=72) for i in (1, 2, 3)},
+                          required=['remark1', 'remark2', 'remark3'])
+            role = (f"YOU write three different things ordinary locals in {packet.get('zone_label') or place} say to "
+                    f"each other in passing about news. {facts} Each is one short spoken sentence, a different "
+                    f"voice and feeling (worried, excited, matter-of-fact), and names {place}.")
+            rules = "spoken words only, no narration, no *actions*, no name prefix, under 70 characters each."
+            ask = 'Write the three remarks.'
+            fields = ('remark1', 'remark2', 'remark3')
+        sys_prompt = (
+            f"ROLEPLAY in Star Wars KotOR. {role}\nRULES: {rules} Never invent rewards, numbers or other places. "
+            f"Never mention commands, menus, buttons, keys, the journal, events, bosses as a game term, or anything "
+            f"outside the story."
+        )
+        allowed, cap_reason = self.allow_llm_call('npc')
+        if not allowed:
+            fb = dict(fallback)
+            fb['capped'] = True
+            fb['skip_reason'] = cap_reason
+            return fb
+        try:
+            out, model_used, _ = self._call_structured(
+                [dict(role='system', content=sys_prompt), dict(role='user', content=ask[:200])],
+                'sandbox_news',
+                schema,
+                lambda v: {k: ' '.join(str(v.get(k) or '').split()) for k in fields},
                 max_tokens=max_tokens,
                 wait=wait,
             )

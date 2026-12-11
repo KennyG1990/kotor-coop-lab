@@ -222,6 +222,11 @@ def player_primary_faction(prec: dict, *, preferred_faction: str = '') -> str:
     return ''
 
 
+def _place_words(zone_id) -> str:
+    from . import world_news as news_mod
+    return news_mod.place_of(str(zone_id or '')) or str(zone_id or 'frontier')
+
+
 def faction_short_name(faction_id: str) -> str:
     fid = str(faction_id or '').strip().lower()
     if not fid:
@@ -1252,7 +1257,12 @@ def apply_daemon_beacon_push(
             daemon._dirty_players.add(pname)
         daemon._save_players()
         if res.get('flipped') and hasattr(daemon, 'broadcast_world_event'):
-            daemon.broadcast_world_event(res['message'])
+            prev = res.get('previous_owner')
+            daemon.broadcast_world_event(
+                res['message'], kind='conquest', zone_id=res.get('zone_id') or '', name=faction_short_name(res.get('owner')),
+                key=f"conquest:{res.get('zone_id')}:{res.get('owner')}",
+                what=(f"the {faction_short_name(res.get('owner'))} took control of the {_place_words(res.get('zone_id'))}"
+                      + (f" from the {faction_short_name(prev)}" if prev else '')))
         else:
             daemon._say_to_player(pname, guest_entry, res['message'])
     else:
@@ -1292,7 +1302,10 @@ def apply_daemon_rally_warrant(
     res = cmgr.activate_rally_warrant(daemon.zone.zone_id, pname, fid, now=now_ts)
     if res.get('ok'):
         if hasattr(daemon, 'broadcast_world_event'):
-            daemon.broadcast_world_event(res['message'])
+            daemon.broadcast_world_event(
+                res['message'], kind='conquest', zone_id=daemon.zone.zone_id, galaxy_wide=False,
+                key=f"rally:{daemon.zone.zone_id}:{fid}", name=faction_short_name(fid),
+                what=f"{pname} is rallying the {faction_short_name(fid)} to fight for this ground")
         else:
             daemon._say_to_player(pname, guest_entry, res['message'])
     else:

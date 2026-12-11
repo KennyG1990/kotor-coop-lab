@@ -42,6 +42,7 @@ TERMINAL_PURPOSE = {
     'holodeck_term': 'practice fights with nothing at stake',
     'local_transit': 'transit to the rest of the planet',
     'ebon_board': 'the docking bay; your ship, for travel off-world',
+    'job_board': 'paid work: contracts and bounties',
 }
 HUB_NPC_PURPOSE = {
     'jedi': 'speaks for the Jedi Order; tells recruits how to join',
@@ -156,7 +157,7 @@ def build_area_card(daemon, from_pos=None) -> dict:
     )
 
 
-def format_area_card(card: dict, *, max_places: int = 9) -> str:
+def format_area_card(card: dict, *, max_places: int = 11) -> str:
     """The card as one prompt block. It says plainly that these are the only places to name."""
     if not card or not (card.get('places') or card.get('exits') or card.get('danger')):
         return ''

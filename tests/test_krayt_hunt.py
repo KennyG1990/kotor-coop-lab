@@ -76,6 +76,7 @@ class _Daemon:
         self.ops: list[tuple] = []
         self.said: list[str] = []
         self.broadcasts: list[str] = []
+        self.news: list[dict] = []
         self.players: dict[str, dict] = {}
         self._dirty_players: set[str] = set()
         self.credits: list[tuple] = []
@@ -106,8 +107,13 @@ class _Daemon:
     def _safe_point(self, pos, clearance=0.85):
         return pos
 
-    def broadcast_world_event(self, text):
+    def broadcast_world_event(self, text, **_facts):
         self.broadcasts.append(text)
+
+    def world_event(self, kind, *, phase, what, zone_id='', key='', name='', pos=None, admin_line='', **_kw):
+        # GUIDE-4: the hunt is news at a place; the raw line is for admins only.
+        self.broadcasts.append(admin_line)
+        self.news.append(dict(kind=kind, phase=phase, what=what, zone_id=zone_id, key=key, pos=pos))
 
     def _say(self, text):
         self.said.append(text)

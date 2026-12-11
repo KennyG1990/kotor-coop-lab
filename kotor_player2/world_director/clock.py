@@ -53,14 +53,15 @@ class WorldClockMixin:
         cardinal = dirs[int((ang + 22.5) // 45.0) % 8]
         return dist, cardinal
 
-    def broadcast_world_event(self, text: str):
+    def broadcast_world_event(self, text: str, *, kind: str = 'galaxy_event', phase: str = 'active', what: str = '',
+                              zone_id: str = '', key: str = '', name: str = '', galaxy_wide: bool = True):
+        """News of the galaxy (GUIDE-4). Players learn of it through the world: locals talk, the ground shakes where
+        it happens. The raw text goes to the admin log; no banner reaches players, on this shard or any other."""
         clean = str(text or '').strip()
         if not clean:
-            return
-        if callable(self.broadcast_callback):
-            try:
-                self.broadcast_callback(clean)
-                return
-            except Exception:
-                pass
-        self._say(f'[WORLD EVENT] {clean}')
+            return None
+        if not hasattr(self, 'world_event'):
+            self._log_admin(clean) if hasattr(self, '_log_admin') else None
+            return None
+        return self.world_event(kind, phase=phase, what=what or clean, zone_id=zone_id, key=key, name=name,
+                                galaxy_wide=galaxy_wide, admin_line=f'[WORLD EVENT] {clean}')

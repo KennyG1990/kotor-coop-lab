@@ -229,6 +229,9 @@ class HubGuidesMixin:
         del self.guide_log[:-40]
 
     def _ambient_event_remark(self, speaker: dict) -> str:
+        news = self._news_remark(speaker) if hasattr(self, '_news_remark') else ''
+        if news:
+            return news
         rift = getattr(self, 'relic_rift', None)
         if isinstance(rift, dict) and rift.get('pos'):
             where = area_mod.direction_words(speaker.get('pos'), rift['pos'])

@@ -133,6 +133,14 @@ def _build_contracts(ctx: dict) -> str:
     return 'CONTRACTS: ' + ' | '.join(parts)
 
 
+def _need_world_news(ctx: dict) -> tuple[bool, str]:
+    return (True, '') if ctx.get('world_news') else (False, 'no_world_news')
+
+
+def _build_world_news(ctx: dict) -> str:
+    return (f"WORLD NEWS (true; talk of it if asked what is going on, never invent more): {ctx['world_news']}")
+
+
 def _need_holds_secrets(ctx: dict) -> tuple[bool, str]:
     ledger = (ctx.get('card') or {}).get('ledger') or ()
     if ledger:
@@ -195,6 +203,7 @@ DEFAULT_PROMPT_BLOCKS: tuple[PromptBlock, ...] = (
     PromptBlock('player_relation', lambda _ctx: (True, ''), _build_player_relation, required=True, priority=95),
     PromptBlock('honesty_grounding', lambda _ctx: (True, ''), _build_honesty, required=True, priority=90),
     PromptBlock('area_knowledge', _need_area_card, _build_area_card, required=False, priority=85),
+    PromptBlock('world_news', _need_world_news, _build_world_news, required=False, priority=83),
     PromptBlock('negotiation_band', _need_negotiation, _build_negotiation, required=False, priority=80),
     PromptBlock('faction_induction', _need_can_induct, _build_induction, required=False, priority=75),
     PromptBlock('active_contracts', _need_active_contract, _build_contracts, required=False, priority=70),

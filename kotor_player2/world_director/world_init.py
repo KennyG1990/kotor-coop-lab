@@ -297,6 +297,15 @@ class WorldInitMixin:
                     talkRequests=0,
                     pos=list(bspot),
                 )
+                # Everyone says "the job board", so there is one to see, beside the person who keeps it.
+                jb = self._spawn_placeable_terminal(
+                    self.PLC_INFO_TERMINAL, 'mmo_job_board', 'job_board',
+                    (float(bspot[0]) + 1.6, float(bspot[1]) + 0.8, float(bspot[2])), 'Job Board',
+                    avoid_pts=occupied_hub,
+                )
+                occupied_hub.append(tuple(bspot))
+                if jb:
+                    occupied_hub.append(tuple(jb['pos']))
             except RuntimeError:
                 self.quest_broker = None
             self._vendor_walkable_pts = list(walkable_pts)
