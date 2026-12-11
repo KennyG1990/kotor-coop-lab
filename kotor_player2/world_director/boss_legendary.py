@@ -126,7 +126,7 @@ class WorldBossLegendary:
         self.telegraphs.spawn(
             self.telegraphs.next_id(act.key or 'wb_act'), act.shape, center, act.radius, facing_deg=facing,
             arc_deg=act.arc_deg, dur_ms=act.dur_ms, color_kind=act.color_kind, inner_radius=act.inner_radius,
-            effect_kind=act.effect_kind, amount=amount, label=act.name, now=now, cost=act.cost, push_m=act.push_m,
+            effect_kind=act.effect_kind, amount=amount, label=act.name, now=now, cost=act.cost, push_m=act.push_m, shocked_sec=act.shocked_sec,
         )
         name = str(boss.get('name') or 'The world boss')
         where = {'circle': f'under {target_name}', 'cone': f'toward {target_name}'}.get(act.shape, 'around it')

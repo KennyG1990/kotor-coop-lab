@@ -31,12 +31,23 @@ public:
         _percentChange(percentChange) {
     }
 
+    // COND-1: SW5e slowed levels from one source (1..4). Such an effect has no
+    // percentage: Creature::slowedLevel adds the levels of every live source,
+    // and the speed factor takes SW5e's flat cut after speed bonuses.
+    MovementSpeedDecreaseEffect(int percentChange, int slowedLevels) :
+        Effect(EffectType::MovementSpeedDecrease),
+        _percentChange(percentChange),
+        _slowedLevels(slowedLevels < 0 ? 0 : (slowedLevels > 4 ? 4 : slowedLevels)) {
+    }
+
     void applyTo(Object &object) override {}
 
     int percentChange() const { return _percentChange; }
+    int slowedLevels() const { return _slowedLevels; }
 
 private:
     int _percentChange;
+    int _slowedLevels {0};
 };
 
 } // namespace game

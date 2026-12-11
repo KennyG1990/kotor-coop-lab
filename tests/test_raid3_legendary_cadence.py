@@ -183,6 +183,23 @@ def test_telegraph_engine_push_bounds_and_wire_payload():
     assert len(aoe_calls[1]) == 11 and aoe_calls[1][8] == 'push' and aoe_calls[1][10] == '4.50'
 
 
+def test_telegraph_engine_sends_a_shocked_actions_seconds():
+    # COND-1 (#190): shocked sends its seconds as one trailing argument, like push; without them the engine's
+    # 6 s default applies and the payload keeps the 10-argument form.
+    d = _FakeDaemon('tat_m18aa', 'combined')
+    tg = fp_mod.RaidTelegraphEngine(d)
+    tg.spawn('zap', 'cone', (1.0, 2.0, 0.0), 8.0, arc_deg=30.0, effect_kind='shocked', shocked_sec=6.0, dur_ms=1000,
+             cost=2, now=10.0)
+    tg.spawn('zap_default', 'cone', (1.0, 2.0, 0.0), 8.0, arc_deg=30.0, effect_kind='shocked', dur_ms=1000, now=10.0)
+    tg.tick(11.1, [])
+    aoe_calls = [args for op, args in d.host.ops if op == 'aoe_resolve']
+    assert len(aoe_calls) == 2
+    assert len(aoe_calls[0]) == 11 and aoe_calls[0][8] == 'shocked' and aoe_calls[0][10] == '6.0'
+    assert len(aoe_calls[1]) == 10 and aoe_calls[1][8] == 'shocked'
+    rev = {a.key: a for a in fp_mod.REVAN_APEX_SW5E_LEGENDARY}
+    assert rev['rev_lightning'].effect_kind == 'shocked' and rev['rev_lightning'].shocked_sec == 6.0
+
+
 def test_cadence_group_scaling_no_starvation_and_pool_invariants():
     # 0 engaged players -> no-op and does not anchor cycle.
     acts = (

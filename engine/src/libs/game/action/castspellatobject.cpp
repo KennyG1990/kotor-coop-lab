@@ -120,7 +120,9 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         if (_target) {
             caster.face(*_target);
         }
-        tactical_abilities::executeCustomAbility(_game, caster, _target, *_spell, _cheat);
+        if (tactical_abilities::executeCustomAbility(_game, caster, _target, *_spell, _cheat).ok) {
+            caster.onInstantAbilityUsed(); // COND-1: a Shocked caster loses its next attack round
+        }
         finish(caster);
         return;
     }

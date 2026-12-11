@@ -811,7 +811,12 @@ float Creature::getMovementSpeedFactor() const {
         percent = percent < 100 ? 100 + percent : percent;
         increase = std::max(increase, percent);
     });
+    int slowed = 0;
     forEachLiveEffect<MovementSpeedDecreaseEffect>(effects(), [&](const MovementSpeedDecreaseEffect &effect) {
+        if (effect.slowedLevels() > 0) {
+            slowed += effect.slowedLevels();
+            return;
+        }
         int change = effect.percentChange();
         if (change < 0) {
             increase = std::max(increase, 100 - change);
@@ -819,7 +824,86 @@ float Creature::getMovementSpeedFactor() const {
             decrease = std::max(decrease, change);
         }
     });
-    return (increase / 100.0f) * ((100 - decrease) / 100.0f);
+    // COND-1: SW5e's flat cut comes off the boosted speed; a vanilla
+    // percentage slow then scales what is left, so the two never stack into
+    // a stop below level 4.
+    slowed = std::min(slowed, 4);
+    if (slowed >= 4) {
+        return 0.0f; // level 4 roots, whatever the bonuses
+    }
+    const float boosted = std::max(0.0f, increase / 100.0f - slowedSpeedCut(slowed));
+    return boosted * ((100 - decrease) / 100.0f);
+}
+
+float Creature::slowedSpeedCut(int level) {
+    // SW5e: -15, -25 and -30 ft, as shares of a 30 ft base speed.
+    switch (std::clamp(level, 0, 4)) {
+    case 1:
+        return 0.5f;
+    case 2:
+        return 25.0f / 30.0f;
+    case 3:
+        return 1.0f;
+    case 4:
+        return 1.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+int Creature::slowedLevel() const {
+    int slowed = 0;
+    forEachLiveEffect<MovementSpeedDecreaseEffect>(effects(), [&](const MovementSpeedDecreaseEffect &effect) {
+        slowed += effect.slowedLevels();
+    });
+    return std::min(slowed, 4);
+}
+
+bool Creature::applySlowedLevels(int levels, float seconds) {
+    if (levels <= 0 || !(seconds > 0.0f) || isDead() || plotFlag()) {
+        return false;
+    }
+    const int before = slowedLevel();
+    applyEffect(_game.newEffect<MovementSpeedDecreaseEffect>(0, std::clamp(levels, 1, 4)), DurationType::Temporary,
+                seconds);
+    const int after = slowedLevel();
+    if (after != before) {
+        const std::string line = name() + " is slowed (" + std::to_string(after) + ")";
+        _game.floatingText().addMessage(*this, "Slowed " + std::to_string(after));
+        if (auto *coop = _game.coop(); coop && coop->isHost() && coop->freeMode()) {
+            coop->hostSendCombatLog(nullptr, this, line);
+        }
+    }
+    return true;
+}
+
+bool Creature::applyShocked(float seconds) {
+    if (!(seconds > 0.0f) || isDead() || plotFlag()) {
+        return false;
+    }
+    const bool was = isShocked();
+    _shockedSeconds = std::max(_shockedSeconds, std::min(seconds, 60.0f));
+    if (!was) {
+        _game.floatingText().addMessage(*this, "Shocked");
+        if (auto *coop = _game.coop(); coop && coop->isHost() && coop->freeMode()) {
+            coop->hostSendCombatLog(nullptr, this, name() + " is shocked");
+        }
+    }
+    return true;
+}
+
+void Creature::onInstantAbilityUsed() {
+    if (isShocked()) {
+        _attackRoundForfeit = true;
+    }
+}
+
+bool Creature::consumeAttackRoundForfeit() const {
+    if (!_attackRoundForfeit) {
+        return false;
+    }
+    _attackRoundForfeit = false;
+    return true;
 }
 
 void Creature::surrender(bool retainOwnEffects) {
@@ -7946,7 +8030,7 @@ void Creature::grantEdge(sw5e::RollKind kind, sw5e::Edge edge, float seconds) {
 }
 
 bool Creature::reactionReady() const {
-    return _reactionCooldown <= 0.0f && !isDead() && !isDebilitated();
+    return _reactionCooldown <= 0.0f && !isDead() && !isDebilitated() && !isShocked();
 }
 
 bool Creature::tryConsumeReaction(const Object *trigger, bool triggerFromReaction) {
@@ -8073,6 +8157,12 @@ void Creature::updateTacticalAbilityTimers(float dt) {
     }
     if (_reactionCooldown > 0.0f) {
         _reactionCooldown = std::max(0.0f, _reactionCooldown - step);
+    }
+    if (_shockedSeconds > 0.0f) {
+        _shockedSeconds = std::max(0.0f, _shockedSeconds - step);
+        if (_shockedSeconds <= 0.0f) {
+            _attackRoundForfeit = false; // a debt does not outlive the condition
+        }
     }
     // COMBAT-2 short rest: only creatures with a pool keep the count, and the
     // hostile scan runs once a second.

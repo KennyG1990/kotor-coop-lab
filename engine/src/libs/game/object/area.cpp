@@ -2067,8 +2067,9 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
     static glm::vec3 up {0.0f, 0.0f, 1.0f};
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
-    // Entangled or held creatures stay where they are.
-    if (creature->isEntangled() || creature->isHeldInPose()) {
+    // Entangled or held creatures stay where they are, and so does one
+    // slowed to a stop (COND-1).
+    if (creature->isEntangled() || creature->isHeldInPose() || creature->getMovementSpeedFactor() <= 0.0f) {
         return false;
     }
 

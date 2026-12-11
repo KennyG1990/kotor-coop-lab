@@ -50,7 +50,7 @@ static constexpr int kOnHitDurationParamTable = 1;
 static constexpr float kRoundSeconds = 3.0f;
 static constexpr float kAbilityDrainSeconds = 30.0f;
 /** Slow: the movement rate is halved (reone choice; the K2 effect's scale is not known). */
-static constexpr int kSlowPercent = 50;
+// COND-1: on-hit Slow is one slowed level (-50% at base speed); see Creature::applySlowedLevels.
 
 std::optional<OnHitRule> onHitRule(int subtype) {
     switch (static_cast<OnHitKind>(subtype)) {
@@ -146,7 +146,9 @@ void applyOnHitProperties(Game &game, ServicesView &services, Creature &attacker
             target.applyEffect(game.newEffect<FrightenedEffect>(), DurationType::Temporary, duration);
             break;
         case OnHitKind::Slow:
-            target.applyEffect(game.newEffect<MovementSpeedDecreaseEffect>(kSlowPercent), DurationType::Temporary, duration);
+            // COND-1: one slowed level, which is -50% at base speed and adds
+            // to other sources' levels.
+            target.applySlowedLevels(1, duration);
             break;
         case OnHitKind::AbilityDrain:
             target.applyEffect(

@@ -813,6 +813,25 @@ public:
     bool tryConsumeReaction(const Object *trigger = nullptr, bool triggerFromReaction = false);
     float reactionCooldown() const { return _reactionCooldown; }
 
+    // COND-1 slowed levels (SW5e): every live slowed source adds its levels,
+    // up to 4. Levels 1-3 cut 0.5, 0.833 and 1.0 of base speed after speed
+    // bonuses; level 4 roots. Each source keeps its own duration. Returns
+    // false, applying nothing, for a plot-flagged or dead creature.
+    int slowedLevel() const;
+    bool applySlowedLevels(int levels, float seconds);
+    static float slowedSpeedCut(int level);
+
+    // COND-1 Shocked (SW5e Player's Handbook): no reactions, and an instant
+    // ability (the bonus-action rows) costs the next attack round, which
+    // becomes one forced miss. Host-side and timed; a plot-flagged or dead
+    // creature takes none.
+    bool isShocked() const { return _shockedSeconds > 0.0f && !isDead(); }
+    float shockedSecondsLeft() const { return _shockedSeconds; }
+    bool applyShocked(float seconds);
+    void onInstantAbilityUsed();
+    bool attackRoundForfeitPending() const { return _attackRoundForfeit; }
+    bool consumeAttackRoundForfeit() const;
+
     // COMBAT-2: the rest signal and the pools it refills. The short-rest
     // count only runs for a creature that has a pool.
     void onRested(sw5e::RestKind kind);
@@ -1416,6 +1435,8 @@ private:
     std::unordered_map<int, float> _abilityCooldowns;
     std::vector<sw5e::EdgeGrant> _edgeGrants;
     float _reactionCooldown {0.0f};
+    float _shockedSeconds {0.0f};           // COND-1
+    mutable bool _attackRoundForfeit {false}; // COND-1: a Shocked instant ability spent the next attack round
     float _shortRestSeconds {0.0f};
     float _shortRestScan {0.0f};
     bool _shortRestQuiet {false};

@@ -29,6 +29,7 @@
 #include "reone/game/action/wait.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
+#include "reone/game/attack.h"
 #include "reone/game/effect/attackincrease.h"
 #include "reone/game/effect/cutsceneparalyze.h"
 #include "reone/game/effect/cutscenestunned.h"
@@ -672,6 +673,105 @@ TEST_F(C08Test, movement_speed_effects_follow_the_nwscript_rules) {
     EXPECT_FLOAT_EQ(0.5f, slowed->getMovementSpeedFactor());
     slowed->applyEffect(std::make_shared<MovementSpeedDecreaseEffect>(-20), DurationType::Permanent);
     EXPECT_FLOAT_EQ(1.2f * 0.5f, slowed->getMovementSpeedFactor());
+}
+
+// COND-1: slowed levels.
+
+TEST_F(C08Test, slowed_levels_add_up_to_four_take_flat_cuts_and_root_at_four) {
+    auto walker = creature();
+    EXPECT_EQ(0, walker->slowedLevel());
+    ASSERT_TRUE(walker->applySlowedLevels(1, 30.0f));
+    EXPECT_EQ(1, walker->slowedLevel());
+    EXPECT_FLOAT_EQ(0.5f, walker->getMovementSpeedFactor()); // -15 ft of 30
+    ASSERT_TRUE(walker->applySlowedLevels(1, 30.0f));
+    EXPECT_EQ(2, walker->slowedLevel());
+    EXPECT_NEAR(5.0f / 30.0f, walker->getMovementSpeedFactor(), 1e-5f); // -25 ft
+    ASSERT_TRUE(walker->applySlowedLevels(1, 30.0f));
+    EXPECT_EQ(3, walker->slowedLevel());
+    EXPECT_FLOAT_EQ(0.0f, walker->getMovementSpeedFactor()); // -30 ft: a base-speed creature stops
+    ASSERT_TRUE(walker->applySlowedLevels(3, 30.0f));
+    EXPECT_EQ(4, walker->slowedLevel()); // a sixth level does nothing extra
+
+    // A boosted creature (+50%, 45 ft) is cut by SW5e's flat amounts; level 4 ignores the bonus.
+    auto hasted = creature();
+    hasted->applyEffect(std::make_shared<MovementSpeedIncreaseEffect>(50), DurationType::Permanent);
+    ASSERT_TRUE(hasted->applySlowedLevels(1, 30.0f));
+    EXPECT_FLOAT_EQ(1.0f, hasted->getMovementSpeedFactor()); // 30 of 45 ft
+    ASSERT_TRUE(hasted->applySlowedLevels(2, 30.0f));
+    EXPECT_FLOAT_EQ(0.5f, hasted->getMovementSpeedFactor()); // level 3: 15 of 45 ft
+    ASSERT_TRUE(hasted->applySlowedLevels(1, 30.0f));
+    EXPECT_FLOAT_EQ(0.0f, hasted->getMovementSpeedFactor());
+
+    // A vanilla percentage slow scales what the flat cut leaves.
+    auto both = creature();
+    both->applyEffect(std::make_shared<MovementSpeedDecreaseEffect>(50), DurationType::Permanent);
+    ASSERT_TRUE(both->applySlowedLevels(1, 30.0f));
+    EXPECT_FLOAT_EQ(0.25f, both->getMovementSpeedFactor());
+}
+
+TEST_F(C08Test, each_slowed_source_keeps_its_own_duration) {
+    auto walker = creature();
+    ASSERT_TRUE(walker->applySlowedLevels(1, 2.0f));
+    ASSERT_TRUE(walker->applySlowedLevels(2, 5.0f));
+    EXPECT_EQ(3, walker->slowedLevel());
+    run(*walker, 2.5f);
+    EXPECT_EQ(2, walker->slowedLevel());
+    EXPECT_NEAR(5.0f / 30.0f, walker->getMovementSpeedFactor(), 1e-5f);
+    run(*walker, 3.0f);
+    EXPECT_EQ(0, walker->slowedLevel());
+    EXPECT_FLOAT_EQ(1.0f, walker->getMovementSpeedFactor());
+}
+
+TEST_F(C08Test, plot_and_dead_creatures_take_no_slowed_levels_or_shock) {
+    auto plot = creature();
+    plot->setPlotFlag(true);
+    EXPECT_FALSE(plot->applySlowedLevels(2, 10.0f));
+    EXPECT_FALSE(plot->applyShocked(6.0f));
+    EXPECT_EQ(0, plot->slowedLevel());
+    EXPECT_FALSE(plot->isShocked());
+
+    auto walker = creature();
+    EXPECT_FALSE(walker->applySlowedLevels(0, 10.0f));
+    EXPECT_FALSE(walker->applySlowedLevels(1, 0.0f));
+    EXPECT_FALSE(walker->applyShocked(0.0f));
+}
+
+// COND-1: Shocked.
+
+TEST_F(C08Test, a_shocked_creature_never_reacts_until_the_condition_ends) {
+    auto fighter = creature();
+    EXPECT_TRUE(fighter->reactionReady());
+    ASSERT_TRUE(fighter->applyShocked(6.0f));
+    EXPECT_TRUE(fighter->isShocked());
+    EXPECT_FALSE(fighter->reactionReady());
+    EXPECT_FALSE(fighter->tryConsumeReaction());
+    run(*fighter, 6.1f);
+    EXPECT_FALSE(fighter->isShocked());
+    EXPECT_TRUE(fighter->reactionReady());
+    EXPECT_TRUE(fighter->tryConsumeReaction());
+}
+
+TEST_F(C08Test, a_shocked_instant_ability_costs_the_next_attack_round_as_one_forced_miss) {
+    auto fighter = creature();
+    auto target = creature(glm::vec3(1.0f, 0.0f, 0.0f));
+
+    fighter->onInstantAbilityUsed(); // not shocked: free
+    EXPECT_FALSE(fighter->attackRoundForfeitPending());
+
+    ASSERT_TRUE(fighter->applyShocked(6.0f));
+    fighter->onInstantAbilityUsed();
+    EXPECT_TRUE(fighter->attackRoundForfeitPending());
+    AttackBuffer attacks;
+    attacks.addPhysicalAttacks(*fighter, *target);
+    EXPECT_EQ(1u, attacks.attackCount());
+    EXPECT_EQ(AttackResultType::Miss, attacks.result());
+    EXPECT_FALSE(fighter->attackRoundForfeitPending()); // one round only
+
+    // A debt the condition outlives is dropped with it.
+    fighter->onInstantAbilityUsed();
+    EXPECT_TRUE(fighter->attackRoundForfeitPending());
+    run(*fighter, 6.1f);
+    EXPECT_FALSE(fighter->attackRoundForfeitPending());
 }
 
 // Skills.

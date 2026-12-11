@@ -589,7 +589,10 @@ AbilityExecResult executeCustomAbility(
             dmg->setSaveFacingCreator(casterPtr);
             foe->applyEffect(dmg, DurationType::Instant);
             removeEffectsBySpellId(*foe, spellId);
-            applyTaggedTempEffect(*foe, casterPtr, spellId, std::make_shared<MovementSpeedDecreaseEffect>(50), 6.0f);
+            // COND-1: one slowed level (-50% at base speed), adding to other sources.
+            if (!foe->plotFlag()) {
+                applyTaggedTempEffect(*foe, casterPtr, spellId, std::make_shared<MovementSpeedDecreaseEffect>(0, 1), 6.0f);
+            }
             applyTaggedTempEffect(*foe, casterPtr, spellId, std::make_shared<AttackDecreaseEffect>(3, AttackBonus::Misc), 6.0f);
             if (auto *coop = game.coop(); coop && coop->isHost()) {
                 coop->onProjectileFired(caster, *foe, false, false);

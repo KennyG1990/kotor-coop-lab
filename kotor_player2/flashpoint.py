@@ -264,6 +264,7 @@ class RaidTelegraphEngine:
         now: float | None = None,
         cost: int = 1,
         push_m: float = 0.0,
+        shocked_sec: float = 0.0,
     ):
         if isinstance(cost, bool) or int(cost) < 1:
             raise ValueError(f'Telegraph cost must be >= 1 (got {cost!r})')
@@ -297,6 +298,7 @@ class RaidTelegraphEngine:
             label=str(label or shape),
             cost=int(cost),
             push_m=push_val,
+            shocked_sec=max(0.0, float(shocked_sec or 0.0)),   # COND-1; 0 leaves the engine's 6 s default
             resolve_at=cur + max(250, int(dur_ms)) / 1000.0,
         )
         try:
@@ -403,6 +405,8 @@ class RaidTelegraphEngine:
             ]
             if rec['effect_kind'] == 'push':
                 resolve_args.append(f"{float(rec.get('push_m') or 0.0):.2f}")
+            elif rec['effect_kind'] == 'shocked' and float(rec.get('shocked_sec') or 0.0) > 0.0:
+                resolve_args.append(f"{float(rec['shocked_sec']):.1f}")   # COND-1: the condition's seconds
             try:
                 res = self.daemon._sandbox_op(*resolve_args)
             except Exception:

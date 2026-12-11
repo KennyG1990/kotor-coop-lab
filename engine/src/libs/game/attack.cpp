@@ -621,6 +621,16 @@ void AttackBuffer::addPhysicalAttacks(const Creature &attacker, const Object &ta
                                       FeatType feat) {
     _feat = feat;
 
+    // COND-1 Shocked: an instant ability spent this round. The swing still
+    // plays, as one forced miss with no damage and nothing triggered by it.
+    if (attacker.consumeAttackRoundForfeit()) {
+        auto weapon = attacker.getEquippedItem(InventorySlots::rightWeapon);
+        _attacks.emplace_back(Source::Main, weapon && weapon->isRanged(), AttackResultType::Miss, 1,
+                              AttackBonusBreakdown {}, 0, false);
+        _attacks.back().fromReaction = true;
+        return;
+    }
+
     int mainHandAttacks = 1 + attacker.modifiedAttacks();
     if (grantsExtraMainHandAttack(feat)) {
         ++mainHandAttacks;

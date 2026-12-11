@@ -2826,6 +2826,13 @@ std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> 
         } else if (part.kind == "fear") {
             ok = fields.size() >= 2 && fields.size() <= 3 &&
                  number(1, 0.0f, 1.0f, 99.0f, part.first) && number(2, 30.0f, 1.0f, 60.0f, part.second);
+        } else if (part.kind == "shocked") {
+            // COND-1: shocked[:<seconds>], default 6 s (two rounds).
+            ok = fields.size() <= 2 && number(1, 6.0f, 0.5f, 60.0f, part.first);
+        } else if (part.kind == "slowed") {
+            // COND-1: slowed:<levels 1..4>[:<seconds>], default 6 s.
+            ok = fields.size() >= 2 && fields.size() <= 3 && number(1, 1.0f, 1.0f, 4.0f, part.first) &&
+                 number(2, 6.0f, 0.5f, 60.0f, part.second);
         } else if (part.kind == "check") {
             // GEARCHECK-1: applies nothing; reports who is protected by the named immunity,
             // or (check:force_resistance:<dc>, the Void check) by Force resistance of at least dc.
@@ -3864,6 +3871,52 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "";
     }
 
+    // COND-1 (#190): put a condition on a player or creature. Nothing calls it
+    // unless a host feature does.
+    if (op == "condition") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox condition <who_or_id> <slowed|shocked> <levels|-> <seconds>";
+        }
+        auto *client = findClient(args[1]);
+        std::shared_ptr<Creature> creature;
+        if (client) {
+            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        } else {
+            int objId = 0;
+            if (parseInt(args[1], objId) && objId > 0) {
+                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+            }
+        }
+        if (!creature || !creature->isRuntimeLive()) {
+            return client ? "that player's character is not here" : "no such player or creature";
+        }
+        const std::string kind = boost::to_lower_copy(args[2]);
+        float seconds = 0.0f;
+        if (!parseFloat(args[4], seconds) || !(seconds > 0.0f) || seconds > 600.0f) {
+            return "coopsandbox condition: invalid seconds (0..600)";
+        }
+        bool applied = false;
+        if (kind == "slowed") {
+            int levels = 0;
+            if (!parseInt(args[3], levels) || levels < 1 || levels > 4) {
+                return "coopsandbox condition: invalid slowed levels (1..4)";
+            }
+            applied = creature->applySlowedLevels(levels, seconds);
+        } else if (kind == "shocked") {
+            applied = creature->applyShocked(seconds);
+        } else {
+            return "coopsandbox condition: unknown condition (slowed, shocked)";
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["applied"] = applied;
+        out["slowedLevel"] = creature->slowedLevel();
+        out["shocked"] = creature->isShocked();
+        out["shockedSeconds"] = creature->shockedSecondsLeft();
+        out["speedFactor"] = creature->getMovementSpeedFactor();
+        return "";
+    }
+
     if (op == "npc_status") {
         if (args.size() < 2) {
             return "Usage: coopsandbox npc_status <obj_id> [versus_id]";
@@ -3892,6 +3945,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["legendaryResist"] = creature->legendaryResistanceLeft();
         out["legendaryResistUsed"] = creature->legendaryResistanceUsed();
         out["debilitated"] = creature->isDebilitated();   // stunned, or held by combat (RAID-3 evidence)
+        out["slowedLevel"] = creature->slowedLevel();      // COND-1
+        out["shocked"] = creature->isShocked();
+        out["speedFactor"] = creature->getMovementSpeedFactor();
         out["faction"] = static_cast<int>(creature->faction());
         // RAID-3: with a second id, whether that creature counts as this one's enemy, which Legendary Resistance needs.
         int versusId = 0;
@@ -5826,8 +5882,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         std::string effectKind = boost::to_lower_copy(args[9]);
         // RAID-3's telegraph engine sends "push" with the metres as one more
         // argument after inner_radius.
-        if (effectKind == "push" && args.size() >= 12) {
-            effectKind += ":" + args[11];
+        if ((effectKind == "push" || effectKind == "shocked") && args.size() >= 12) {
+            effectKind += ":" + args[11]; // COND-1: shocked sends its seconds the same way
         }
         // Effects may be joined with '+', each with ':' parameters (EVENT-2):
         // damage, heal, stun (use amount); venom:<stacks>[:<save_dc>];
@@ -5953,6 +6009,16 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     } else {
                         creature->applyEffect(_game.newEffect<FrightenedEffect>(), DurationType::Temporary, part.second);
                         frightenedNames.push_back(boost::json::value(client.name));
+                    }
+                    hit = true;
+                } else if (part.kind == "shocked") {
+                    if (!creature->isDead()) {
+                        creature->applyShocked(part.first); // COND-1
+                    }
+                    hit = true;
+                } else if (part.kind == "slowed") {
+                    if (!creature->isDead()) {
+                        creature->applySlowedLevels(static_cast<int>(part.first), part.second); // COND-1
                     }
                     hit = true;
                 } else if (part.kind == "check") {
