@@ -3866,7 +3866,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "npc_status") {
         if (args.size() < 2) {
-            return "Usage: coopsandbox npc_status <obj_id>";
+            return "Usage: coopsandbox npc_status <obj_id> [versus_id]";
         }
         int objIdInt = 0;
         if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
@@ -3892,6 +3892,15 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["legendaryResist"] = creature->legendaryResistanceLeft();
         out["legendaryResistUsed"] = creature->legendaryResistanceUsed();
         out["debilitated"] = creature->isDebilitated();   // stunned, or held by combat (RAID-3 evidence)
+        out["faction"] = static_cast<int>(creature->faction());
+        // RAID-3: with a second id, whether that creature counts as this one's enemy, which Legendary Resistance needs.
+        int versusId = 0;
+        if (args.size() >= 3 && parseInt(args[2], versusId) && versusId > 0) {
+            if (auto versus = _game.getObjectById<Creature>(static_cast<uint32_t>(versusId))) {
+                out["versusFaction"] = static_cast<int>(versus->reputationFaction());
+                out["enemyOf"] = _game.services().game.reputes.getIsEnemy(*versus, *creature);
+            }
+        }
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["rounds"] = st.roundCount;
         out["force_casts"] = st.totalForceCasts;

@@ -38,6 +38,7 @@ from kotor_player2.profile import ProfileStore  # noqa: E402
 
 ZONE, NAME = 'tar_m02aa', 'Stunner'
 FORCE_STUN = 46
+JEDI_CONSULAR = 4
 TEMPLATE = 'g_thug01'
 
 
@@ -99,7 +100,11 @@ def main():
             prof.configure({'name': NAME, 'build': {'class_name': 'soldier', 'gender': 'female', 'skill_priority': prio}})
             eng_mod.create_guest(ch, prof.snapshot())
         poc_h._wait_epoch_ready(cluster, ch, ZONE, 'k1', timeout=60.0)
-        gw['host'].cmd(f'coopsandbox set_level {NAME} 50')
+        # A Jedi Consular from level 8, so the caster has a Force pool (a soldier's is 0).
+        for line in (f'coopsandbox set_level {NAME} 8', f'coopsandbox promote_class {NAME} {JEDI_CONSULAR}',
+                     f'coopsandbox set_level {NAME} 50'):
+            gw['host'].cmd(line)
+            _pump(cluster, 0.6)
         _pump(cluster, 1.0)
         daemon = cluster.shards[ZONE]['daemon']
         for cmd in ('clear', 'filter all', 'hide 0'):
@@ -123,13 +128,21 @@ def main():
             res = daemon._sandbox_op('spawn', TEMPLATE, f'{pos[0]:.2f}', f'{pos[1]:.2f}', f'{pos[2]:.2f}', 1, 0)
             mid = int((res or {}).get('id') or 0)
             daemon._sandbox_op('tune_npc', mid, 20000, 0, 'skirmisher', '-', '-', '-', '0.05')   # outlasts the test, barely scratches
+            _pump(cluster, 2.5)   # the client must hold the new object before it can target it
             return mid
 
         def status(mid):
             return daemon._sandbox_op('npc_status', mid) or {}
 
         def cast_and_wait(mid, before_used, timeout=12.0):
-            ch.cmd(f'cooppower {FORCE_STUN} {mid}')
+            for attempt in range(6):
+                try:
+                    ch.cmd(f'cooppower {FORCE_STUN} {mid}')
+                    break
+                except RuntimeError as exc:
+                    if 'no replicated object' not in str(exc) or attempt == 5:
+                        raise
+                    _pump(cluster, 1.0)
             end = time.monotonic() + timeout
             st = status(mid)
             while time.monotonic() < end:
