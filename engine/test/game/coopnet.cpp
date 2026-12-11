@@ -40,6 +40,8 @@
 #include "reone/game/location.h"
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/damageresistance.h"
+#include "reone/game/effect/immunity.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopchat.h"
 #include "reone/game/companionbrain.h"
@@ -8609,6 +8611,57 @@ TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
     EXPECT_EQ("", aoe("circle", 3.0f, "bogus"));
     EXPECT_EQ(0, out.at("hit_count").as_int64());
     EXPECT_EQ(460, alice->currentHitPoints());
+
+    // 7. GEARCHECK-1: check:<kind> applies nothing and splits players by the
+    // immunity; fear, venom and stun respect the player's immunities.
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:mind"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+    EXPECT_EQ(0u, out.at("protected").as_array().size());
+    EXPECT_EQ(460, alice->currentHitPoints());
+    EXPECT_NE("", aoe("circle", 3.0f, "check:telepathy"));
+    EXPECT_NE("", aoe("circle", 3.0f, "check"));
+
+    alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Permanent);
+    alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Fear), DurationType::Permanent);
+    alice->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Poison), DurationType::Permanent);
+    alice->applyEffect(std::make_shared<DamageResistanceEffect>(DamageType::Electrical, 15, 0), DurationType::Permanent);
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:mind"));
+    EXPECT_EQ(1u, out.at("protected").as_array().size());
+    EXPECT_EQ(0u, out.at("unprotected").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "check:stun"));
+    EXPECT_EQ(1u, out.at("unprotected").as_array().size());
+
+    // Fear immunity is a sure save, whatever the DC.
+    ASSERT_EQ("", aoe("circle", 3.0f, "fear:99:30"));
+    EXPECT_EQ(1u, out.at("saved").as_array().size());
+    EXPECT_EQ(0u, out.at("frightened").as_array().size());
+    EXPECT_EQ("fear", out.at("immune").as_object().at("Alice").as_array().at(0).as_string());
+
+    // Poison immunity: the damage lands, the venom does not.
+    const auto poisonsBefore = poisons();
+    ASSERT_EQ("", aoe("circle", 3.0f, "damage+venom:2", 10));
+    EXPECT_EQ(450, alice->currentHitPoints());
+    EXPECT_EQ(poisonsBefore, poisons());
+    EXPECT_FALSE(out.contains("venom"));
+    EXPECT_EQ("poison", out.at("immune").as_object().at("Alice").as_array().at(0).as_string());
+
+    // gear_profile reads it all back; unknown players are refused.
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"gear_profile", "Alice"}, out));
+    const auto &immunities = out.at("immunities").as_array();
+    auto has = [&](const char *name) {
+        return std::any_of(immunities.begin(), immunities.end(), [&](const boost::json::value &v) { return v.as_string() == name; });
+    };
+    EXPECT_TRUE(has("mind"));
+    EXPECT_TRUE(has("fear"));
+    EXPECT_TRUE(has("poison"));
+    EXPECT_FALSE(has("stun"));
+    EXPECT_EQ(15, out.at("damage_resistance").as_object().at("electrical").as_int64());
+    EXPECT_FALSE(out.at("damage_resistance").as_object().contains("fire"));
+    EXPECT_TRUE(out.at("saves").as_object().contains("will"));
+    EXPECT_TRUE(out.contains("force_resistance"));
+    EXPECT_NE("", _session->hostSandboxOp({"gear_profile", "Nobody"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"gear_profile"}, out));
 }
 
 TEST_F(CoopHostileTest, sec1_empty_action_queue_steering_never_crashes_host) {

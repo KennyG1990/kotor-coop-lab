@@ -2730,7 +2730,26 @@ struct AoeEffectPart {
     std::string kind;
     float first {0.0f};
     float second {0.0f};
+    std::string word; // check:<kind>
 };
+
+// GEARCHECK-1: the immunities a boss gear check can ask about.
+static const std::map<std::string, ImmunityType> &gearCheckImmunities() {
+    static const std::map<std::string, ImmunityType> table {
+        {"mind", ImmunityType::MindSpells},
+        {"poison", ImmunityType::Poison},
+        {"disease", ImmunityType::Disease},
+        {"fear", ImmunityType::Fear},
+        {"paralysis", ImmunityType::Paralysis},
+        {"slow", ImmunityType::Slow},
+        {"stun", ImmunityType::Stun},
+        {"sleep", ImmunityType::Sleep},
+        {"knockdown", ImmunityType::Knockdown},
+        {"crit", ImmunityType::CriticalHit},
+        {"death", ImmunityType::Death},
+    };
+    return table;
+}
 
 std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> &parts) {
     static const std::set<std::string> legacy {"damage", "heal", "stun"};
@@ -2769,6 +2788,12 @@ std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> 
         } else if (part.kind == "fear") {
             ok = fields.size() >= 2 && fields.size() <= 3 &&
                  number(1, 0.0f, 1.0f, 99.0f, part.first) && number(2, 30.0f, 1.0f, 60.0f, part.second);
+        } else if (part.kind == "check") {
+            // GEARCHECK-1: applies nothing; reports who is protected by the named immunity.
+            ok = fields.size() == 2 && gearCheckImmunities().count(boost::trim_copy(fields[1])) > 0;
+            if (ok) {
+                part.word = boost::trim_copy(fields[1]);
+            }
         } else if (tokens.size() == 1 && fields.size() == 1) {
             continue; // an unknown single word does nothing, as before
         } else {
@@ -5577,6 +5602,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (std::string err = parseAoeEffects(effectKind, effectParts); !err.empty()) {
             return "coopsandbox aoe_resolve: " + err;
         }
+        std::map<std::string, std::vector<std::string>> immuneTo; // GEARCHECK-1
+        boost::json::array protectedNames;
+        boost::json::array unprotectedNames;
         boost::json::object venomStacks;
         boost::json::array savedNames;
         boost::json::array frightenedNames;
@@ -5626,7 +5654,12 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     }
                     hit = true;
                 } else if (part.kind == "stun") {
-                    creature->clearAllActions(true);
+                    // GEARCHECK-1: Stun immunity keeps the player acting; the damage still lands.
+                    if (creature->hasEffectImmunity(ImmunityType::Stun)) {
+                        immuneTo[client.name].push_back("stun");
+                    } else {
+                        creature->clearAllActions(true);
+                    }
                     if (amount > 0) {
                         creature->damage(amount, nullptr);
                     }
@@ -5637,7 +5670,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     }
                     hit = true;
                 } else if (part.kind == "venom") {
-                    if (!creature->isDead()) {
+                    if (creature->hasEffectImmunity(ImmunityType::Poison)) {
+                        immuneTo[client.name].push_back("poison"); // GEARCHECK-1
+                    } else if (!creature->isDead()) {
                         venomStacks[client.name] = applyKraytVenom(
                             *creature, static_cast<int>(part.first), static_cast<int>(part.second));
                     }
@@ -5662,6 +5697,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     }
                     constexpr int kWillSavingThrow = 3;
                     const int fearDc = static_cast<int>(part.first);
+                    if (creature->hasEffectImmunity(ImmunityType::Fear)) {
+                        // GEARCHECK-1: Fear immunity is a sure save.
+                        immuneTo[client.name].push_back("fear");
+                        savedNames.push_back(boost::json::value(client.name));
+                        hit = true;
+                        continue;
+                    }
                     bool saved = false;
                     try {
                         saved = creature->rollSavingThrow(kWillSavingThrow, fearDc, SavingThrowType::Fear);
@@ -5677,6 +5719,17 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                         frightenedNames.push_back(boost::json::value(client.name));
                     }
                     hit = true;
+                } else if (part.kind == "check") {
+                    if (creature->isDead()) {
+                        continue;
+                    }
+                    auto immunity = gearCheckImmunities().at(part.word);
+                    if (creature->hasEffectImmunity(immunity)) {
+                        protectedNames.push_back(boost::json::value(client.name));
+                    } else {
+                        unprotectedNames.push_back(boost::json::value(client.name));
+                    }
+                    hit = true;
                 }
             }
             if (hit) {
@@ -5687,6 +5740,21 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (!venomStacks.empty()) {
             out["venom"] = std::move(venomStacks);
         }
+        if (!immuneTo.empty()) {
+            boost::json::object immune;
+            for (const auto &[name, kinds] : immuneTo) {
+                boost::json::array list;
+                for (const auto &kind : kinds) {
+                    list.push_back(boost::json::value(kind));
+                }
+                immune[name] = std::move(list);
+            }
+            out["immune"] = std::move(immune);
+        }
+        if (!protectedNames.empty() || !unprotectedNames.empty()) {
+            out["protected"] = std::move(protectedNames);
+            out["unprotected"] = std::move(unprotectedNames);
+        }
         if (!savedNames.empty() || !frightenedNames.empty()) {
             out["saved"] = std::move(savedNames);
             out["frightened"] = std::move(frightenedNames);
@@ -5696,6 +5764,77 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["hit"] = std::move(hitNames);
         out["inside"] = std::move(insideNames);
         out["missed"] = std::move(missedNames);
+        return "";
+    }
+
+    // GEARCHECK-1: what a player's gear and effects protect against, read only.
+    if (op == "gear_profile") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox gear_profile <who_or_id>";
+        }
+        auto *client = findClient(args[1]);
+        std::shared_ptr<Creature> creature;
+        if (client) {
+            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        } else {
+            int objId = 0;
+            if (parseInt(args[1], objId) && objId > 0) {
+                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+            }
+        }
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        boost::json::object saves;
+        try {
+            saves["fortitude"] = creature->getSavingThrow(1);
+            saves["reflex"] = creature->getSavingThrow(2);
+            saves["will"] = creature->getSavingThrow(3);
+        } catch (const std::logic_error &) {
+            // A class table with no saving-throw row for this level: report none rather than fail.
+        }
+        out["saves"] = std::move(saves);
+        boost::json::array immunities;
+        for (const auto &[name, type] : gearCheckImmunities()) {
+            if (creature->hasEffectImmunity(type)) {
+                immunities.push_back(boost::json::value(name));
+            }
+        }
+        out["immunities"] = std::move(immunities);
+        static const std::pair<const char *, DamageType> kTypes[] {
+            {"physical", DamageType::Physical}, {"acid", DamageType::Acid}, {"cold", DamageType::Cold},
+            {"electrical", DamageType::Electrical}, {"fire", DamageType::Fire}, {"sonic", DamageType::Sonic},
+            {"ion", DamageType::Ion}, {"blaster", DamageType::Blaster}, {"dark_side", DamageType::DarkSide},
+            {"light_side", DamageType::LightSide}, {"universal", DamageType::Universal}};
+        boost::json::object resistance;
+        int reduction = 0;
+        for (const EffectInstance *applied : creature->flatEffects()) {
+            if (!applied->hasLiveRuntimeSource()) {
+                continue;
+            }
+            if (applied->type() == EffectType::DamageResistance) {
+                int flags = applied->integerParameter(0);
+                int amount = applied->integerParameter(1);
+                for (const auto &[name, type] : kTypes) {
+                    if ((flags & static_cast<int>(type)) == 0) {
+                        continue;
+                    }
+                    auto it = resistance.find(name);
+                    int now = it == resistance.end() ? 0 : static_cast<int>(it->value().as_int64());
+                    if (amount > now) {
+                        resistance[name] = amount;
+                    }
+                }
+            } else if (applied->type() == EffectType::DamageReduction) {
+                reduction = std::max(reduction, applied->integerParameter(0));
+            }
+        }
+        out["damage_resistance"] = std::move(resistance);
+        out["damage_reduction"] = reduction;
+        out["force_resistance"] = creature->getForceResistance();
+        out["dead"] = creature->isDead();
         return "";
     }
 
