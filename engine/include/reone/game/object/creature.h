@@ -815,6 +815,8 @@ public:
     bool removeChargePool(const std::string &id);
     const sw5e::ChargePool *chargePool(const std::string &id) const;
     const std::vector<sw5e::ChargePool> &chargePools() const { return _chargePools; }
+    /** Restore pools as saved: invalid entries are dropped, current is clamped to max. */
+    void setChargePools(const std::vector<sw5e::ChargePool> &pools);
 
     // Wave 2 COMBAT-1 & FORCE-1 state
     float abilityCooldownRemaining(int spellId) const;

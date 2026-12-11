@@ -2596,6 +2596,36 @@ TEST_F(CoopFreeSessionTest, a_guest_leaves_for_conversations_and_comes_back_with
     EXPECT_EQ(5000, static_cast<int>(back->xp()));
 }
 
+TEST_F(CoopFreeSessionTest, a_guest_keeps_its_spent_charge_pools_when_it_leaves_and_comes_back) {
+    join(sampleGuest());
+    tick();
+    uint32_t first = guestId();
+    ASSERT_NE(0u, first);
+    auto creature = _game->getObjectById<Creature>(first);
+    creature->setChargePool("superiority", 4, sw5e::RestKind::Short, 0);
+    creature->setChargePool("luck", 3, sw5e::RestKind::Long, 2);
+    ASSERT_TRUE(creature->spendCharge("superiority", 3));
+    ASSERT_TRUE(creature->spendCharge("luck", 3));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, guestId());
+    auto saved = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(saved.empty());
+    ASSERT_EQ(2u, saved.back().chargePools.size());
+    EXPECT_EQ(1, saved.back().chargePools[0].current);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    auto back = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(back);
+    ASSERT_TRUE(back->chargePool("superiority"));
+    EXPECT_EQ(1, back->chargePool("superiority")->current) << "leaving and coming back does not refill a pool";
+    EXPECT_EQ(sw5e::RestKind::Short, back->chargePool("superiority")->refill);
+    ASSERT_TRUE(back->chargePool("luck"));
+    EXPECT_EQ(0, back->chargePool("luck")->current);
+    EXPECT_EQ(2, back->chargePool("luck")->refillAmount);
+}
+
 TEST_F(CoopFreeSessionTest, a_host_that_asks_holds_a_guest_until_accepted) {
     _session.reset();
     _game->setCoopSession(nullptr);

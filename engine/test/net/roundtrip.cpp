@@ -1325,6 +1325,50 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ(map.notes, mapBack.notes);
 }
 
+TEST(NetRoundTrip, guest_charge_pools_roundtrip_and_bounds) {
+    GuestCharacter g;
+    g.name = "Alice";
+    g.classes = {{1, 1}};
+    // Without pools the record is unchanged: no tag 4.
+    auto plain = encode(g);
+    g.chargePools = {GuestChargePool {"superiority", 4, 1, 0, 0}, GuestChargePool {"luck", 3, 3, 1, 2}};
+    auto bytes = encode(g);
+    EXPECT_GT(bytes.size(), plain.size());
+    GuestCharacter back;
+    ASSERT_TRUE(decode(bytes, back));
+    ASSERT_EQ(2u, back.chargePools.size());
+    EXPECT_EQ("superiority", back.chargePools[0].id);
+    EXPECT_EQ(4, back.chargePools[0].max);
+    EXPECT_EQ(1, back.chargePools[0].current);
+    EXPECT_EQ(0, back.chargePools[0].refill);
+    EXPECT_EQ(2, back.chargePools[1].amount);
+    EXPECT_EQ(bytes, encode(back));
+    GuestCharacter none;
+    ASSERT_TRUE(decode(plain, none));
+    EXPECT_TRUE(none.chargePools.empty());
+
+    // Bad pools are refused.
+    auto refused = [&](GuestChargePool pool) {
+        GuestCharacter bad = g;
+        bad.chargePools = {pool};
+        GuestCharacter out;
+        return !decode(encode(bad), out);
+    };
+    EXPECT_TRUE(refused(GuestChargePool {"", 4, 1, 0, 0}));
+    EXPECT_TRUE(refused(GuestChargePool {"x", 0, 0, 0, 0}));
+    EXPECT_TRUE(refused(GuestChargePool {"x", 100, 0, 0, 0}));
+    EXPECT_TRUE(refused(GuestChargePool {"x", 4, 5, 0, 0}));
+    EXPECT_TRUE(refused(GuestChargePool {"x", 4, 1, 2, 0}));
+    EXPECT_TRUE(refused(GuestChargePool {"x", 4, 1, 0, 100}));
+    EXPECT_TRUE(refused(GuestChargePool {std::string(33, 'a'), 4, 1, 0, 0}));
+    // At most 16 pools are written.
+    GuestCharacter many = g;
+    many.chargePools.assign(20, GuestChargePool {"p", 2, 2, 1, 0});
+    GuestCharacter manyBack;
+    ASSERT_TRUE(decode(encode(many), manyBack));
+    EXPECT_EQ(kMaxGuestChargePools, manyBack.chargePools.size());
+}
+
 TEST(NetRoundTrip, entity_look_species_and_good_evil_roundtrip_and_bounds) {
     // Default EntityLook (empty species, neutral 50 goodEvil) keeps slot count without 0x80 bit.
     Snapshot base;

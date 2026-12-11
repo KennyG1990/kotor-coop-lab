@@ -1201,6 +1201,21 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
         // K2 systems merge: the active Force form, as K2 saves name it.
         put(*result, Gff::Field::newInt("CurrentForm", creature._activeForm));
     }
+    if (!creature._chargePools.empty()) {
+        // COMBAT-2: charge pools, so loading a save does not refill them.
+        std::vector<std::shared_ptr<Gff>> pools;
+        for (const auto &pool : creature._chargePools) {
+            pools.push_back(Gff::Builder()
+                                .type(0)
+                                .field(Gff::Field::newCExoString("Id", pool.id))
+                                .field(Gff::Field::newByte("Max", static_cast<uint8_t>(pool.max)))
+                                .field(Gff::Field::newByte("Current", static_cast<uint8_t>(pool.current)))
+                                .field(Gff::Field::newByte("Refill", pool.refill == sw5e::RestKind::Short ? 0 : 1))
+                                .field(Gff::Field::newByte("Amount", static_cast<uint8_t>(pool.refillAmount)))
+                                .build());
+        }
+        put(*result, Gff::Field::newList("COOPChargePools", std::move(pools)));
+    }
     put(*result, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));
     put(*result, Gff::Field::newByte("SubraceIndex", static_cast<uint8_t>(creature._subrace)));
     put(*result, Gff::Field::newByte("Disarmable", creature._disarmable));

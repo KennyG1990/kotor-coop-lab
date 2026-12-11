@@ -633,6 +633,14 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setMaxHitPoints(guest.baseHp);
         int maximum = creature->maxHitPoints();
         creature->setCurrentHitPoints(guest.currentHp > 0 ? std::min<int>(guest.currentHp, maximum) : maximum);
+        if (!guest.chargePools.empty()) {
+            std::vector<sw5e::ChargePool> pools;
+            for (const auto &pool : guest.chargePools) {
+                pools.push_back(sw5e::ChargePool {pool.id, pool.max, pool.current,
+                                                  pool.refill == 0 ? sw5e::RestKind::Short : sw5e::RestKind::Long, pool.amount});
+            }
+            creature->setChargePools(pools);
+        }
         creature->addBaseForcePoints(guest.baseFp);
         creature->setCurrentForcePoints(creature->maxForcePoints());
         creature->setXP(guest.xp);
@@ -732,6 +740,18 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         guest.currentHp = creature->isDead() ? 1 : static_cast<int16_t>(std::clamp(creature->currentHitPoints(), 1, 32767));
         guest.baseFp = static_cast<int16_t>(std::clamp(creature->forcePoints(), 0, 32767));
         guest.goodEvil = static_cast<uint8_t>(creature->goodEvil());
+        // COMBAT-2: pools ride in the record, so a reconnect does not refill them.
+        guest.chargePools.clear();
+        for (const auto &pool : creature->chargePools()) {
+            if (guest.chargePools.size() >= net::kMaxGuestChargePools) {
+                break;
+            }
+            guest.chargePools.push_back(net::GuestChargePool {
+                pool.id, static_cast<uint8_t>(std::clamp(pool.max, 1, 99)),
+                static_cast<uint8_t>(std::clamp(pool.current, 0, pool.max)),
+                static_cast<uint8_t>(pool.refill == sw5e::RestKind::Short ? 0 : 1),
+                static_cast<uint8_t>(std::clamp(pool.refillAmount, 0, 99))});
+        }
         const auto &sp = creature->speciesLook();
         if (!sp.empty()) {
             guest.species.speciesId = sp.speciesId;

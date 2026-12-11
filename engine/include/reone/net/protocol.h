@@ -793,6 +793,17 @@ struct GuestItem {
  * the guest's machine in this same encoding. The host checks it on join and
  * sends it back as it changes, so the guest's file stays current.
  */
+/** COMBAT-2: a guest's charge pool (superiority dice, luck points...), kept across reconnects. */
+struct GuestChargePool {
+    std::string id;
+    uint8_t max {0};
+    uint8_t current {0};
+    uint8_t refill {1}; // 0 short rest, 1 long rest
+    uint8_t amount {0}; // 0 refills to max
+};
+
+constexpr size_t kMaxGuestChargePools = 16;
+
 struct GuestCharacter {
     std::string name;
     int32_t appearance {0};
@@ -813,6 +824,7 @@ struct GuestCharacter {
     int32_t components {0}; // crafting material this guest holds (Free Mode: not the party's)
     int32_t chemicals {0};
     SpeciesLookData species;
+    std::vector<GuestChargePool> chargePools; // tag 4, written only when there are any
 };
 
 struct StoreEntry {

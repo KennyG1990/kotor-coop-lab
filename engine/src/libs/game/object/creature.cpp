@@ -7258,6 +7258,23 @@ void Creature::deserializeAll(
     gff.readInt(_activeForm, "CurrentForm");
     gff.readFloat(_challengeRating, "ChallengeRating");
     gff.readDword(_xp, "Experience");
+    // COMBAT-2: charge pools a save carries (absent from blueprints and retail saves).
+    {
+        std::vector<sw5e::ChargePool> pools;
+        for (const auto &entry : gff.getList("COOPChargePools")) {
+            if (!entry) {
+                continue;
+            }
+            sw5e::ChargePool pool;
+            pool.id = entry->getString("Id");
+            pool.max = static_cast<int>(entry->getUint("Max"));
+            pool.current = static_cast<int>(entry->getUint("Current"));
+            pool.refill = entry->getUint("Refill") == 0 ? sw5e::RestKind::Short : sw5e::RestKind::Long;
+            pool.refillAmount = static_cast<int>(entry->getUint("Amount"));
+            pools.push_back(std::move(pool));
+        }
+        setChargePools(pools);
+    }
 
     gff.readResRef(_onNotice, "ScriptOnNotice");
     gff.readResRef(_onSpellAt, "ScriptSpellAt");
@@ -7913,6 +7930,19 @@ bool Creature::removeChargePool(const std::string &id) {
     }
     _chargePools.erase(it);
     return true;
+}
+
+void Creature::setChargePools(const std::vector<sw5e::ChargePool> &pools) {
+    _chargePools.clear();
+    for (const auto &pool : pools) {
+        if (pool.id.empty() || pool.id.size() > 32 || pool.max < 1 || pool.max > 99 || chargePool(pool.id)) {
+            continue;
+        }
+        sw5e::ChargePool kept = pool;
+        kept.current = std::clamp(pool.current, 0, pool.max);
+        kept.refillAmount = std::clamp(pool.refillAmount, 0, 99);
+        _chargePools.push_back(std::move(kept));
+    }
 }
 
 const sw5e::ChargePool *Creature::chargePool(const std::string &id) const {

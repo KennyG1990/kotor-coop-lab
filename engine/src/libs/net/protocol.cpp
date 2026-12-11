@@ -1999,6 +1999,21 @@ std::vector<uint8_t> encode(const GuestCharacter &m) {
         w.u8(m.species.skinVariant);
         w.u8(m.species.accentVariant);
     }
+    if (!m.chargePools.empty()) {
+        // COMBAT-2: charge pools. Only characters that have one carry this, so
+        // every other record is unchanged.
+        size_t count = std::min(m.chargePools.size(), kMaxGuestChargePools);
+        w.u8(4);
+        w.u8(static_cast<uint8_t>(count));
+        for (size_t i = 0; i < count; ++i) {
+            const auto &pool = m.chargePools[i];
+            w.str(pool.id);
+            w.u8(pool.max);
+            w.u8(pool.current);
+            w.u8(pool.refill);
+            w.u8(pool.amount);
+        }
+    }
     return w.take();
 }
 
@@ -2088,6 +2103,7 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
         }
         bool sawCraft = false;
         bool sawSpecies = false;
+        bool sawPools = false;
         while (r.ok() && r.remaining() > 0) {
             uint8_t tag = r.u8();
             if (tag == 2 && !sawCraft) {
@@ -2128,6 +2144,25 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
                 if (!r.ok() || !validSpeciesToken(out.species.speciesId, false) ||
                     !validSpeciesToken(out.species.headResRef, true)) {
                     return false;
+                }
+            } else if (tag == 4 && !sawPools) {
+                sawPools = true;
+                uint8_t count = r.u8();
+                if (!r.ok() || count == 0 || count > kMaxGuestChargePools) {
+                    return false;
+                }
+                for (uint8_t i = 0; i < count; ++i) {
+                    GuestChargePool pool;
+                    pool.id = r.str();
+                    pool.max = r.u8();
+                    pool.current = r.u8();
+                    pool.refill = r.u8();
+                    pool.amount = r.u8();
+                    if (!r.ok() || pool.id.empty() || pool.id.size() > 32 || !validText(pool.id) || pool.max == 0 ||
+                        pool.max > 99 || pool.current > pool.max || pool.refill > 1 || pool.amount > 99) {
+                        return false;
+                    }
+                    out.chargePools.push_back(std::move(pool));
                 }
             } else {
                 return false;
