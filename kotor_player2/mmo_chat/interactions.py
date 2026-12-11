@@ -263,8 +263,8 @@ class InteractionsMixin:
                     'text': 'Your wounds are bathed in medicinal Kolto (+100% HP restored).\n\nSelect a medical or alignment service:',
                     'rows': [
                         '1. Requisition Medpac & Crystal (200 cr)',
-                        '2. Pledge Light Side (Safe Until !pvp align)',
-                        '3. Embrace Dark Side (Safe Until !pvp align)',
+                        '2. Pledge Light Side (Safe Until PvP Toggled)',
+                        '3. Embrace Dark Side (Safe Until PvP Toggled)',
                         '4. Stand Neutral (Defensive Only)',
                     ],
                     'back': 'Close',
@@ -514,7 +514,7 @@ class InteractionsMixin:
                             f'1. Invite {tname[:20]} to Party',
                             '2. Toggle PvP FFA Flag',
                             '3. Accept Pending Party Invite',
-                            '4. Toggle Alignment PvP (!pvp align)',
+                            '4. Toggle Alignment PvP',
                         ],
                         'back': 'Close',
                     }

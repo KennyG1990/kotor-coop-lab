@@ -199,7 +199,7 @@ class HarvestersMixin:
             self._load_unlocked()
             rec = self._ensure_crafter_unlocked(pname)
             if int(rec.get('harvester_deeds') or 0) < 1:
-                return False, f"[HARVESTER] {pname}: no Harvester Deeds held. Buy one first with '!harvester buy'.", None
+                return False, f"[HARVESTER] {pname}: no Harvester Deeds held.", None
 
             harvs = self.data['harvesters']
             owned = [h for h in harvs if str(h.get('owner') or '').lower() == pname.lower()]
@@ -253,7 +253,7 @@ class HarvestersMixin:
         return (
             True,
             f"[HARVESTER] {pname} deployed {MATERIAL_FAMILIES[req_fam]['short']} Extractor [{hid}] on {planet} "
-            f"(1 starter cycle loaded; use '!harvester fuel {hid}' for +{HARVESTER_FUEL_CYCLES} cycles).",
+            f"(1 starter cycle loaded; fuel it at the extractor for +{HARVESTER_FUEL_CYCLES} cycles).",
             dict(hrec),
         )
 

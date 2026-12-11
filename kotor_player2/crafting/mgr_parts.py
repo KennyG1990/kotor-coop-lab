@@ -48,7 +48,7 @@ class PartsMixin:
                 rec['salvage_cores'][core_tier] = have_cores - 1
             rec['transponder_keys'][rkey] = int(rec['transponder_keys'].get(rkey) or 0) + 1
             self._save_unlocked()
-        return True, f"[TRANSPONDER KEY CRAFTED] {pname} forged {spec['key_name']}! Use '!attune use {rkey}' to bind."
+        return True, f"[TRANSPONDER KEY CRAFTED] {pname} forged {spec['key_name']}! Bind it from the Comlink's raid attunement screen."
 
     def craft_subcomponent(
         self,

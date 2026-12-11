@@ -142,7 +142,7 @@ class RepairMixin:
         tref = econ._target_ref(guest_entry, pname)
         q = str(query or '').strip()
         if not q:
-            return False, f"{pname}: specify item name, resref, or craft_id ('!re <item>')."
+            return False, f"{pname}: specify item name, resref, or craft_id."
 
         try:
             _, items = econ.inspect_inventory(daemon, guest_entry, pname)
@@ -170,7 +170,7 @@ class RepairMixin:
                     and str(it.get('resref') or '').strip().lower() == q.lower()
                     for it in unequipped
                 ):
-                    return False, f"{pname}: specify the exact craft_id (e.g. '!re cr00001') to dismantle forged gear."
+                    return False, f"{pname}: specify the exact craft_id to dismantle forged gear."
                 else:
                     return False, f'{pname}: {reason}.'
 

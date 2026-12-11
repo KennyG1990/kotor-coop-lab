@@ -196,7 +196,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             npc_names = {daemon.quest_broker['name']} | {r['name'] for r in daemon.hub_legends.values()}
             self.assertTrue(any(n in said for n in npc_names))
             self.assertTrue(
-                any(off['title'] in said for off in daemon.board_offers) or '!jobs' in said
+                any(off['title'] in said for off in daemon.board_offers) or 'job board' in said.lower()
             )
 
     def test_murder_mystery_end_to_end_negative_evidence_guard_conviction_bribe_and_false_accuse(self):

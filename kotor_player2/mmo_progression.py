@@ -311,7 +311,7 @@ class ProgressionAndQuestsMixin:
             conflicts = factions_mod.check_join_conflicts(spec_order, prec.get('affiliations') or ())
             if conflicts:
                 rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
-                self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec_order.name} while allied with {rnames}. Use '!leave <faction>' first.")
+                self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec_order.name} while allied with {rnames}.")
                 return dict(accepted=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
         if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
             self._say(f"{gname}: committed non-Force {prec.get('rank') or prec.get('class_key')} builds cannot awaken to the Force.")
@@ -463,7 +463,7 @@ class ProgressionAndQuestsMixin:
         conflicts = factions_mod.check_join_conflicts(spec, affs)
         if conflicts:
             rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
-            self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec.name} while allied with {rnames}. Use '!leave <faction>' first.")
+            self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec.name} while allied with {rnames}.")
             return dict(joined=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
 
         if spec.faction_id == 'mandalorians' and prec.get('awakened'):
@@ -526,7 +526,7 @@ class ProgressionAndQuestsMixin:
         conflicts = factions_mod.check_join_conflicts(spec, affs)
         if conflicts:
             rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
-            self._say(f"[RIVAL CONFLICT] {gname}: cannot begin {spec.name} induction while allied with {rnames}. Use '!leave <faction>' first.")
+            self._say(f"[RIVAL CONFLICT] {gname}: cannot begin {spec.name} induction while allied with {rnames}.")
             return dict(started=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
 
         if fid == 'mandalorians' and prec.get('awakened'):
@@ -729,7 +729,7 @@ class ProgressionAndQuestsMixin:
 
         spec = self._default_player_faction(prec, raw_faction)
         if spec is None:
-            self._say(f"{gname}: earn induction at a Faction HQ Recruiter (see '!factions') before taking faction contracts.")
+            self._say(f"{gname}: earn induction at a Faction HQ Recruiter before taking faction contracts.")
             return dict(assigned=False, reason='no_faction')
         if spec.faction_id not in (prec.get('affiliations') or ()):
             hq_z = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
@@ -765,7 +765,7 @@ class ProgressionAndQuestsMixin:
         prec = self._ensure_player(gname, mark_dirty=True)
         spec = self._default_player_faction(prec, raw_faction)
         if spec is None:
-            self._say(f"{gname}: earn faction induction at an HQ recruiter ('!factions') to uncover secret missions.")
+            self._say(f"{gname}: earn faction induction at an HQ recruiter to uncover secret missions.")
             return dict(accepted=False, reason='no_faction')
         fid = spec.faction_id
         if fid not in (prec.get('affiliations') or ()):
@@ -789,7 +789,7 @@ class ProgressionAndQuestsMixin:
         spawn_pt = (float(gpos[0]) + 4.2, float(gpos[1]) + 2.0, float(gpos[2]))
         res = self._spawn_hostile_creature((hq.target_tpl, 'g_darkjedi01', 'g_mandalor01'), spawn_pt, tier='champion', allow_near_hub=True)
         if not res:
-            self._say(f"{gname}: covert grounds unsettled — retry '!hidden {fid}' in a moment.")
+            self._say(f"{gname}: covert grounds unsettled — try again in a moment.")
             return dict(accepted=False, reason='spawn_failed')
         cid, _tpl, _hp = res
         self.hidden_spawns[gname] = dict(
@@ -1156,7 +1156,7 @@ class ProgressionAndQuestsMixin:
             if fid in (prec.get('affiliations') or ()):
                 self._sync_faction_rank_and_perks(guest_entry, spec, prec)
                 self._save_players()
-            self._say(f"[{legend_rec['name']}] {spec.name} Armory ({rtitle}): {len(perks)} rank tier(s) active. Try '!perks' or '!rep'.")
+            self._say(f"[{legend_rec['name']}] {spec.name} Armory ({rtitle}): {len(perks)} rank tier(s) active.")
             return dict(quartermaster=True, faction=fid, tiers=len(perks))
         return None
 
@@ -1775,7 +1775,7 @@ class ProgressionAndQuestsMixin:
             return False
         active_incomplete = [q for q in quests if not q.get('completed')]
         if len(active_incomplete) >= 3:
-            self._say(f"{pname}: max 3 active dynamic contracts — finish or !abandon one first.")
+            self._say(f"{pname}: max 3 active dynamic contracts — finish one first.")
             return False
         in_use = bool(orig_qid and orig_qid in self.dq_spawns)
         if not in_use and orig_qid:

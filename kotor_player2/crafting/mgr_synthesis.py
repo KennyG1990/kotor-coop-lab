@@ -143,7 +143,7 @@ class SynthesisMixin:
                     req_specs = ' or '.join(self._matching_specs_for_frame(fkey) or ['matching profession'])
                     return False, (
                         f"{pname}: forging BoP {RAID_CATALYSTS[cat]['name']} ({frame['name']}) "
-                        f"requires {req_specs} specialization. Post a Work Order ('!craft order post ...') or learn it ('!craft spec')."
+                        f"requires {req_specs} specialization. Learn it at a workbench first."
                     ), None
 
             ess = (essence_id or '').strip().lower() or None
@@ -590,6 +590,6 @@ class SynthesisMixin:
             delivery_note = 'delivered live' if (daemon is not None and delivered_live) else 'queued for login collection'
             return True, (
                 f"[WORK ORDER] {pname} completed {wo_id}: {custom_name} ({craft_id}, Q{quality}, {tier}, "
-                f"BoP -> {recipient}, {delivery_note})! Collect {order['fee']} cr payout via '!craft order collect'."
+                f"BoP -> {recipient}, {delivery_note})! Collect the {order['fee']} cr payout at a workbench."
             ), ledger_entry
         return True, f"[FORGED] {pname} crafted {custom_name} ({craft_id}, Q{quality}, {tier}) — {len(props)} stats!", ledger_entry

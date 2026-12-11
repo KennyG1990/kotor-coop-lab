@@ -244,8 +244,8 @@ def open_work_orders_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bo
         ))
         callbacks.append(lambda oid=o['order_id']: _claim(oid))
     if not rows:
-        rows.append('1. No Open Work Orders (!craft order post ...)')
-        callbacks.append(lambda: daemon._say(f"{pname}: Post a commission via '!craft order post <frame> <catalyst> <fee>'"))
+        rows.append('1. No Open Work Orders')
+        callbacks.append(lambda: daemon._say(f"{pname}: no open work orders right now."))
 
     rows.append(settings_page._clip_utf8(f"{len(rows)+1}. Collect Rewards (Items:{p_items} Pay:{p_pay}cr)", 64))
     callbacks.append(_collect)
@@ -257,7 +257,7 @@ def open_work_orders_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bo
         'title': 'BOP WORK ORDER ESCROW',
         'text': settings_page._clip_utf8(
             f"{pname} | Open Orders: {len(orders)} | Pending Items: {p_items} | Payout: {p_pay} cr\n"
-            f"Use '!craft order post <frame> <catalyst> <fee>' to commission a Specialist.",
+            "Posted commissions appear here.",
             2000,
         ),
         'rows': rows,
@@ -289,8 +289,7 @@ def open_biochem_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'button': 'Biochem',
         'title': 'BIO-CHEM & ORDNANCE LAB',
         'text': settings_page._clip_utf8(
-            f"{pname} | T1 open to all, T2 requires Biochem spec. Or use '!craft chem <recipe>' "
-            f"(also hyper_alacrity, hyper_strength, hyper_stamina, frag_grenade, thermal_detonator).",
+            f"{pname} | T1 open to all, T2 requires Biochem spec.",
             2000,
         ),
         'rows': rows,
@@ -581,7 +580,7 @@ def open_reforge_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int
                     rows.append(settings_page._clip_utf8(f"{idx}. {rcid} (Need Essence)", 64))
                     actions.append(
                         lambda kcid=rcid, p=pname: daemon._say(
-                            f"{p}: extract a compatible Essence via '!re <item>' to reforge {kcid}."
+                            f"{p}: you need a compatible Essence to reforge {kcid}."
                         )
                     )
             lines.append(f"{idx}. {led.get('name', rcid)} [{rcid}]")
@@ -760,7 +759,7 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
         'title': 'MASTER WORKBENCH // SYNTHESIS',
         'text': settings_page._clip_utf8(
             f'{pname} | Specs:{len(specs)}/{MAX_SPECIALIZATIONS} Mats:{mat_cnt} Parts:{sub_cnt} Kits:{kits}\n'
-            f'Choose station module or !craft help in chat:',
+            'Choose a station module:',
             2000,
         ),
         'rows': [

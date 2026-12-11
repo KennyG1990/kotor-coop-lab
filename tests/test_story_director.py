@@ -245,9 +245,9 @@ class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
             self.assertEqual(out_offer['applied_action'], 'offer_storylet')
             self.assertLessEqual(len(line_offer), 180)
             self.assertLessEqual(len(line_offer.encode('utf-8')), 200)
-            self.assertIn('!jobs accept 1', line_offer)
+            self.assertIn('job board #1', line_offer)
 
-            # Case 2: verbose quest-inquiry with proposed_action='none' still retains '!jobs' or an exact offer title
+            # Case 2: verbose quest-inquiry with proposed_action='none' still points at the job board or names an offer
             out_none = story_mod.validate_and_apply_pdva(
                 daemon, broker_rec, 'DarthVex', guest,
                 dict(reply=verbose_reply, npc_bark='', proposed_action='none', offer_index=-1, mood='cautious'),
@@ -257,8 +257,8 @@ class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
             self.assertLessEqual(len(line_none), 180)
             self.assertLessEqual(len(line_none.encode('utf-8')), 200)
             self.assertTrue(
-                '!jobs' in line_none or any(off['title'] in line_none for off in daemon.board_offers),
-                f'Expected !jobs or offer title in {line_none!r}',
+                'job board' in line_none.lower() or any(off['title'] in line_none for off in daemon.board_offers),
+                f'Expected the job board or an offer title in {line_none!r}',
             )
             router.shutdown(wait=False)
 

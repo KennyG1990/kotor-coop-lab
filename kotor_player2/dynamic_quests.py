@@ -1280,7 +1280,7 @@ def build_deterministic_quest(zone_spec, archetype: str, *, player_level: int = 
                     target_count=2, zone_id=zone_spec.zone_id, meta=dict(prop_role='murder_forensics')),
         _make_stage(1, 'talk_npc', 'Question suspects & check alibis',
                     target_count=1, zone_id=zone_spec.zone_id, meta=dict(role='murder_suspects')),
-        _make_stage(2, 'moral_choice_nexus', 'Deliver binding Arbitration Verdict (!verdict or suspect menu)',
+        _make_stage(2, 'moral_choice_nexus', 'Deliver binding Arbitration Verdict (suspect menu)',
                     zone_id=zone_spec.zone_id, meta=dict(role='murder_verdict')),
     ]
     return dict(
@@ -1464,7 +1464,7 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
     if top_offer is not None:
         fallback_reply = (
             _clip(f"{npc_name}: '{top_offer['title']}' needs doing ({top_offer['briefing']})", 132)
-            + ' Use !jobs.'
+            + ' Check the job board.'
         )
         fallback_idx = next((i for i, o in enumerate(board_offers) if o['qid'] == top_offer['qid']), 0)
     else:
@@ -1513,8 +1513,8 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
         if not (-1 <= idx < len(board_offers or ())):
             idx = fallback_idx
         reply_text = _clip(str(res.get('reply') or '').strip(), 145)
-        if board_offers and ('!jobs' not in reply_text) and not any(str(o.get('title') or '') in reply_text for o in board_offers):
-            suffix = ' (Use !jobs)'
+        if board_offers and ('job board' not in reply_text.lower()) and not any(str(o.get('title') or '') in reply_text for o in board_offers):
+            suffix = ' (job board)'
             reply_text = _clip(reply_text, 145 - len(suffix)) + suffix
         return dict(reply=reply_text, suggested_offer_index=idx)
     except Exception:

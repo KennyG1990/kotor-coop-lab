@@ -345,7 +345,7 @@ class SandboxAiRouter:
         fallback = dict(
             reply=(
                 f"{zone_label} stays restless, {player_name} ({player_rank}, Lv {player_level}). "
-                f"Speak to faction recruiters at their HQs, inspect '!jobs', or check '!story' to forge your path."
+                f"Speak to faction recruiters at their HQs, or check the job board, to forge your path."
             ),
             quest_kind='hunt_camp' if ('bounty' in str(npc_role) or 'officer' in str(npc_role)) else 'none',
             quest_title='Thin the Perimeter Hostiles' if ('bounty' in str(npc_role) or 'officer' in str(npc_role)) else '',
@@ -365,7 +365,7 @@ class SandboxAiRouter:
         sys_prompt = (
             f"You are NPC ({npc_role}) on {zone_label} in Star Wars KotOR Persistent Galaxy Server. "
             f"Addressing {player_name} (Rank: {player_rank}, Level {player_level}; Jedi/Sith Force Trial unlock is Lv {self.config.jedi_unlock_level}). "
-            f"Never claim instant '!join' chat shortcuts; direct hopefuls to HQ faction recruiters for lore induction. "
+            f"Never mention chat commands; direct hopefuls to HQ faction recruiters for lore induction. "
             f"Reply in 1-2 crisp in-universe sentences. Only assign quest_kind 'hunt_camp' or 'slay_champion' if asked for work."
         )
         try:
@@ -449,7 +449,7 @@ class SandboxAiRouter:
             f"ACTIVE QUESTS:\n{active_lines}\nAVAILABLE OFFERS HERE:\n{offer_lines}\n"
             f"RULES: Reply in 1-2 vivid in-character KotOR sentences matching exact deeds/alignment/faction state. "
             f"FIRST-PERSON SPOKEN DIALOGUE ONLY (no third-person narration or *actions*, max 135 chars). "
-            f"NEVER claim the player joined via '!join' or invent quests outside ACTIVE/AVAILABLE. "
+            f"NEVER mention chat commands or invent quests outside ACTIVE/AVAILABLE. "
             f"Pick `proposed_action` strictly from the enum; validator will reject impossible actions."
         )
         allowed, cap_reason = self.allow_llm_call('npc')

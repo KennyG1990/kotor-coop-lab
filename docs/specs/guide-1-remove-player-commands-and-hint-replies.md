@@ -6,8 +6,8 @@ milestone: v0.9.0-mmo-pillars
 status: In Progress
 labels: ux, immersion, multiplayer, cleanup, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/mmo_chat/dispatch.py, kotor-coop/kotor_player2/mmo_server/config.py, kotor-coop/kotor_player2/crafting/commands.py, kotor-coop/kotor_player2/world_director/world_events.py, kotor-coop/tests; Ken's requests, 2026-12-10 (#246)
-commits: (pending)
-validation: Pending
+commits: cc1f751 (dispatcher, switch, tests), stage 2 (player-facing text)
+validation: Partial (pytest 2,303 passed, 3 known CRLF failures; hidden-game typed-command run pending)
 ---
 
 # [GUIDE-1] Remove the Player `!` Commands, the Host Switch and the Hint Replies
@@ -56,6 +56,15 @@ A player who types one gets a hint reply ("use a workbench"). That reply is itse
 - Whispers, replies and ops chat still route to the right players.
 - A server config file that still contains `allow_player_chat_commands` loads without error, and the key is ignored.
 - A player typing `!settime` or `!spawn` changes nothing and gets no reply; an admin's still works.
+
+## Gaps found (2026-12-10)
+
+These features had only a typed command. Their code stays, and GUIDE-2/3 give each a way in through the world (full list with file references on #263):
+- guilds, player-to-player trade, player vendor deeds and deploying;
+- crafting work-order posting, schematic learning, salvage, transponder keys, biochem beyond the featured recipes, survey, reverse engineering, repair, harvester deeds, deploying and status;
+- ops groups, party rally, PvP peace on demand, leaving a faction, prestige classes;
+- unstuck outside hubs, abandoning quests, resting with a medpac, death-recap replay, taunt outside hubs;
+- free-form lieutenant talk and personality; RCON set-time and spawn.
 
 ## Validation
 

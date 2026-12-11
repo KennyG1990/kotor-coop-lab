@@ -341,8 +341,8 @@ def can_spaceport_board_hull(
     planet_lbl = _planet_label_for_zone(orbit)
     return False, (
         f"[ORBITAL STAGING] {hull.name} is staged over {planet_lbl} ({orbit}). "
-        f"Board your Ebon Hawk ('!ship board ebon') to shuttle aboard, stage it here ('!ship stage {hull.key} {cur_z}'), "
-        f"or hire a Flagship Captain ('!ship crew hire captain')."
+        f"Board your Ebon Hawk to shuttle aboard, stage it here from the Comlink's fleet screen, "
+        f"or hire a Flagship Captain."
     )
 
 
@@ -393,7 +393,7 @@ def stage_ship(
     if hull is None:
         return False, f"[STAGE] {pname}: unknown ship hull '{hull_query}'."
     if hull.key == 'ship_ebon_hawk':
-        return False, f"[STAGE] {pname}: your Ebon Hawk is your personal shuttle — fly it via the Galaxy Map or '!travel'."
+        return False, f"[STAGE] {pname}: your Ebon Hawk is your personal shuttle — fly it from the Galaxy Map."
     dest_id = resolve_spaceport_dest(dest_query)
     if not dest_id:
         return False, f"[STAGE] {pname}: '{dest_query}' is not a valid orbital spaceport planet."
@@ -487,7 +487,7 @@ def shuttle_to_ship(
         staged = [h for h in owned if staged_orbit_for(prec, h.key)]
         target_hull = staged[0] if staged else (owned[0] if owned else None)
     if target_hull is None:
-        return False, f"[SHUTTLE] {pname}: unlock a Republic/Sith ship hull first ('!ship list') before shuttling."
+        return False, f"[SHUTTLE] {pname}: unlock a Republic/Sith ship hull in the Comlink hangar before shuttling."
     ok = daemon._board_ship(pname, guest_entry, target_hull.key, clients=clients)
     return (ok, f"[SHUTTLE] {pname} docking with {target_hull.name}.") if ok else (False, f"[SHUTTLE] {pname}: shuttle launch aborted.")
 
@@ -561,7 +561,7 @@ def fire_crew(daemon, pname: str, role_query: str) -> tuple[bool, str]:
 
 def deposit_fuel_escrow(daemon, guest_entry: dict | None, pname: str, amount_raw) -> tuple[bool, str]:
     if isinstance(amount_raw, bool) or amount_raw is None:
-        return False, f"[ESCROW] {pname}: specify a valid credit amount (e.g. '!ship crew escrow 500')."
+        return False, f"[ESCROW] {pname}: specify a valid credit amount."
     try:
         if isinstance(amount_raw, str):
             s = amount_raw.strip()
@@ -571,7 +571,7 @@ def deposit_fuel_escrow(daemon, guest_entry: dict | None, pname: str, amount_raw
         else:
             amt_f = float(amount_raw)
     except (TypeError, ValueError, OverflowError):
-        return False, f"[ESCROW] {pname}: specify a valid credit amount (e.g. '!ship crew escrow 500')."
+        return False, f"[ESCROW] {pname}: specify a valid credit amount."
     if not math.isfinite(amt_f) or not amt_f.is_integer():
         return False, f"[ESCROW] {pname}: escrow deposit must be 1..1,000,000 cr."
     amt = int(amt_f)
@@ -654,7 +654,7 @@ def process_crew_payroll(
                 entry['paused'] = True
                 entry['last_payroll_at'] = now
                 changed = True
-                notes.append(f"[CREW PAUSED] {pname}: {CREW_ROLES[role]['short']} R{rk} paused (fund '!ship crew escrow <cr>').")
+                notes.append(f"[CREW PAUSED] {pname}: {CREW_ROLES[role]['short']} R{rk} paused (fund the fuel escrow).")
         if changed:
             daemon._dirty_players.add(pname)
             daemon._save_players(names=[pname])
@@ -829,13 +829,13 @@ def start_salvage_mission(
         ensure_fleet_fields(prec)
         qm_rk = crew_rank(prec, 'quartermaster', active_only=True)
         if qm_rk <= 0:
-            return False, f"[MISSION] {pname}: hire & fund an active Quartermaster ('!ship crew hire quartermaster') first."
+            return False, f"[MISSION] {pname}: hire & fund an active Quartermaster first."
         unlocked = set(daemon._player_unlocked_ships(prec))
         staged_owned = [hk for hk in prec['ship_staging'] if hk in unlocked and staged_orbit_for(prec, hk)]
         if not staged_owned:
-            return False, f"[MISSION] {pname}: stage an owned flagship over a planet ('!ship stage <hull> <planet>') first."
+            return False, f"[MISSION] {pname}: stage an owned flagship over a planet first."
         if len(prec['ship_missions']) >= MISSION_MAX_ACTIVE:
-            return False, f"[MISSION] {pname}: {len(prec['ship_missions'])}/{MISSION_MAX_ACTIVE} missions queued ('!ship mission claim')."
+            return False, f"[MISSION] {pname}: {len(prec['ship_missions'])}/{MISSION_MAX_ACTIVE} missions queued; claim finished ones first."
 
         cost_f, dur_f, stage_hull, _eng_t = _active_mission_discounts(prec, unlocked=unlocked)
         cost = int(cost_f)

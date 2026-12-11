@@ -148,4 +148,4 @@ def apply_death_wear(daemon, pname: str, cid, *, delta: int = -10) -> None:
                 warned.append(f"{row.get('name')} ({dur}/100)")
         mgr._save_unlocked()
     if warned:
-        daemon._say(f"[WEAR WARNING] {pname}: {', '.join(warned)} <20/100 (bonuses attenuated — use '!repair'!).")
+        daemon._say(f"[WEAR WARNING] {pname}: {', '.join(warned)} <20/100 (bonuses attenuated).")

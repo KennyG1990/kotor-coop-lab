@@ -87,7 +87,7 @@ def open_shop_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     spec = {
         'button': 'Galactic Comlink',
         'title': _clip(f'VENDOR TIERS ({gid.upper()})', 40),
-        'text': _clip(f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.\nHub Vendors & !vendor: player stalls', 2000),
+        'text': _clip(f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.\nPlayer stalls in the hub sell more', 2000),
         'rows': [
             '1. Tier 1-2 Supply & Field Armory',
             '2. Tier 3 Heavy Arsenal (Lv8+)',
@@ -630,7 +630,7 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         kt = f' (Key x{kcnt})' if kcnt > 0 else ''
         lines.append(f'{tag} {rspec["title"]}{kt}')
     lines.append('Unlock via Faction R2+Hidden,')
-    lines.append('fp_enclave, or !craft key <raid>.')
+    lines.append('or fp_enclave.')
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     bind_target = next((rk for rk, cnt in held_keys.items() if int(cnt or 0) > 0), 'star_forge')
     spec = {
@@ -639,7 +639,7 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         'text': wrapped[:1990],
         'rows': [
             _clip(f'1. Bind Key ({bind_target})', 64),
-            '2. Check Revan Echoes (!echoes)',
+            '2. Check Revan Echoes',
             '3. Track World Boss / Holocron Rift',
             '4. < Back to World & Combat',
         ],
@@ -844,7 +844,7 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     party = daemon._party_of(pname)
     p_txt = f"Party #{party['id']}: {', '.join(party['members'])}" if party else 'Solo'
     g = daemon.guild_mgr.guild_of(pname) if hasattr(daemon, 'guild_mgr') else None
-    g_txt = f"Guild: <{g['tag']}> {g['name']}" if g else 'Guild: None (!guild create)'
+    g_txt = f"Guild: <{g['tag']}> {g['name']}" if g else 'Guild: None'
     spec = {
         'button': 'Galactic Comlink',
         'title': 'PARTY, GUILD & FACTIONS',
@@ -899,7 +899,7 @@ def open_lieutenant_menu(daemon, cid: int, pname: str, guest_entry: dict) -> boo
             62,
         ),
         settings_page._clip_utf8(f"2. Switch Preset -> {nxt_p.title()}", 62),
-        '3. Quick Tactical Check-In (!talk)',
+        '3. Quick Tactical Check-In',
         '4. Print Persona & Joule Budget',
         '5. < Back to Mercenary Squads',
     ]

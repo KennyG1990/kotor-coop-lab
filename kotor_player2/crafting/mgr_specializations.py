@@ -68,7 +68,7 @@ class SpecializationsMixin:
                 cur_names = ', '.join(CRAFT_SPECIALIZATIONS[s]['name'] for s in specs)
                 return False, (
                     f"{pname}: already holds {MAX_SPECIALIZATIONS}/{MAX_SPECIALIZATIONS} professions "
-                    f"({cur_names}). Drop one first with '!craft spec drop <id>' ({SPEC_RESPEC_COST} cr)."
+                    f"({cur_names}). Drop one first at a workbench ({SPEC_RESPEC_COST} cr)."
                 )
             specs.append(sk)
             rec['specializations'] = specs

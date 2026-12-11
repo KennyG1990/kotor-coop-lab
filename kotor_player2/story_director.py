@@ -897,7 +897,7 @@ def build_offline_npc_pdva(dossier: dict, speech: str) -> dict:
     if offers and (role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(low) or any(w in low for w in ('story', 'lead', 'errand', 'job', 'bounty'))):
         top = offers[0]
         return dict(
-            reply=f"Listen closely, {player.get('name')}: '{top['title']}' needs doing. Use '!jobs' to review live contracts.",
+            reply=f"Listen closely, {player.get('name')}: '{top['title']}' needs doing. The job board has the details.",
             npc_bark='Check the board if you want work.',
             proposed_action='offer_storylet',
             offer_index=0,
@@ -999,11 +999,11 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
         idx = _safe_int(res.get('offer_index'), -1)
         if 0 <= idx < len(offers):
             applied = 'offer_storylet'
-            if offers[idx]['title'] not in reply and '!jobs' not in reply:
+            if offers[idx]['title'] not in reply and 'job board' not in reply.lower():
                 reply = _append_chat_tag(
                     reply,
-                    f" ({offers[idx]['title'][:42]} - !jobs accept {idx + 1})",
-                    f" (!jobs accept {idx + 1})",
+                    f" ({offers[idx]['title'][:42]} - job board #{idx + 1})",
+                    f" (job board #{idx + 1})",
                     max_body_chars,
                     max_body_bytes,
                 )
@@ -1024,12 +1024,12 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
             offers
             and (role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech_txt))
             and not any(str(o.get('title') or '') in reply for o in offers if o.get('title'))
-            and '!jobs' not in reply
+            and 'job board' not in reply.lower()
         ):
             reply = _append_chat_tag(
                 reply,
-                f" ({str(offers[0].get('title') or '')[:42]} - !jobs)",
-                " (!jobs)",
+                f" ({str(offers[0].get('title') or '')[:42]} - job board)",
+                " (job board)",
                 max_body_chars,
                 max_body_bytes,
             )

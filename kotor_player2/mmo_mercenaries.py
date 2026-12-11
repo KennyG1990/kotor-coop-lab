@@ -543,7 +543,7 @@ class MercenaryManager:
         if existing is not None:
             return (
                 False,
-                f"[LIEUTENANT] {owner}: Signature Lieutenant {existing['name']} is already active (use '!lieutenant dismiss' first).",
+                f"[LIEUTENANT] {owner}: Signature Lieutenant {existing['name']} is already active (dismiss them first).",
                 existing,
             )
 
@@ -561,7 +561,7 @@ class MercenaryManager:
             return (
                 False,
                 f"[LIEUTENANT] Party 4-slot cap reached ({len(members)} humans + {len(group_mercs)} AI = {len(members) + len(group_mercs)}/4). "
-                f"Dismiss a mercenary first with '!dismiss'.",
+                "Dismiss a mercenary first.",
                 None,
             )
 
@@ -667,7 +667,7 @@ class MercenaryManager:
         return (
             True,
             f"[LIEUTENANT] {rec['name']} ({rec['title']}, {rec['role'].title()}, {hp_val} HP) joined {owner} "
-            f"[{extra_upkeep} cr/hr, budget-guarded AI]{proto_note} ({used}/{MAX_GROUP_SLOTS} party slots). Use '!talk {rec['name']} <msg>'.",
+            f"[{extra_upkeep} cr/hr, budget-guarded AI]{proto_note} ({used}/{MAX_GROUP_SLOTS} party slots).",
             rec,
         )
 
@@ -868,7 +868,7 @@ class MercenaryManager:
         ts = float(time.monotonic() if now is None else now)
         rec = self.lieutenant_for_owner(owner)
         if rec is None:
-            msg = f"[LIEUTENANT] {owner}: no active Signature Lieutenant summoned. Use '!lieutenant summon'."
+            msg = f"[LIEUTENANT] {owner}: no active Signature Lieutenant summoned. Summon one from the Comlink."
             daemon._say_to_player(owner, guest_entry, msg)
             return False, msg
         okey = str(owner or '').strip().lower()
@@ -1012,7 +1012,7 @@ class MercenaryManager:
             return (
                 False,
                 f"[MERC] Party 4-slot cap reached ({human_count} humans + {len(group_mercs)} mercs = {human_count + len(group_mercs)}/4). "
-                f"Use '!dismiss' first or form a smaller group.",
+                "Dismiss a mercenary first or form a smaller group.",
             )
         if spec.faction_id:
             rep_map = prec.get('reputation') or {}
@@ -1394,12 +1394,11 @@ class MercenaryManager:
                 'title': settings_page._clip_utf8(f"LT: {str(m['name']).replace('—', '-')}", 40),
                 'text': settings_page._clip_utf8(
                     f"{m.get('title') or 'Signature Lieutenant'} ({m['role'].title()})\n"
-                    f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: {m.get('upkeep', 0)} cr/hr{proto_line}\n"
-                    f"Use '!talk {m['name']} <msg>' for Player2 dialogue.",
+                    f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: {m.get('upkeep', 0)} cr/hr{proto_line}",
                     2000,
                 ),
                 'rows': [
-                    '1. Quick Tactical Check-In (!talk)',
+                    '1. Quick Tactical Check-In',
                     settings_page._clip_utf8(f"2. Dismiss {str(m['name']).replace('—', '-')} to Quarters", 64),
                 ],
                 'back': 'Close',
@@ -1451,7 +1450,7 @@ class MercenaryManager:
         if not owned:
             return (
                 f"[MERC] {owner}: 0/{cap} personal merc slots used ({len(members)}/{MAX_GROUP_SLOTS} group humans, "
-                f"{len(group_mercs)} group mercs). Hire via '!hire <tank|healer|ranged|melee|sith_acolyte|jedi_sentinel|mandalorian_vindicator|czerka_heavy>' or '!lieutenant summon'."
+                f"{len(group_mercs)} group mercs). Hire or summon from the Comlink's mercenary screens."
             )
         desc = ', '.join(
             f"#{i + 1} {'[LT] ' if m.get('is_lieutenant') else ''}{m['name']} ({m['role']}, {m['hp']}/{m['maxhp']}HP)"

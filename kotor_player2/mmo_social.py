@@ -111,10 +111,10 @@ class GuildManager:
         with self.lock:
             self._load_unlocked()
             if self._guild_of_unlocked(founder) is not None:
-                return False, f"{founder}: leave your current guild ('!guild leave') before creating a new one."
+                return False, f"{founder}: leave your current guild before creating a new one."
             tag = str(raw_tag or '').strip().upper()
             if not GUILD_TAG_RE.match(tag):
-                return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g., '!guild create ORDO Clan Ordo')."
+                return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g. ORDO)."
             if _has_control_chars(raw_name):
                 return False, f"{founder}: guild name cannot contain control characters."
             name = ' '.join(str(raw_name or '').split()).strip()
@@ -153,7 +153,7 @@ class GuildManager:
             self.invites.pop(clean_target.lower(), None)
             self.invites[clean_target.lower()] = g['tag']
             self._save_unlocked()
-            return True, f"[GUILD] {inviter} invited {clean_target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
+            return True, f"[GUILD] {inviter} invited {clean_target} to <{g['tag']}> {g['name']}."
 
     def accept(self, player: str) -> tuple[bool, str]:
         with self.lock:
@@ -208,7 +208,7 @@ class GuildManager:
             if str(g.get('leader') or '').lower() != actor.lower():
                 return False, f"{actor}: only Guild Leader {g['leader']} can kick members."
             if str(target or '').strip().lower() == actor.lower():
-                return False, f"{actor}: use '!guild leave' instead of kicking yourself."
+                return False, f"{actor}: leave the guild instead of kicking yourself."
             tlow = str(target or '').strip().lower()
             members = list(g.get('members') or ())
             kept = [m for m in members if str(m).lower() != tlow]
@@ -221,7 +221,7 @@ class GuildManager:
     def info(self, player: str) -> str:
         g = self.guild_of(player)
         if g is None:
-            return f"{player}: not in a guild. Use '!guild create <TAG> <Name>' or '!guild accept'."
+            return f"{player}: not in a guild."
         members = ', '.join(g.get('members') or ())
         return f"[GUILD <{g['tag']}> {g['name']}] Leader: {g['leader']} | Members ({len(g.get('members') or ())}): {members}"
 

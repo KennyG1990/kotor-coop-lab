@@ -649,7 +649,7 @@ class ConquestManager:
                 'reason': 'unaligned_player',
                 'zone_id': zid,
                 'message': (
-                    f"{pname}: you have no Faction affiliation yet. Use '!factions' and visit an HQ "
+                    f"{pname}: you have no Faction affiliation yet. Visit a faction HQ "
                     "Recruiter to complete a Lore Induction Trial first."
                 ),
             }

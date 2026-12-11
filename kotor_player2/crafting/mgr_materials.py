@@ -190,7 +190,7 @@ class MaterialsMixin:
             if slug in rec['schematics']:
                 return (
                     False,
-                    f"{pname}: already learned {vspec['name']} — trade the spare '{bp_id}' via '!trade', '!vendor consign', or '!craft salvage {bp_id}'.",
+                    f"{pname}: already learned {vspec['name']} — consign the spare '{bp_id}' at a vendor.",
                 )
             if have == 1:
                 rec['schematic_scrolls'].pop(bp_id, None)

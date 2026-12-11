@@ -189,7 +189,7 @@ class TransitAndHudMixin:
         prec = self._ensure_player(speaker, refresh_from_disk=True)
         unlocked = self._player_unlocked_ships(prec)
         if hull.key in unlocked:
-            msg = f"[SHIP] {speaker}: {hull.name} is already unlocked! Use '!ship select {hull.key}'."
+            msg = f"[SHIP] {speaker}: {hull.name} is already unlocked! Select it in the hangar."
             self._say_to_player(speaker, guest_entry, msg)
             return True, msg
         cost, disc_note = self._effective_hull_unlock_cost(speaker, hull)
@@ -225,7 +225,7 @@ class TransitAndHudMixin:
             msg = f"[SHIP] {speaker}: failed saving unlock ({err})."
             self._say_to_player(speaker, guest_entry, msg)
             return False, msg
-        msg = f"[SHIP UNLOCKED] {speaker} commissioned {hull.name} (-{cost} cr, {disc_note})! Use '!ship select {hull.key}'."
+        msg = f"[SHIP UNLOCKED] {speaker} commissioned {hull.name} (-{cost} cr, {disc_note})! Select it in the hangar."
         self._say_to_player(speaker, guest_entry, msg)
         return True, msg
 
@@ -247,7 +247,7 @@ class TransitAndHudMixin:
             cost, disc_note = self._effective_hull_unlock_cost(speaker, hull)
             msg = (
                 f"[SHIP LOCKED] {speaker}: {hull.name} is not unlocked "
-                f"(commission for {cost} cr [{disc_note}] via '!ship unlock {hull.key}')."
+                f"(commission it in the hangar for {cost} cr [{disc_note}])."
             )
             self._say_to_player(speaker, guest_entry, msg)
             return False, msg
@@ -262,7 +262,7 @@ class TransitAndHudMixin:
     def _invite_to_ship(self, speaker: str, guest_entry: dict | None, target_query: str, clients) -> tuple[bool, str]:
         raw = str(target_query or '').strip()
         if not raw:
-            msg = f"[SHIP] {speaker}: usage '!ship invite <player>'."
+            msg = f"[SHIP] {speaker}: name a player to clear for boarding."
             self._say_to_player(speaker, guest_entry, msg)
             return False, msg
         target = self._find_guest_by_name(clients or (), raw)
@@ -278,14 +278,14 @@ class TransitAndHudMixin:
         prec['ship_guest_invites'] = invites[-16:]
         self._dirty_players.add(speaker)
         self._save_players(names=[speaker])
-        msg = f"[SHIP INVITE] {speaker} granted boarding clearance to {tname} (use '!ship board {speaker}')."
+        msg = f"[SHIP INVITE] {speaker} granted boarding clearance to {tname}."
         self._say(msg)
         return True, msg
 
     def _kick_from_ship(self, speaker: str, guest_entry: dict | None, target_query: str, clients) -> tuple[bool, str]:
         raw = str(target_query or '').strip()
         if not raw:
-            msg = f"[SHIP] {speaker}: usage '!ship kick <player>'."
+            msg = f"[SHIP] {speaker}: name a player to remove."
             self._say_to_player(speaker, guest_entry, msg)
             return False, msg
         target_c = self._find_guest_by_name(clients or (), raw)
@@ -383,7 +383,7 @@ class TransitAndHudMixin:
                 cost, disc_note = self._effective_hull_unlock_cost(speaker, hull)
                 self._say_to_player(
                     speaker, guest_entry,
-                    f"[SHIP LOCKED] {speaker}: unlock {hull.name} first ('!ship unlock {hull.key}', {cost} cr [{disc_note}]).",
+                    f"[SHIP LOCKED] {speaker}: unlock {hull.name} in the hangar first ({cost} cr [{disc_note}]).",
                 )
                 return False
             ok_stage, stage_msg = fleet_mod.can_spaceport_board_hull(self, prec, hull, cur_z)
@@ -406,7 +406,7 @@ class TransitAndHudMixin:
         if not allowed:
             self._say_to_player(
                 speaker, guest_entry,
-                f"[SHIP ACCESS DENIED] {speaker}: you do not have party, guild, or '!ship invite' clearance for {owner_name}'s ship.",
+                f"[SHIP ACCESS DENIED] {speaker}: you do not have party, guild, or invited clearance for {owner_name}'s ship.",
             )
             return False
         dest_hull = self._active_ship_hull_for(owner_name, refresh_owner=True)
@@ -530,7 +530,7 @@ class TransitAndHudMixin:
         else:
             ot = self.zone.label[:32]
             od = (
-                'Use Terminals to deploy or !party'
+                'Safe hub: use the terminals'
                 if (self.zone.is_hub and hud_sanctuary)
                 else 'HOSTILE ZONE - PvP & Bosses active!'
             )
@@ -1077,7 +1077,7 @@ class TransitAndHudMixin:
         spec_z = sandbox_mod.resolve_zone(target_zone)
         zid = spec_z.zone_id if spec_z is not None else str(target_zone or '').strip().lower()
         if zid not in sandbox_mod.ZONE_BY_ID:
-            self._say(f"{speaker}: unknown zone '{target_zone}'. Use '!zones' to browse.")
+            self._say(f"{speaker}: unknown zone '{target_zone}'.")
             return False
         dest_spec = sandbox_mod.ZONE_BY_ID[zid]
         if self.config.galaxy_mode == 'k1' and dest_spec.game_id == 'k2':
@@ -1105,7 +1105,7 @@ class TransitAndHudMixin:
                 sp_id = sandbox_mod.PLANET_SPACEPORT.get(self.zone.planet, 'manm26aa')
                 self._say(
                     f"[EBON HAWK REQUIRED] {speaker}: return to your planet's Spaceport "
-                    f"('!travel {sp_id}' or Local Transit) before boarding the Ebon Hawk."
+                    "(by Local Transit) before boarding the Ebon Hawk."
                 )
             elif route_reason == 'ship_lands_at_spaceport':
                 self._say(
@@ -1117,10 +1117,10 @@ class TransitAndHudMixin:
                 if sp_id and sp_id == self.zone.zone_id:
                     self._say(
                         f"[EBON HAWK REQUIRED] {speaker}: cannot teleport across planets! "
-                        f"Board the Ebon Hawk ('!board' or Boarding Hatch) and use the Galaxy Map."
+                        "Board the Ebon Hawk at the Boarding Hatch and use the Galaxy Map."
                     )
                 else:
-                    hint = f"Return to {sp_id} and '!board' the Ebon Hawk" if sp_id else "Board the Ebon Hawk"
+                    hint = f"Return to {sp_id} and board the Ebon Hawk" if sp_id else "Board the Ebon Hawk"
                     self._say(
                         f"[EBON HAWK REQUIRED] {speaker}: no cross-planet teleporting! "
                         f"{hint}, plot a course at the Galaxy Map, then take the Boarding Ramp."

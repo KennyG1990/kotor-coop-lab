@@ -318,7 +318,7 @@ def format_shop_summary(daemon, tier: int | None = None, *, game_id: str | None 
     gid = game_id or _player_epoch(daemon)
     if tier is None:
         tiers = ' | '.join(f"{t}:{TIER_NAMES[t]}(Lv{min(it.min_level for it in tier_items(t, game_id=gid))}+)" for t in range(1, 6))
-        return f"[SHOP {gid.upper()}] Tiers {tiers} | '!shop <1..5>', '!buy <code> [qty]', '!sell <item|#> [qty]'"
+        return f"[SHOP {gid.upper()}] Tiers {tiers}"
     items = tier_items(tier, game_id=gid)
     if not items:
         return f"[SHOP] Tier {tier} has no items."
@@ -334,7 +334,7 @@ def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1
     gid = _player_epoch(daemon)
     spec = resolve_shop_item(query, game_id=gid)
     if spec is None:
-        return False, f"{speaker}: unknown vendor item '{query}'. Try '!shop 1..5'."
+        return False, f"{speaker}: unknown vendor item '{query}'."
     if is_raid_restricted(spec.resref):
         return False, f"{speaker}: '{spec.name}' is raid-restricted and cannot be purchased."
     lvl = daemon._effective_level(guest_entry)
@@ -573,7 +573,7 @@ def bank_summary(daemon, guest_entry: dict, speaker: str) -> str:
     more = f' (+{len(bitems) - 6} more)' if len(bitems) > 6 else ''
     return (
         f"[BANK] {speaker}: Vault {credits} cr | {len(bitems)}/{max_slots} items"
-        f"{' [' + preview + more + ']' if preview else ''} | Commands: '!bank deposit <cr|item> [qty]', '!bank withdraw <cr|item|#> [qty]'"
+        f"{' [' + preview + more + ']' if preview else ''}"
     )
 
 
@@ -917,7 +917,7 @@ class TradeManager:
             return False, f"{p1}: cannot trade with yourself."
         if p1_l in self.by_player:
             existing = self.sessions[self.by_player[p1_l]]
-            return False, f"{p1}: already trading with {self._partner(existing, p1)} ('!trade cancel' first)."
+            return False, f"{p1}: already trading with {self._partner(existing, p1)} (cancel that first)."
         if p2_l in self.by_player:
             return False, f"{p1}: {p2} is already in another trade."
         key = frozenset((p1_l, p2_l))
@@ -930,7 +930,7 @@ class TradeManager:
         }
         self.by_player[p1_l] = key
         self.by_player[p2_l] = key
-        return True, f"[TRADE] {p1} opened trade with {p2}. Use '!trade credits <n>', '!trade add <item> [qty]', '!trade confirm', '!trade cancel'."
+        return True, f"[TRADE] {p1} opened trade with {p2}."
 
     @staticmethod
     def _partner(sess: dict, player_name: str) -> str:
@@ -948,7 +948,7 @@ class TradeManager:
     def set_credits(self, daemon, guest_entry: dict, speaker: str, amount: int) -> tuple[bool, str]:
         sess = self.get_session(speaker)
         if sess is None:
-            return False, f"{speaker}: no active trade. Use '!trade <player>'."
+            return False, f"{speaker}: no active trade."
         if amount < 0:
             return False, f"{speaker}: offered credits cannot be negative."
         try:
@@ -960,12 +960,12 @@ class TradeManager:
         side = sess['offers'][speaker.lower()]
         side['credits'] = int(amount)
         self._reset_confirms(sess)
-        return True, f"[TRADE] {speaker} offered {amount} cr (both confirms reset — type '!trade confirm')."
+        return True, f"[TRADE] {speaker} offered {amount} cr (both confirms reset)."
 
     def add_item(self, daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:
         sess = self.get_session(speaker)
         if sess is None:
-            return False, f"{speaker}: no active trade. Use '!trade <player>'."
+            return False, f"{speaker}: no active trade."
         if count < 1 or count > MAX_TRADE_QTY:
             return False, f"{speaker}: trade item quantity must be 1..{MAX_TRADE_QTY}."
         qlow = str(query or '').strip().lower()
@@ -1054,7 +1054,7 @@ class TradeManager:
         s2 = sess['offers'][p2.lower()]
         if not (s1['confirmed'] and s2['confirmed']):
             partner = self._partner(sess, speaker)
-            return True, f"[TRADE] {speaker} locked offer. Waiting for {partner} to '!trade confirm'."
+            return True, f"[TRADE] {speaker} locked offer. Waiting for {partner} to confirm."
 
         g1 = online_by_name.get(p1.lower())
         g2 = online_by_name.get(p2.lower())
@@ -1251,7 +1251,7 @@ def respec_player(daemon, guest_entry: dict, speaker: str, *, confirm: bool = Fa
     if not confirm:
         return True, (
             f"[RESPEC] {speaker}: Respec resets attributes/feats/powers to Level 1 while preserving XP & gear for {cost} cr. "
-            f"Run '!respec confirm' (or confirm in Comlink)."
+            "Confirm in the Comlink."
         )
     tref = _target_ref(guest_entry, speaker)
     try:

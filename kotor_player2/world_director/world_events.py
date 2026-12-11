@@ -70,7 +70,7 @@ class WorldEventsMixin:
         )
         self._say(
             f"[HOLOCRON RIFT] An Ancient Holocron Rift erupted at ({safe_pos[0]:.0f}, {safe_pos[1]:.0f})! "
-            f"Clear Relic Sentinels & hold '!claim' for {self.config.rift_hold_sec}s (+50% payout)!"
+            f"Clear Relic Sentinels, claim the Holocron and hold it for {self.config.rift_hold_sec}s (+50% payout)!"
         )
         return self.relic_rift
 
@@ -88,7 +88,7 @@ class WorldEventsMixin:
                 eta = max(0, int(round(float(self.relic_rift.get('capture_at') or 0.0) - now)))
                 self._say(f"[HOLOCRON RIFT] Carrier: {carrier} | {eta}s to capture | {rdist:.0f}m {rdir}.")
             else:
-                self._say(f"[HOLOCRON RIFT] Unclaimed ({guards_left} Sentinels defending) — {rdist:.0f}m {rdir} — use '!claim' nearby!")
+                self._say(f"[HOLOCRON RIFT] Unclaimed ({guards_left} Sentinels defending) — {rdist:.0f}m {rdir} — claim it up close!")
             return
         cd_until = float((self.relic_rift or {}).get('cooldown_until') or 0.0)
         if cd_until > now:
@@ -98,7 +98,7 @@ class WorldEventsMixin:
 
     def _handle_claim_command(self, speaker, guest, now):
         if not self.relic_rift or not self.relic_rift.get('active'):
-            self._say(f"{speaker}: no active Holocron Rift here (use '!rift' first).")
+            self._say(f"{speaker}: no active Holocron Rift here.")
             return
         g = guest.get('guest') or {}
         if int(g.get('hp') or 0) <= 0 or speaker in self._downed_players:
@@ -107,7 +107,7 @@ class WorldEventsMixin:
         gpos = g.get('position') or [0.0, 0.0, 0.0]
         rpos = self.relic_rift['pos']
         if math.dist(gpos[:2], rpos[:2]) > 10.0:
-            self._say(f"{speaker}: move within 10m of the Holocron Rift to '!claim' it.")
+            self._say(f"{speaker}: move within 10m of the Holocron Rift to claim it.")
             return
         cur_carrier = self.relic_rift.get('carrier')
         if cur_carrier == speaker:

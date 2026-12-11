@@ -1373,7 +1373,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # Negative: immediate repeat hits 20s cooldown
             daemon._handle_rally_command('Lyra', _entry(host, 'Lyra'), '', host.clients, {}, time.monotonic())
             daemon.step()
-            self.assertTrue(any('!rally ready in' in e for e in daemon.events))
+            self.assertTrue(any('rally ready in' in e for e in daemon.events))
 
             # Negative: solo player cannot !rally
             daemon._handle_rally_command('Malgus', _entry(host, 'Malgus'), '', host.clients, {}, time.monotonic())

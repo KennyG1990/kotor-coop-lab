@@ -523,7 +523,7 @@ class WorkOrdersMixin:
             rec = self._ensure_crafter_unlocked(pname)
             specs = list(rec.get('specializations') or ())
             if spec.get('biochem_only') and 'biochem' not in specs:
-                return False, f"{pname}: '{spec['name']}' (Tier 2) requires Biochem specialization ('!craft spec learn biochem').", None
+                return False, f"{pname}: '{spec['name']}' (Tier 2) requires Biochem specialization (learn it at a workbench).", None
 
             chosen_deducts: list[tuple[dict, int]] = []
             stab_sum = 0.0

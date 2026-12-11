@@ -320,7 +320,7 @@ class WeeklyBountyManager:
         t_note = ''
         if newly_titles:
             labels = ', '.join(TITLE_BY_ID[t].label for t in newly_titles if t in TITLE_BY_ID)
-            t_note = f" | Unlocked Title: {labels} (!title)"
+            t_note = f" | Unlocked Title: {labels}"
         return (
             True,
             f"[WEEKLY BOUNTY] {pname} claimed {', '.join(claimed_names)}: +{total_cr} cr, +{total_xp} XP, +{total_cores} Salvage Cores{streak_note}{t_note}!",
@@ -363,7 +363,7 @@ class WeeklyBountyManager:
                 matched = t
                 break
         if matched is None:
-            return False, f"[TITLE] {pname}: '{q}' is not a valid unlocked title (use '!title list')."
+            return False, f"[TITLE] {pname}: '{q}' is not a valid unlocked title."
         if matched.title_id not in unlocked:
             return False, f"[TITLE] {pname}: '{matched.label}' is locked ({matched.unlock_rule})."
 
@@ -383,7 +383,7 @@ class WeeklyBountyManager:
         prog = wb.get('progress') or {}
         for idx, c in enumerate(contracts, 1):
             cur = int(prog.get(c['slot'], 0))
-            st = 'CLAIMED' if c['slot'] in claimed else ('READY (!bounty claim)' if cur >= c['target'] else f"{cur}/{c['target']}")
+            st = 'CLAIMED' if c['slot'] in claimed else ('READY (claim it)' if cur >= c['target'] else f"{cur}/{c['target']}")
             lines.append(f"  {idx}. [{c['slot'].upper()}] {c['title']}: {st} (+{c['credits']}cr, +{c['salvage_cores']} Cores)")
         return lines
 
@@ -395,4 +395,4 @@ class WeeklyBountyManager:
         if not unlocked:
             return f"[TITLES] {pname}: Active={cur} | None unlocked yet (hit Alignment >=90/<=10, complete Weekly Bounties, or Events)."
         labels = ', '.join(f"{TITLE_BY_ID[t].label} ({t})" for t in unlocked if t in TITLE_BY_ID)
-        return f"[TITLES] {pname}: Active=[{cur}] | Unlocked: {labels} (set with '!title set <id>')"
+        return f"[TITLES] {pname}: Active=[{cur}] | Unlocked: {labels} (set it in the Comlink's titles screen)"

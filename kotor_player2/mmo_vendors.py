@@ -782,7 +782,7 @@ class VendorManager:
         ts = _now_epoch(now_ts)
         spec = _curated_spec_for_daemon(daemon, vendor_id)
         if spec is None:
-            return False, f'{speaker}: visit a hub city equipment vendor (`!bazaar`) to consign items.'
+            return False, f'{speaker}: visit a hub city equipment vendor to consign items.'
         price, err = _parse_positive_price(asking_price)
         if price is None:
             return False, f'{speaker}: {err}.'
@@ -791,9 +791,9 @@ class VendorManager:
             self._load_unlocked()
             shelf = self._get_or_create_shelf(spec.vendor_id, speaker)
             if shelf is None:
-                return False, f"{speaker}: rent shelf space at {spec.name} first ('!vendor rent')."
+                return False, f"{speaker}: rent shelf space at {spec.name} first."
             if _clean_float(shelf.get('expires_at'), 0.0) <= ts:
-                return False, f"{speaker}: your {spec.name} shelf lease expired — run '!vendor rent' to renew."
+                return False, f"{speaker}: your {spec.name} shelf lease expired — renew it at the vendor."
             active_n = self._active_count_for_vendor_owner(spec.vendor_id, speaker.lower())
             max_slots = _clean_int(shelf.get('slots'), DEFAULT_SHELF_SLOTS, low=1, high=MAX_SHELF_SLOTS)
             if active_n >= max_slots:
@@ -1230,8 +1230,7 @@ class VendorManager:
                 return False, f'{speaker}: failed saving Vendor Deed ({err}) — refunded {VENDOR_DEED_COST} cr.'
 
         return True, (
-            f"[BAZAAR] {speaker} acquired Vendor Deed '{vid}' ({clean_name}, {st_spec['label']}, -{VENDOR_DEED_COST} cr). "
-            f"Deploy with '!vendor deploy {vid} stall <1..6>' or '!vendor deploy {vid} stronghold <hook>'."
+            f"[BAZAAR] {speaker} acquired Vendor Deed '{vid}' ({clean_name}, {st_spec['label']}, -{VENDOR_DEED_COST} cr)."
         )
 
     def deploy_vendor(
@@ -1446,7 +1445,7 @@ class VendorManager:
             if str(pven.get('owner_lower') or '') != speaker.lower():
                 return False, f"{speaker}: only {pven.get('owner')} can stock '{vid}'."
             if pven.get('deployment_type') == 'packed':
-                return False, f"{speaker}: deploy '{vid}' ('!vendor deploy {vid} stall <1..6>') before stocking items."
+                return False, f"{speaker}: deploy '{vid}' before stocking items."
             max_slots = int(pven.get('max_slots') or MAX_PLAYER_VENDOR_SLOTS)
             if self._active_count_for_vendor(vid) >= max_slots:
                 return False, f"{speaker}: '{pven['name']}' already holds max {max_slots} active items."
@@ -2248,11 +2247,10 @@ def open_vendor_consign_picker_menu(
             )
         )
 
-    cmd_hint = f'!vendor stock {vendor_id} <item> <price>' if is_player_vendor else '!vendor consign <item> <price>'
     spec = {
         'button': 'List Item',
         'title': settings_page._clip_utf8(f'LIST ITEM ({pg + 1}/{max_page + 1})', 40),
-        'text': settings_page._clip_utf8(f'Quick-list at suggested FMV price, or use:\n{cmd_hint}', 2000),
+        'text': settings_page._clip_utf8('Quick-list at the suggested FMV price.', 2000),
         'rows': rows,
         'back': 'Close',
     }

@@ -339,7 +339,7 @@ class PartyAndPvpMixin:
         if sub in ('status', 'info'):
             party = self._party_of(speaker)
             if not party:
-                self._say(f"{speaker}: Solo — use '!party create', '!party invite <player>', or '!party accept'.")
+                self._say(f"{speaker}: Solo — click another player to invite them to a party.")
             else:
                 self._say(f"[PARTY #{party['id']}] Leader: {party['leader']} | Members ({len(party['members'])}/4): {', '.join(party['members'])}")
             return party
@@ -370,7 +370,7 @@ class PartyAndPvpMixin:
 
         if sub == 'invite':
             if not rest:
-                self._say(f"{speaker}: usage '!party invite <player>'.")
+                self._say(f"{speaker}: name a player to invite.")
                 return None
             party = self._party_of(speaker)
             if party and party['leader'] != speaker:
@@ -413,12 +413,12 @@ class PartyAndPvpMixin:
                 except RuntimeError:
                     pass
             self.party_invites[tname] = party['id']
-            self._say(f"[PARTY] {speaker} invited {tname} to Party #{party['id']} (type '!party accept').")
+            self._say(f"[PARTY] {speaker} invited {tname} to Party #{party['id']}.")
             return party
 
         if sub in ('accept', 'join'):
             if self._party_of(speaker):
-                self._say(f"{speaker}: leave your current party first ('!party leave').")
+                self._say(f"{speaker}: leave your current party first.")
                 return None
             pid = self.party_invites.get(speaker)
             if rest and pid is None:
@@ -514,21 +514,21 @@ class PartyAndPvpMixin:
             self._say(f"[PARTY] {speaker} removed {target_member} from Party #{party['id']}.")
             return party
 
-        self._say(f"{speaker}: use '!party [status|create|invite <p>|accept|leave|kick <p>]'.")
+        self._say(f"{speaker}: that party action isn't available.")
         return None
 
     def _handle_rally_command(self, speaker, guest_entry, arg, clients, by_id, now):
         party = self._party_of(speaker)
         if not party or len(party['members']) < 2:
-            self._say(f"{speaker}: !rally requires a custom party with at least 2 members.")
+            self._say(f"{speaker}: a rally requires a custom party with at least 2 members.")
             return []
         g = guest_entry.get('guest') or {}
         if int(g.get('hp') or 0) <= 0 or speaker in self._downed_players:
-            self._say(f"{speaker}: cannot !rally while incapacitated.")
+            self._say(f"{speaker}: cannot rally while incapacitated.")
             return []
         cd_left = float(self._rally_cd.get(speaker, 0.0)) - now
         if cd_left > 0.0:
-            self._say(f"{speaker}: !rally ready in {int(math.ceil(cd_left))}s.")
+            self._say(f"{speaker}: rally ready in {int(math.ceil(cd_left))}s.")
             return []
         spos = g.get('position') or self.districts.get('hub_plaza') or [0.0, 0.0, 0.0]
         target_filter = arg.strip().lower()
@@ -573,7 +573,7 @@ class PartyAndPvpMixin:
             self._rally_cd[speaker] = now + 20.0
             self._say(f"[PARTY RALLY] {speaker} rallied Party #{party['id']}: {', '.join(healed)}!")
         else:
-            self._say(f"{speaker}: no living party mates within 22m to !rally.")
+            self._say(f"{speaker}: no living party mates within 22m to rally.")
         return healed
 
     def _handle_align_command(self, speaker, guest_entry, arg):
@@ -584,7 +584,7 @@ class PartyAndPvpMixin:
         if not raw:
             val = int(prec.get('alignment', 50))
             band = self._alignment_band(val)
-            self._say(f"[ALIGNMENT] {speaker}: {band} ({val}/100) — Sworn Jedi vs Sith fight open-world PvP; unaffiliated players only join alignment PvP with '!pvp align'.")
+            self._say(f"[ALIGNMENT] {speaker}: {band} ({val}/100) — Sworn Jedi vs Sith fight open-world PvP; unaffiliated players only join alignment PvP by choice.")
             return val
         if raw in ('light', 'l', 'jedi'):
             val = 85
@@ -596,7 +596,7 @@ class PartyAndPvpMixin:
             try:
                 val = max(0, min(100, int(raw)))
             except ValueError:
-                self._say(f"{speaker}: use '!align [light|dark|neutral|0..100]'.")
+                self._say(f"{speaker}: choose light, dark, neutral or 0..100.")
                 return None
         prec['alignment'] = val
         self._dirty_players.add(speaker)
@@ -615,7 +615,7 @@ class PartyAndPvpMixin:
         elif prec.get('pvp_align'):
             status_note = 'Alignment PvP ON outside sanctuary'
         else:
-            status_note = "PvE safe until '!pvp align on' (or joining Jedi/Sith)"
+            status_note = "PvE safe until alignment PvP is switched on (or joining Jedi/Sith)"
         self._say(f"[ALIGNMENT] {speaker} attuned to {band} ({val}/100) — {status_note}.")
         return val
 
@@ -667,7 +667,7 @@ class PartyAndPvpMixin:
             if server_pvp:
                 self._say(f"[PVP] {speaker} cleared personal FFA flag, but Open-World Server PvP (--pvp) remains ON outside Sanctuaries.")
             else:
-                self._say(f"[PVP] {speaker} disabled FFA PvP flag (Sworn Jedi vs Sith still fight; unaffiliated PvE stays safe unless '!pvp align on').")
+                self._say(f"[PVP] {speaker} disabled FFA PvP flag (Sworn Jedi vs Sith still fight; unaffiliated PvE stays safe unless alignment PvP is switched on).")
             return eff_ffa
         gpos = (guest_entry.get('guest') or {}).get('position') or [0.0, 0.0, 0.0]
         sanc = self._is_in_sanctuary(speaker, gpos, now)
@@ -685,7 +685,7 @@ class PartyAndPvpMixin:
     def _handle_peace_command(self, speaker, guest_entry, now):
         gpos = (guest_entry.get('guest') or {}).get('position') or [0.0, 0.0, 0.0]
         if not self._is_in_sanctuary(speaker, gpos, now):
-            self._say(f"{speaker}: !peace can only be invoked inside a Sanctuary / hub_plaza.")
+            self._say(f"{speaker}: peace can only be called inside a Sanctuary / hub_plaza.")
             return False
         cid = guest_entry.get('id')
         tref = str(int(cid)) if cid is not None else speaker

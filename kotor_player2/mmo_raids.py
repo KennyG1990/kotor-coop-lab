@@ -146,13 +146,13 @@ def evaluate_attunement(prec: dict | None, raid_key: str) -> dict:
             'fp_ok': all_4,
             'prereq_ok': all_4,
             'missing_summary': (
-                f"Need Revan Echoes ({', '.join(missing_echoes)}) OR Apex Transponder Key ('!craft key revan')"
+                f"Need Revan Echoes ({', '.join(missing_echoes)}) OR an Apex Transponder Key"
                 if not all_4
                 else ''
             ),
             'paths': [
                 f"Revan Echoes ({4 - len(missing_echoes)}/4)",
-                "Craft Apex Transponder Key ('!craft key revan')",
+                "Craft an Apex Transponder Key",
             ],
         }
 
@@ -178,7 +178,7 @@ def evaluate_attunement(prec: dict | None, raid_key: str) -> dict:
         missing_parts.append(f"clear {prereq_echo} echo")
     if not (faction_ok or fp_ok):
         missing_parts.append("fp_enclave mastery OR Faction Rank 2+Hidden")
-    missing_summary = ' & '.join(missing_parts) + f" (or '!craft key {rkey}')" if missing_parts else ''
+    missing_summary = ' & '.join(missing_parts) + " (or a Transponder Key)" if missing_parts else ''
 
     src = ''
     if unlocked:
@@ -193,7 +193,7 @@ def evaluate_attunement(prec: dict | None, raid_key: str) -> dict:
         'paths': [
             'Faction Rank 2 (250+ rep) + Hidden Quest',
             'Flashpoint Enclave Stage 4 Mastery',
-            f"Craft & bind Transponder Key ('!craft key {rkey}')",
+            "Craft & bind a Transponder Key",
         ],
     }
 
@@ -245,7 +245,7 @@ def use_transponder_key(daemon, pname: str, query: str) -> tuple[bool, str]:
         keys = rec['transponder_keys']
         have = int(keys.get(rkey) or 0)
         if have < 1:
-            return False, f"{pname}: no {spec['key_name']} held. Craft one with '!craft key {rkey}'."
+            return False, f"{pname}: no {spec['key_name']} held."
         if have == 1:
             keys.pop(rkey, None)
         else:
@@ -280,7 +280,7 @@ def check_raid_attunement_gate(daemon, dest_zone_id: str, speaker: str, actor_c,
             missing.append(f"{pname}: {ev['missing_summary']}")
     if not missing:
         return False, ''
-    msg = f"[RAID ATTUNE] {spec['title']} locked for {'; '.join(missing)}. Use '!attune {rkey}'."
+    msg = f"[RAID ATTUNE] {spec['title']} locked for {'; '.join(missing)}. Check the Comlink's raid attunement screen."
     return True, msg
 
 
@@ -305,7 +305,7 @@ def format_attunement_status(daemon, pname: str, query: str = '') -> str:
     for rk, spec in RAID_ATTUNEMENT_SPECS.items():
         ev = ensure_attunement_persisted(daemon, pname, rk)
         bits.append(f"{rk}:{'OK' if ev['unlocked'] else 'LOCK'}")
-    return f"[ATTUNE] {pname}: {' | '.join(bits)} | Use '!attune <raid>' or '!attune use <raid>'."
+    return f"[ATTUNE] {pname}: {' | '.join(bits)}"
 
 
 # ---------------------------------------------------------------------------
@@ -740,7 +740,7 @@ class OpsGroupManager:
         if not self.is_raid_zone(daemon):
             return (
                 False,
-                f"{speaker}: Ops Raid Groups (!ops) can only be formed inside open raid arenas (!party stays 4/4 here).",
+                f"{speaker}: Ops Raid Groups can only be formed inside open raid arenas (parties stay at 4 here).",
             )
         with self.lock:
             self._load_unlocked()
@@ -750,11 +750,11 @@ class OpsGroupManager:
         if not self.is_raid_zone(daemon):
             return (
                 False,
-                f"{speaker}: Ops Raid Groups (!ops) can only be formed inside open raid arenas (!party stays 4/4 here).",
+                f"{speaker}: Ops Raid Groups can only be formed inside open raid arenas (parties stay at 4 here).",
             )
         q = str(target_query or '').strip()
         if not q:
-            return False, f"{speaker}: usage '!ops invite <player>'."
+            return False, f"{speaker}: name a player to invite."
         target_c = daemon._find_guest_by_name(clients, q) if hasattr(daemon, '_find_guest_by_name') else None
         if not target_c:
             return False, f"{speaker}: no connected player matching '{q}'."
@@ -791,7 +791,7 @@ class OpsGroupManager:
 
             self.invites[tname.lower()] = ops['id']
             self._save_unlocked()
-            return True, f"[OPS #{ops['id']}] {speaker} invited {tname} to the Ops Raid Group ('!ops accept')."
+            return True, f"[OPS #{ops['id']}] {speaker} invited {tname} to the Ops Raid Group."
 
     def accept(self, daemon, speaker: str) -> tuple[bool, str]:
         if not self.is_raid_zone(daemon):
@@ -799,7 +799,7 @@ class OpsGroupManager:
         with self.lock:
             self._load_unlocked()
             if self._ops_of_unlocked(speaker) is not None:
-                return False, f"{speaker}: leave your current Ops Group first ('!ops leave')."
+                return False, f"{speaker}: leave your current Ops Group first."
             inv_key = next((k for k in self.invites if k.lower() == speaker.lower()), None)
             oid = self.invites.get(inv_key) if inv_key else None
             if oid is None or oid not in self.groups:
@@ -894,7 +894,7 @@ class OpsGroupManager:
     def status(self, pname: str) -> str:
         ops = self.ops_of(pname)
         if ops is None:
-            return f"{pname}: Solo/Party — inside raid arenas use '!ops create' & '!ops invite <player>' for 8-12p Ops."
+            return f"{pname}: Solo/Party — Ops groups of 8-12 form inside raid arenas."
         sq_txt = ' | '.join(f"Sq{i + 1}[{','.join(sq)}]" for i, sq in enumerate(ops['squads']))
         mems = self.members_of(ops)
         return f"[OPS #{ops['id']}] Leader: {ops['leader']} ({len(mems)}/{MAX_OPS_MEMBERS}) | {sq_txt}"
@@ -905,7 +905,7 @@ class OpsGroupManager:
             return False, f"{speaker}: usage '!o <message>'."
         ops = self.ops_of(speaker)
         if ops is None:
-            return False, f"{speaker}: join or create an Ops Raid Group ('!ops create') first."
+            return False, f"{speaker}: join or create an Ops Raid Group first."
         mems_low = {m.lower() for m in self.members_of(ops)}
         line = f"[OPS #{ops['id']}] {speaker}: {clean}"
         for c in clients or ():
@@ -1428,7 +1428,7 @@ class HolodeckPracticeManager:
             return False, f"[HOLODECK] Failed to materialize {preset['title']}."
         msg = (
             f"[HOLODECK] Initiated {preset['title']} (practice=True | 0 XP | 0 cr | 0 drops). "
-            f"Fight near terminal or '!holodeck stop' to reset."
+            "Fight near the terminal, or stop it there to reset."
         )
         if hasattr(daemon, '_say'):
             daemon._say(msg)
