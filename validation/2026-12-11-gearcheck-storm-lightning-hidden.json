@@ -1,0 +1,221 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "boss": "Shattered Storm Sovereign (Malachor world boss)",
+  "check": "Lightning (crafted electrical resistance 10)",
+  "date": "20261211",
+  "tool": "tools/gearcheck_raid_hidden_check.py --boss storm",
+  "run": "20261211T201312Z",
+  "zone": "901mal (901mal, combined)",
+  "passed": 6,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "At Malachor world boss, Wove has crafted electrical resistance 10 and Bare does not",
+      "passed": true,
+      "detail": {
+        "Wove": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {
+            "electrical": 10
+          },
+          "resist": {
+            "electrical": 10
+          },
+          "forged": {
+            "ok": true,
+            "guest": "Wove",
+            "id": 235,
+            "resref": "a_heavy_06",
+            "craftId": "tv11211201312",
+            "name": "Wove's Insulated Cuirass",
+            "propCount": 1,
+            "equipped": false,
+            "durability": 100,
+            "attenuated": false
+          },
+          "equip_error": null,
+          "equipment": {
+            "1": "a_heavy_06",
+            "4": "w_melee_01"
+          }
+        },
+        "Bare": {
+          "check_fr": 0,
+          "fr": 0,
+          "check_passes": [],
+          "check_resist": {},
+          "resist": {},
+          "forged": null,
+          "equip_error": null,
+          "equipment": {
+            "1": "a_light_01",
+            "4": "w_melee_01"
+          }
+        }
+      }
+    },
+    {
+      "name": "Shattered Storm Sovereign stands, and both players are by it",
+      "passed": true,
+      "detail": {
+        "id": 219,
+        "name": "Shattered Storm Sovereign",
+        "anchor": [
+          85.5,
+          -68.6500015258789,
+          67.32353210449219
+        ]
+      }
+    },
+    {
+      "name": "The boss names the threat in plain words",
+      "passed": true,
+      "detail": [
+        "He commands the storm: only an insulated weave holds against his lightning."
+      ]
+    },
+    {
+      "name": "Lightning Tempest is warned about 3 s ahead, then kills Bare and Wove holds",
+      "passed": true,
+      "detail": {
+        "result": {
+          "kind": "lightning",
+          "protected": [
+            "Wove"
+          ],
+          "unprotected": [
+            "Bare"
+          ],
+          "uncrafted": [],
+          "killed": [
+            "Bare"
+          ]
+        },
+        "dead": {
+          "Wove": false,
+          "Bare": true
+        },
+        "warning_lead_s": 3.14
+      }
+    },
+    {
+      "name": "A frame of the fight was captured from Wove",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 1349755,
+        "mean_rgb": [
+          11.7,
+          16.3,
+          9.7
+        ]
+      }
+    },
+    {
+      "name": "Players hear plain lines; admins get the [CHECK] lines with names",
+      "passed": true,
+      "detail": {
+        "said": [
+          "He commands the storm: only an insulated weave holds against his lightning.",
+          "The Storm Sovereign gathers the storm into his hands. The lightning will burn through anyone without an insulated weave.",
+          "The lightning tempest burns through Bare. Wove holds firm."
+        ],
+        "admin": [
+          "[CHECK] the Shattered Storm Sovereign checks Lightning (an insulated weave).",
+          "[CHECK] the Shattered Storm Sovereign begins Lightning Tempest (lightning).",
+          "[CHECK] the Shattered Storm Sovereign Lightning Tempest (lightning): protected ['Wove']; killed ['Bare']"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "setup": {
+      "Wove": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {
+          "electrical": 10
+        },
+        "resist": {
+          "electrical": 10
+        },
+        "forged": {
+          "ok": true,
+          "guest": "Wove",
+          "id": 235,
+          "resref": "a_heavy_06",
+          "craftId": "tv11211201312",
+          "name": "Wove's Insulated Cuirass",
+          "propCount": 1,
+          "equipped": false,
+          "durability": 100,
+          "attenuated": false
+        },
+        "equip_error": null,
+        "equipment": {
+          "1": "a_heavy_06",
+          "4": "w_melee_01"
+        }
+      },
+      "Bare": {
+        "check_fr": 0,
+        "fr": 0,
+        "check_passes": [],
+        "check_resist": {},
+        "resist": {},
+        "forged": null,
+        "equip_error": null,
+        "equipment": {
+          "1": "a_light_01",
+          "4": "w_melee_01"
+        }
+      }
+    },
+    "boss": {
+      "id": 219,
+      "name": "Shattered Storm Sovereign",
+      "anchor": [
+        85.5,
+        -68.6500015258789,
+        67.32353210449219
+      ]
+    },
+    "check": {
+      "result": {
+        "kind": "lightning",
+        "protected": [
+          "Wove"
+        ],
+        "unprotected": [
+          "Bare"
+        ],
+        "uncrafted": [],
+        "killed": [
+          "Bare"
+        ]
+      },
+      "dead": {
+        "Wove": false,
+        "Bare": true
+      },
+      "warning_lead_s": 3.14
+    },
+    "said": [
+      "He commands the storm: only an insulated weave holds against his lightning.",
+      "The Storm Sovereign gathers the storm into his hands. The lightning will burn through anyone without an insulated weave.",
+      "The lightning tempest burns through Bare. Wove holds firm."
+    ],
+    "admin": [
+      "[CHECK] the Shattered Storm Sovereign checks Lightning (an insulated weave).",
+      "[CHECK] the Shattered Storm Sovereign begins Lightning Tempest (lightning).",
+      "[CHECK] the Shattered Storm Sovereign Lightning Tempest (lightning): protected ['Wove']; killed ['Bare']"
+    ]
+  },
+  "frames": [
+    "storm-after-check.png"
+  ]
+}
