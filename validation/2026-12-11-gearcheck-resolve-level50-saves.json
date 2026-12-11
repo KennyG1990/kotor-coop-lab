@@ -1,0 +1,875 @@
+{
+  "spec": "GEARCHECK-1 (#270)",
+  "purpose": "Resolve check thresholds: level-50 save totals",
+  "date": "20261211",
+  "tool": "tools/gearcheck_resolve_measure.py",
+  "run": "20261211T203237Z",
+  "zone": "tar_m02aa (combined)",
+  "passed": 7,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "Every build reports starter saves at level 50",
+      "passed": true,
+      "detail": {
+        "Sold": {
+          "saves": {
+            "fortitude": 29,
+            "reflex": 18,
+            "will": 17
+          },
+          "check_saves": {
+            "fortitude": 29,
+            "reflex": 18,
+            "will": 17
+          }
+        },
+        "Scou": {
+          "saves": {
+            "fortitude": 28,
+            "reflex": 36,
+            "will": 28
+          },
+          "check_saves": {
+            "fortitude": 28,
+            "reflex": 36,
+            "will": 28
+          }
+        },
+        "Scnd": {
+          "saves": {
+            "fortitude": 16,
+            "reflex": 36,
+            "will": 17
+          },
+          "check_saves": {
+            "fortitude": 16,
+            "reflex": 36,
+            "will": 17
+          }
+        },
+        "Cons": {
+          "saves": {
+            "fortitude": 30,
+            "reflex": 28,
+            "will": 35
+          },
+          "check_saves": {
+            "fortitude": 30,
+            "reflex": 28,
+            "will": 35
+          }
+        },
+        "Wmas": {
+          "saves": {
+            "fortitude": 32,
+            "reflex": 24,
+            "will": 22
+          },
+          "check_saves": {
+            "fortitude": 32,
+            "reflex": 24,
+            "will": 22
+          }
+        },
+        "Sent": {
+          "saves": {
+            "fortitude": 25,
+            "reflex": 33,
+            "will": 26
+          },
+          "check_saves": {
+            "fortitude": 25,
+            "reflex": 33,
+            "will": 26
+          }
+        }
+      }
+    },
+    {
+      "name": "The host has both forged bands worn on every build",
+      "passed": true,
+      "detail": {
+        "Sold": [
+          7,
+          8
+        ],
+        "Scou": [
+          7,
+          8
+        ],
+        "Scnd": [
+          7,
+          8
+        ],
+        "Cons": [
+          7,
+          8
+        ],
+        "Wmas": [
+          7,
+          8
+        ],
+        "Sent": [
+          7,
+          8
+        ]
+      }
+    },
+    {
+      "name": "Check saves after each band",
+      "passed": true,
+      "detail": {
+        "Sold": [
+          {
+            "fortitude": 31,
+            "reflex": 20,
+            "will": 19
+          },
+          {
+            "fortitude": 33,
+            "reflex": 22,
+            "will": 21
+          }
+        ],
+        "Scou": [
+          {
+            "fortitude": 30,
+            "reflex": 38,
+            "will": 30
+          },
+          {
+            "fortitude": 32,
+            "reflex": 40,
+            "will": 32
+          }
+        ],
+        "Scnd": [
+          {
+            "fortitude": 18,
+            "reflex": 38,
+            "will": 19
+          },
+          {
+            "fortitude": 20,
+            "reflex": 40,
+            "will": 21
+          }
+        ],
+        "Cons": [
+          {
+            "fortitude": 32,
+            "reflex": 30,
+            "will": 37
+          },
+          {
+            "fortitude": 34,
+            "reflex": 32,
+            "will": 39
+          }
+        ],
+        "Wmas": [
+          {
+            "fortitude": 34,
+            "reflex": 26,
+            "will": 24
+          },
+          {
+            "fortitude": 36,
+            "reflex": 28,
+            "will": 26
+          }
+        ],
+        "Sent": [
+          {
+            "fortitude": 27,
+            "reflex": 35,
+            "will": 28
+          },
+          {
+            "fortitude": 29,
+            "reflex": 37,
+            "will": 30
+          }
+        ]
+      }
+    },
+    {
+      "name": "Two forged bands raise every check save by 4 (+4 each, less the own -2 of each band)",
+      "passed": true,
+      "detail": {
+        "Sold": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        },
+        "Scou": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        },
+        "Scnd": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        },
+        "Cons": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        },
+        "Wmas": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        },
+        "Sent": {
+          "fortitude": 4,
+          "reflex": 4,
+          "will": 4
+        }
+      }
+    },
+    {
+      "name": "Fortitude: starter and forged totals",
+      "passed": true,
+      "detail": {
+        "starter": {
+          "Sold": 29,
+          "Scou": 28,
+          "Scnd": 16,
+          "Cons": 30,
+          "Wmas": 32,
+          "Sent": 25
+        },
+        "forged": {
+          "Sold": 33,
+          "Scou": 32,
+          "Scnd": 20,
+          "Cons": 34,
+          "Wmas": 36,
+          "Sent": 29
+        }
+      }
+    },
+    {
+      "name": "Reflex: starter and forged totals",
+      "passed": true,
+      "detail": {
+        "starter": {
+          "Sold": 18,
+          "Scou": 36,
+          "Scnd": 36,
+          "Cons": 28,
+          "Wmas": 24,
+          "Sent": 33
+        },
+        "forged": {
+          "Sold": 22,
+          "Scou": 40,
+          "Scnd": 40,
+          "Cons": 32,
+          "Wmas": 28,
+          "Sent": 37
+        }
+      }
+    },
+    {
+      "name": "Will: starter and forged totals",
+      "passed": true,
+      "detail": {
+        "starter": {
+          "Sold": 17,
+          "Scou": 28,
+          "Scnd": 17,
+          "Cons": 35,
+          "Wmas": 22,
+          "Sent": 26
+        },
+        "forged": {
+          "Sold": 21,
+          "Scou": 32,
+          "Scnd": 21,
+          "Cons": 39,
+          "Wmas": 26,
+          "Sent": 30
+        }
+      }
+    }
+  ],
+  "results": {
+    "Sold": {
+      "start": "soldier",
+      "path": [],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "l Sold 50\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Sold\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Soldier\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":600}\"], \"frame\": 147, \"time\": 11.030862979109997, \"tick\": 330}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 29,
+          "reflex": 18,
+          "will": 17
+        },
+        "check_saves": {
+          "fortitude": 29,
+          "reflex": 18,
+          "will": 17
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 33,
+          "reflex": 22,
+          "will": 21
+        },
+        "check_saves": {
+          "fortitude": 33,
+          "reflex": 22,
+          "will": 21
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm17203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm18203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 31,
+            "reflex": 20,
+            "will": 19
+          },
+          {
+            "fortitude": 33,
+            "reflex": 22,
+            "will": 21
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    },
+    "Scou": {
+      "start": "scout",
+      "path": [],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "evel Scou 50\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Scou\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Scout\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":450}\"], \"frame\": 466, \"time\": 21.91275998529386, \"tick\": 657}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 28,
+          "reflex": 36,
+          "will": 28
+        },
+        "check_saves": {
+          "fortitude": 28,
+          "reflex": 36,
+          "will": 28
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 32,
+          "reflex": 40,
+          "will": 32
+        },
+        "check_saves": {
+          "fortitude": 32,
+          "reflex": 40,
+          "will": 32
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm27203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm28203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 30,
+            "reflex": 38,
+            "will": 30
+          },
+          {
+            "fortitude": 32,
+            "reflex": 40,
+            "will": 32
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    },
+    "Scnd": {
+      "start": "scoundrel",
+      "path": [],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "Scnd 50\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Scnd\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Scoundrel\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":300}\"], \"frame\": 814, \"time\": 33.76764798861336, \"tick\": 1013}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 16,
+          "reflex": 36,
+          "will": 17
+        },
+        "check_saves": {
+          "fortitude": 16,
+          "reflex": 36,
+          "will": 17
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 20,
+          "reflex": 40,
+          "will": 21
+        },
+        "check_saves": {
+          "fortitude": 20,
+          "reflex": 40,
+          "will": 21
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm37203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm38203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 18,
+            "reflex": 38,
+            "will": 19
+          },
+          {
+            "fortitude": 20,
+            "reflex": 40,
+            "will": 21
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    },
+    "Cons": {
+      "start": "scout",
+      "path": [
+        [
+          8,
+          4
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "t_level Cons 8\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Cons\\\",\\\"level\\\":8,\\\"effective_class\\\":\\\"Scout\\\",\\\"xp\\\":28000,\\\"maxhp\\\":72}\"], \"frame\": 1149, \"time\": 45.18707397159528, \"tick\": 1355}"
+        },
+        {
+          "cmd": "promote_class",
+          "out": "true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Cons\\\",\\\"class_id\\\":4,\\\"class_name\\\":\\\"Consular\\\",\\\"aggregate_level\\\":9,\\\"xp\\\":36000,\\\"maxhp\\\":88}\"], \"frame\": 1169, \"time\": 45.87007797461342, \"tick\": 1376}"
+        },
+        {
+          "cmd": "set_level",
+          "out": "Cons 50\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Cons\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Consular\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":416}\"], \"frame\": 1189, \"time\": 46.55268497344446, \"tick\": 1396}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 30,
+          "reflex": 28,
+          "will": 35
+        },
+        "check_saves": {
+          "fortitude": 30,
+          "reflex": 28,
+          "will": 35
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 34,
+          "reflex": 32,
+          "will": 39
+        },
+        "check_saves": {
+          "fortitude": 34,
+          "reflex": 32,
+          "will": 39
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm47203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm48203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 32,
+            "reflex": 30,
+            "will": 37
+          },
+          {
+            "fortitude": 34,
+            "reflex": 32,
+            "will": 39
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    },
+    "Wmas": {
+      "start": "soldier",
+      "path": [
+        [
+          8,
+          3
+        ],
+        [
+          15,
+          11
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "level Wmas 8\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Wmas\\\",\\\"level\\\":8,\\\"effective_class\\\":\\\"Soldier\\\",\\\"xp\\\":28000,\\\"maxhp\\\":96}\"], \"frame\": 1587, \"time\": 60.16972901251506, \"tick\": 1805}"
+        },
+        {
+          "cmd": "promote_class",
+          "out": "ue, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Wmas\\\",\\\"class_id\\\":3,\\\"class_name\\\":\\\"Guardian\\\",\\\"aggregate_level\\\":9,\\\"xp\\\":36000,\\\"maxhp\\\":117}\"], \"frame\": 1608, \"time\": 60.887479010488505, \"tick\": 1826}"
+        },
+        {
+          "cmd": "set_level",
+          "out": "l Wmas 15\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Wmas\\\",\\\"level\\\":15,\\\"effective_class\\\":\\\"Guardian\\\",\\\"xp\\\":105000,\\\"maxhp\\\":195}\"], \"frame\": 1627, \"time\": 61.5373790147562, \"tick\": 1846}"
+        },
+        {
+          "cmd": "promote_class",
+          "out": ": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Wmas\\\",\\\"class_id\\\":11,\\\"class_name\\\":\\\"Jedi Weapon Master\\\",\\\"aggregate_level\\\":16,\\\"xp\\\":120000,\\\"maxhp\\\":208}\"], \"frame\": 1647, \"time\": 62.21689801615071, \"tick\": 1866}"
+        },
+        {
+          "cmd": "set_level",
+          "out": "\"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Wmas\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Jedi Weapon Master\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":650}\"], \"frame\": 1666, \"time\": 62.86830501582813, \"tick\": 1886}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 32,
+          "reflex": 24,
+          "will": 22
+        },
+        "check_saves": {
+          "fortitude": 32,
+          "reflex": 24,
+          "will": 22
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 36,
+          "reflex": 28,
+          "will": 26
+        },
+        "check_saves": {
+          "fortitude": 36,
+          "reflex": 28,
+          "will": 26
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm57203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm58203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 34,
+            "reflex": 26,
+            "will": 24
+          },
+          {
+            "fortitude": 36,
+            "reflex": 28,
+            "will": 26
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    },
+    "Sent": {
+      "start": "scoundrel",
+      "path": [
+        [
+          8,
+          5
+        ]
+      ],
+      "steps": [
+        {
+          "cmd": "set_level",
+          "out": "vel Sent 8\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Sent\\\",\\\"level\\\":8,\\\"effective_class\\\":\\\"Scoundrel\\\",\\\"xp\\\":28000,\\\"maxhp\\\":48}\"], \"frame\": 1992, \"time\": 74.03920205261898, \"tick\": 2221}"
+        },
+        {
+          "cmd": "promote_class",
+          "out": "true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Sent\\\",\\\"class_id\\\":5,\\\"class_name\\\":\\\"Sentinel\\\",\\\"aggregate_level\\\":9,\\\"xp\\\":36000,\\\"maxhp\\\":65}\"], \"frame\": 2012, \"time\": 74.72184105541896, \"tick\": 2241}"
+        },
+        {
+          "cmd": "set_level",
+          "out": "Sent 50\", \"ok\": true, \"output\": [\"{\\\"ok\\\":true,\\\"guest\\\":\\\"Sent\\\",\\\"level\\\":50,\\\"effective_class\\\":\\\"Sentinel\\\",\\\"xp\\\":1225000,\\\"maxhp\\\":434}\"], \"frame\": 2032, \"time\": 75.40462705072355, \"tick\": 2262}"
+        }
+      ],
+      "level": 50,
+      "classes": null,
+      "starter": {
+        "saves": {
+          "fortitude": 25,
+          "reflex": 33,
+          "will": 26
+        },
+        "check_saves": {
+          "fortitude": 25,
+          "reflex": 33,
+          "will": 26
+        }
+      },
+      "forged": {
+        "saves": {
+          "fortitude": 29,
+          "reflex": 37,
+          "will": 30
+        },
+        "check_saves": {
+          "fortitude": 29,
+          "reflex": 37,
+          "will": 30
+        },
+        "equipment": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01",
+          "7": "g_i_frarmbnds10",
+          "8": "g_i_frarmbnds10"
+        },
+        "host_worn": [
+          {
+            "slot": 1,
+            "resref": "g_a_class6001",
+            "craft_id": null
+          },
+          {
+            "slot": 4,
+            "resref": "g_w_rptnblstr01",
+            "craft_id": null
+          },
+          {
+            "slot": 7,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm67203237"
+          },
+          {
+            "slot": 8,
+            "resref": "g_i_frarmbnds10",
+            "craft_id": "rm68203237"
+          }
+        ],
+        "equip_error": null,
+        "after_each_band": [
+          {
+            "fortitude": 27,
+            "reflex": 35,
+            "will": 28
+          },
+          {
+            "fortitude": 29,
+            "reflex": 37,
+            "will": 30
+          }
+        ],
+        "forge": [
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          },
+          {
+            "ok": true,
+            "resref": "g_i_frarmbnds10"
+          }
+        ]
+      }
+    }
+  }
+}

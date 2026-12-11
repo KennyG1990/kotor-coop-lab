@@ -105,6 +105,11 @@ Each check is one boss ability with a telegraph. It reads one gear stat per play
 - **Setting the thresholds:** they are set in Phase 1 from measured level-50 save totals (`gear_profile`), in starter kits and in forged gear. The threshold for each tier is:
   - above what a class's starter save reaches;
   - within reach of forged save bonuses, planet sets and implants.
+- **Measured 2026-12-11** (`tools/gearcheck_resolve_measure.py`, hidden game): level-50 starter saves differ by class
+  by 16 to 18 points on each save. Will runs from 17 (Soldier) to 35 (Consular); Fortitude from 16 (Scoundrel) to 32
+  (Weapon Master). A forged item adds at most +4, and two forged items stack. No single threshold on the total is
+  above every starter save and within reach of every class, so the threshold rule waits for Ken's pick on #270:
+  read the crafted save bonus instead of the total, or set a threshold on the total.
 - **Each boss names its checks** in one table, so the ladder is data, not code.
 
 ### Two crafted immunities at most (Ken's ruling, 2026-12-11)
