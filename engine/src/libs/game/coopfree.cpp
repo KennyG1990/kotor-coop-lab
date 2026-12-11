@@ -64,6 +64,7 @@
 #include "reone/resource/dialog.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/provider/dialogs.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/scripts.h"
