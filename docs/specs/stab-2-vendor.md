@@ -3,11 +3,11 @@ id: STAB-2
 title: Keep buyer, listing and seller consistent on settlement failure
 repo: kotor-unscripted
 milestone: v0.9.0-stabilization
-status: Todo
+status: In Progress
 labels: spec-sheet, repo:kotor-unscripted
 source_ref: mmo_vendors.py, cluster_store.py
-commits: pending
-validation: Pending
+commits: 33e8d34
+validation: Partial, see #281 and #297
 ---
 
 # [STAB-2] Keep buyer, listing and seller consistent on settlement failure
@@ -18,7 +18,7 @@ A simulated failed save after a 400 credit purchase left the item listed, buyer 
 
 ## Scope & Target Functions
 
-P0 · #279 · Codex · mmo_vendors.py, cluster_store.py.
+P0 · #279 · Codex · mmo_vendors.py, vendor_purchase.py, cluster_store.py.
 
 ## Design & Contracts
 
@@ -34,6 +34,12 @@ Inject faults before and after debit, delivery and ledger save. Retry after reop
 
 ## Validation
 
-tests/test_mmo_vendors.py plus a two-client hidden purchase with disposable wallets and reopened storage.
+Run tests/test_vendor_purchase.py, tests/test_mmo_vendors.py, crafting, raid loot and cluster store checks. Exercise tools/vendor_purchase_hidden_check.py with isolated clients and storage.
+
+## Candidate evidence
+
+Commit 33e8d34 reserves the listing before debit, checks actual balances and item identities, stores the delivered receipt with the buyer snapshot and settles the seller once. Consignment saves the seller snapshot. Unconfirmed payments remain on hold for reconciliation under #297.
+
+Hidden run 20261212T145022Z passed 17 of 17 on f2185661. A database backup made after delivery but before final settlement restored both clients on a new server. The buyer paid 400 once, the seller received 380 once and the fee was 20. Earlier run 20261212T144717Z lost its temporary client profiles during test cleanup. See #281 for the preserved failure and recovery. Independent acceptance is pending.
 
 Workflow v4, contract 1. Start from a12e5ea or reconcile the current base. Use isolated fixtures, hidden clients only and no paid calls. Retain sanitized evidence on the owning issue. Revert the isolated change on regression. Independent review and protected verification remain separate from builder checks.
