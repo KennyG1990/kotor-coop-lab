@@ -1,0 +1,166 @@
+"""STAB-6. Verify operator-facing save outcomes without a network or actual game."""
+from unittest.mock import Mock
+
+import pytest
+
+from kotor_player2.sandbox_cluster import SandboxClusterCoordinator
+from kotor_player2.sandbox_server import SandboxServerConfig
+from test_sandbox_server import FakeDedicatedHost, _make_fake_mod_root
+
+
+@pytest.fixture
+def cluster(tmp_path):
+    root = _make_fake_mod_root(tmp_path / 'root')
+
+    def spawn(config, folder):
+        host = FakeDedicatedHost(module=config.zone_id)
+        host.clients = [dict(id=5, guest=dict(name='PrivateGuest', level=5, id=22))]
+        return dict(host=host, proc=None, log_handle=None, runtime_dir=folder, control_port=0)
+
+    cfg = SandboxServerConfig(zone_id='tar_m02aa', bot_count=0, single_port_mux=False).clean()
+    coordinator = SandboxClusterCoordinator(root, tmp_path / 'state', cfg, shard_spawner=spawn, loopback_only=True)
+    try:
+        coordinator.boot_gateway()
+        yield coordinator
+    finally:
+        coordinator.shutdown()
+
+
+@pytest.mark.parametrize('fault', ['database', 'native', 'empty', 'duplicate', 'token', 'missing', 'stale'])
+def test_failed_checkpoint_and_retry(cluster, fault, monkeypatch):
+    shard = cluster.shards['tar_m02aa']
+    daemon = shard['daemon']
+    original = daemon._sandbox_op
+
+    def broken_export(op, *args):
+        response = original(op, *args)
+        if op == 'vault_export':
+            rows = response['players']
+            if fault == 'duplicate':
+                rows.append(dict(rows[0]))
+            elif fault == 'token':
+                rows[0]['token'] = '0'
+            elif fault == 'missing':
+                rows.clear()
+            elif fault == 'stale':
+                rows[0]['name'] = 'Other'
+        return response
+
+    with monkeypatch.context() as scope:
+        scope.setattr(daemon, '_sandbox_op', broken_export)
+        if fault == 'database':
+            scope.setattr(daemon, '_save_players', Mock(side_effect=OSError('PrivateGuest raw-error')))
+        if fault in ('native', 'empty'):
+            command = shard['host'].cmd
+
+            def refused(line):
+                if line == 'dedicated save':
+                    return dict(ok=True, output=[] if fault == 'empty' else ['{"ok":false}'])
+                return command(line)
+            scope.setattr(shard['host'], 'cmd', refused)
+        result = cluster.execute_rcon('save')
+        assert not result['ok'] and not cluster.rcon_history[-1]['ok']
+        assert 'tar_m02aa' in result['data']['failed']
+        assert len(cluster.recent_errors) == 1
+        assert 'PrivateGuest' not in str((result, cluster.recent_errors))
+        assert 'raw-error' not in str((result, cluster.recent_errors))
+
+    retry = cluster.execute_rcon('save')
+    assert retry['ok'] and retry['data']['accepted'] == ['tar_m02aa']
+    assert 'requested' in retry['output_text'].lower()
+    assert cluster.cluster_store.load_player_vault('PrivateGuest')[1]
+
+
+def test_restart_refusal_preserves_every_live_host(cluster, monkeypatch):
+    shard = cluster.shards['tar_m02aa']
+    monkeypatch.setattr(shard['daemon'], '_save_players', Mock(side_effect=OSError('private')))
+    update = Mock(return_value=dict(ok=True))
+    monkeypatch.setattr(cluster.updater, 'apply_update', update)
+    for verb in ('restart', 'update_restart'):
+        reply = cluster.execute_rcon(verb)
+        assert not reply['ok']
+        assert not cluster.rcon_history[-1]['ok']
+        assert 'private' not in str(reply)
+    update.assert_not_called()
+    assert cluster.update_restarts == 0 and cluster.shards['tar_m02aa'] is shard
+    assert not any('prepare_restart' in c or 'dedicated shutdown' in c for c in shard['host'].commands)
+
+
+def test_log_unavailable_and_partial_save(cluster, monkeypatch):
+    # The second shard refuses. Continue reporting the successful request on the first.
+    first = cluster.shards['tar_m02aa']
+    broken = Mock()
+    broken._save_players.side_effect = OSError('private')
+    broken.host.state.return_value = dict(clients=[])
+    broken._dirty_players = broken._active_guest_names = set()
+    (cluster.state_dir / 'errors.jsonl').mkdir()
+    with monkeypatch.context() as scope:
+        scope.setitem(cluster.shards, 'test_second', dict(daemon=broken, host=broken.host))
+        for _ in range(2):
+            reply = cluster.execute_rcon('save')
+            assert not reply['ok']
+            assert reply['data']['accepted'] == ['tar_m02aa']
+            assert list(reply['data']['failed']) == ['test_second']
+        assert len(cluster.recent_errors) == 2
+    assert first['host'].commands.count('dedicated save') == 2
+
+
+def test_duplicate_guest_across_shards_cannot_replace_the_save(cluster, monkeypatch):
+    shard = cluster.shards['tar_m02aa']
+    with monkeypatch.context() as scope:
+        scope.setitem(cluster.shards, 'also_here', shard)
+        reply = cluster.execute_rcon('save')
+        assert not reply['ok']
+        assert set(reply['data']['failed']) == {'tar_m02aa', 'also_here'}
+        assert 'dedicated save' not in shard['host'].commands
+
+
+def test_failed_second_shard_never_sends_first_restart_notice(cluster, monkeypatch):
+    first = cluster.shards['tar_m02aa']
+    broken = Mock()
+    broken.host.state.return_value = dict(clients=[])
+    broken._dirty_players = broken._active_guest_names = set()
+    broken._save_players.side_effect = OSError('offline')
+    with monkeypatch.context() as scope:
+        scope.setitem(cluster.shards, 'second', dict(daemon=broken, host=broken.host))
+        reply = cluster.execute_rcon('restart')
+        assert not reply['ok']
+        assert reply['data']['accepted'] == ['tar_m02aa']
+        assert cluster.shards['tar_m02aa'] is first
+        assert not any('prepare_restart' in cmd or 'dedicated shutdown' in cmd for cmd in first['host'].commands)
+
+
+def test_noop_write_cannot_report_a_successful_checkpoint(cluster, monkeypatch):
+    shard = cluster.shards['tar_m02aa']
+    with monkeypatch.context() as scope:
+        scope.setattr(shard['daemon'], '_save_players', Mock())
+        result = cluster.execute_rcon('save')
+        assert result['data']['failed'] == {'tar_m02aa': 'character storage'}
+    assert cluster.execute_rcon('save')['ok']
+
+
+@pytest.mark.parametrize('unreadable', [False, True])
+def test_idle_shard_with_dirty_copy_cannot_overwrite_live_vault(cluster, monkeypatch, unreadable):
+    from copy import copy
+
+    owner = cluster.shards['tar_m02aa']
+    idle = copy(owner['daemon'])
+    idle.host = FakeDedicatedHost()
+    idle.host.clients = []
+    idle.players = {'PrivateGuest': dict(name='PrivateGuest', vault_b64='OLD', owner_token='1')}
+    idle._dirty_players = {'PrivateGuest'}
+    idle._active_guest_names = set()
+    with monkeypatch.context() as scope:
+        scope.setitem(cluster.shards, 'idle', dict(daemon=idle, host=idle.host))
+        if unreadable:
+            cluster.cluster_store.save_player_vault('PrivateGuest', '5', 'CURRENT')
+            scope.setattr(owner['host'], 'state', Mock(side_effect=TimeoutError('PrivateGuest')))
+        result = cluster.execute_rcon('save')
+    if unreadable:
+        assert cluster.cluster_store.load_player_vault('PrivateGuest') == ('5', 'CURRENT')
+        assert set(result['data']['failed']) == {'tar_m02aa', 'idle'}
+        assert 'PrivateGuest' not in str((result, cluster.recent_errors))
+    else:
+        assert cluster.cluster_store.load_player_vault('PrivateGuest')[1] == 'RkFLRV9WQVVMVA=='
+        assert result['data']['failed'] == {'idle': 'conflicting profile'}
+    assert 'PrivateGuest' in idle._dirty_players

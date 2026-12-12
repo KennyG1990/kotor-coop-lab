@@ -84,6 +84,8 @@ class FakeDedicatedHost:
 
     def cmd(self, command):
         self.commands.append(command)
+        if command == 'dedicated save':
+            return dict(ok=True, output=[json.dumps(dict(ok=True, saving=True, slot=1))])
         parts = command.split()
         verb = parts[0] if parts else ''
         if verb == 'coopsandbox' and len(parts) >= 2:

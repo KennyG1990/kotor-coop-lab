@@ -27,6 +27,7 @@ import subprocess
 import threading
 import time
 
+from .mmo_server import checkpoint
 from .mmo_server.handoff import HandoffRefused, prepare_character, require_connected
 from . import (
     ailive_cards as ailive_cards_mod,
@@ -1670,6 +1671,10 @@ class SandboxClusterCoordinator:
         clean_reason = ' '.join(str(reason or 'Server updating...').split())[:140]
         should_apply = bool(self.updater and (self.config.auto_update_enabled or self.config.github_remote_url)) if apply_update is None else bool(apply_update)
         update_result = None
+        saved = checkpoint.request_saves(self, 'restart.save')
+        if saved['failed']:
+            return dict(ok=False, gateway=None, update_result=None, update_restarts=self.update_restarts,
+                        checkpoint=saved, error='Restart blocked. ' + checkpoint.describe(saved))
         if apply_update is True and self.updater:
             # Verify / pull cleanly BEFORE disconnecting active players so dirty-tree errors don't disrupt play.
             update_result = self.updater.apply_update()
@@ -1683,14 +1688,6 @@ class SandboxClusterCoordinator:
                 )
 
         for shard in list(self.shards.values()):
-            try:
-                shard['daemon']._save_players()
-            except Exception:
-                pass
-            try:
-                shard['host'].cmd('dedicated save')
-            except Exception:
-                pass
             try:
                 shard['daemon']._sandbox_op('prepare_restart', 180, clean_reason)
             except Exception:
@@ -2142,6 +2139,7 @@ class SandboxClusterCoordinator:
         parts = raw.split()
         verb = parts[0].lower()
         args = parts[1:]
+        success = True
         output_lines = []
         data = {}
 
@@ -2381,13 +2379,9 @@ class SandboxClusterCoordinator:
             self._log_event(f'[RCON SAY] {msg}')
             output_lines = [f'Broadcasted to {len(self.shards)} shard(s): [SERVER] {msg}']
         elif verb == 'save':
-            for zid, shard in self.shards.items():
-                try:
-                    shard['daemon']._save_players()
-                    shard['host'].cmd('dedicated save')
-                except Exception as err:
-                    self._record_error(zid, 'rcon.save', err)
-            output_lines = [f'Saved player vaults & world state across {len(self.shards)} shard(s).']
+            data = checkpoint.request_saves(self, 'rcon.save')
+            output_lines = [checkpoint.describe(data)]
+            success = not data['failed']
         elif verb == 'revive':
             if not args:
                 raise ValueError('Usage: revive <player>')
@@ -2441,20 +2435,24 @@ class SandboxClusterCoordinator:
             rres = fp.reset_encounter(reason='admin', actor='RCON')
             output_lines = [f"[{zid}] Raid reset -> Stage {rres.get('stage')} (wipe_resets={rres.get('wipe_resets')})"]
             data = rres
-        elif verb == 'restart':
-            reason = ' '.join(args) if args else 'Admin rolling restart via RCON'
-            res = self.perform_rolling_update_restart(reason=reason, apply_update=False)
-            output_lines = [f"Rolling restart complete (restarts={res['update_restarts']}, gateway UDP {self.config.port})."]
-            data = dict(ok=True, update_restarts=res['update_restarts'])
-        elif verb == 'update_restart':
-            res = self.perform_rolling_update_restart(reason='Applying GitHub update from RCON...', apply_update=True)
-            if not res.get('ok'):
+        elif verb in ('restart', 'update_restart'):
+            updating = verb == 'update_restart'
+            reason = 'Applying GitHub update from RCON...' if updating else (' '.join(args) or 'Admin rolling restart via RCON')
+            res = self.perform_rolling_update_restart(reason=reason, apply_update=updating)
+            if not res.get('ok') and res.get('checkpoint'):
+                success = False
+                output_lines = [res['error']]
+                data = res['checkpoint']
+            elif not res.get('ok'):
                 raise ValueError(f"Update blocked/failed: {res.get('error')} {res.get('update_result')}")
-            upd = res.get('update_result') or {}
-            output_lines = [
-                f"Update & Restart complete (old={str(upd.get('old_sha') or '')[:8]} -> new={str(upd.get('new_sha') or '')[:8]}, updated={upd.get('updated')})."
-            ]
-            data = upd
+            elif updating:
+                data = res.get('update_result') or {}
+                output_lines = [
+                    f"Update & Restart complete (old={str(data.get('old_sha') or '')[:8]} -> new={str(data.get('new_sha') or '')[:8]}, updated={data.get('updated')})."
+                ]
+            else:
+                output_lines = [f"Rolling restart complete (restarts={res['update_restarts']}, gateway UDP {self.config.port})."]
+                data = dict(ok=True, update_restarts=res['update_restarts'])
         elif verb in ('diag', 'bugreport', 'diagnostics'):
             reason = ' '.join(args) if args else 'Manual RCON diagnostic dump'
             bundle = diag_mod.collect_diagnostic_bundle(
@@ -2548,9 +2546,12 @@ class SandboxClusterCoordinator:
             raise ValueError(f"Unknown RCON command {verb!r}. Type 'help' for available commands.")
 
         text = '\n'.join(output_lines)
-        self.rcon_history.append(dict(ts=round(time.time(), 2), command=raw, ok=True, output=text))
+        self.rcon_history.append(dict(ts=round(time.time(), 2), command=raw, ok=success, output=text))
         self.rcon_history = self.rcon_history[-60:]
-        return dict(ok=True, command=raw, output_text=text, data=data)
+        result = dict(ok=success, command=raw, output_text=text, data=data)
+        if not success:
+            result['error'] = text
+        return result
 
     def _drain_rcon_queue(self):
         while True:
