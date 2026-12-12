@@ -15,7 +15,14 @@ concurrency:
 
 jobs:
   python-tests:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      REONE_COOP_LOOPBACK: '1'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +31,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install pytest
-        run: python -m pip install --upgrade pip pytest
+      - name: Install test tools
+        run: python -m pip install --upgrade pip pytest Pillow ruff==0.14.14
+
+      - name: Check for undefined names and invalid bindings
+        run: python -m ruff check --select F821,F823,F811,F704,F706 kotor_player2
 
       - name: Run headless Python & spec tests
         run: >
@@ -36,6 +46,13 @@ jobs:
           tests/test_diagnostics_and_crash_reporter.py
           tests/test_mmo_crafting.py
           tests/test_mmo_vendors.py
+          tests/test_vendor_purchase.py
+          tests/test_companion_launch.py
+          tests/test_controller_modules.py
+          tests/test_timeline.py
+          tests/test_timeline_retention.py
+          tests/test_travel_handoff.py
+          tests/test_travel_inventory.py
           tests/test_raid_loot_split.py
           tests/test_spec_sheets.py
           tests/test_sync_github_projects.py
