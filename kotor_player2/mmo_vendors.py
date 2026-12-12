@@ -22,7 +22,7 @@ import time
 from . import cluster_store as store_mod
 from . import mmo_economy as econ
 from . import sandbox as sandbox_mod
-from . import settings_page
+from . import settings_page, vendor_purchase
 
 SHELF_RENT_COST = 100
 SHELF_LEASE_SEC = 7 * 86400
@@ -602,7 +602,7 @@ class VendorManager:
                 except OSError:
                     pass
 
-    def _load_unlocked(self) -> dict:
+    def _load_unlocked(self, *, recover=True) -> dict:
         state = self._empty_state()
         raw = (
             self.cluster_store.load_vendors_unlocked()
@@ -624,7 +624,9 @@ class VendorManager:
             except (TypeError, ValueError):
                 pass
         self.data = state
-        return state
+        if recover:
+            vendor_purchase.settle_deliveries(self)
+        return self.data
 
     def _load(self) -> dict:
         with self.lock:
@@ -653,7 +655,7 @@ class VendorManager:
             if isinstance(rec, dict)
             and rec.get('vendor_id') == vendor_id
             and rec.get('owner_lower') == owner_lower
-            and rec.get('status') == 'listed'
+            and rec.get('status') in ('listed', 'purchase_pending', 'delivered')
         )
 
     def _active_count_for_vendor(self, vendor_id: str) -> int:
@@ -662,7 +664,7 @@ class VendorManager:
             for rec in self.data['listings'].values()
             if isinstance(rec, dict)
             and rec.get('vendor_id') == vendor_id
-            and rec.get('status') == 'listed'
+            and rec.get('status') in ('listed', 'purchase_pending', 'delivered')
         )
 
     def _get_or_create_shelf(self, vendor_id: str, owner: str) -> dict | None:
@@ -734,6 +736,8 @@ class VendorManager:
             self._load_unlocked()
             vshelves = self.data['shelves'].setdefault(spec.vendor_id, {})
             existing = vshelves.get(speaker.lower())
+            if (existing or {}).get('pending_payout'):
+                return False, f'{speaker}: previous payout needs review before shelf renewal.'
             base_exp = max(ts, _clean_float((existing or {}).get('expires_at'), 0.0))
             slots = _clean_int((existing or {}).get('slots'), DEFAULT_SHELF_SLOTS, low=1, high=MAX_SHELF_SLOTS)
 
@@ -831,11 +835,15 @@ class VendorManager:
                 'metadata': meta,
             }
             try:
-                self._save_unlocked()
-            except Exception as serr:
-                self.data['listings'].pop(lid, None)
-                _deliver_listing_item(daemon, speaker, tref, resref, meta)
-                return False, f'{speaker}: failed saving consignment ({serr}) — item returned.'
+                vendor_purchase.save_listing(self, daemon, speaker)
+            except Exception:
+                self._load_unlocked(recover=False)
+                if lid in self.data['listings']:
+                    return False, f'{speaker}: check listing {lid} before retrying.'
+                returned, _ = _deliver_listing_item(daemon, speaker, tref, resref, meta)
+                if not returned:
+                    return False, f'{speaker}: listing failed. Item return needs review.'
+                return False, f'{speaker}: failed saving consignment — item returned.'
 
         return True, f'[VENDOR] {speaker} consigned {label} at {spec.name} for {price} cr ({lid}).'
 
@@ -927,87 +935,12 @@ class VendorManager:
             price = _clean_int(rec.get('asking_price'), 0)
             if price < 1:
                 return False, f'{buyer}: invalid listing price.'
-            resref = str(rec.get('resref') or '').strip().lower()
             tref = econ._target_ref(guest_entry, buyer)
-            try:
-                credits, _ = econ.inspect_inventory(daemon, guest_entry, buyer)
-            except RuntimeError as err:
-                return False, f'{buyer}: cannot read wallet ({err}).'
-            if credits < price:
-                return False, f"{buyer}: need {price} cr for {rec.get('name') or resref} (you have {credits} cr)."
-
-            # Debit buyer & deliver item cleanly before finalizing ledger settlement.
-            try:
-                daemon._sandbox_op('grant', tref, 0, -price, '-')
-            except RuntimeError as err:
-                return False, f'{buyer}: payment failed ({err}).'
-
-            ok_deliv, derr = _deliver_listing_item(daemon, buyer, tref, resref, rec.get('metadata'))
-            if not ok_deliv:
-                try:
-                    daemon._sandbox_op('grant', tref, 0, price, '-')
-                except RuntimeError:
-                    pass
-                return False, f'{buyer}: delivery failed ({derr}) — refunded {price} cr.'
-
             fee = commission_for(price, comm_pct)
-            net = price - fee
-            prev_rec = dict(rec)
-            rec['status'] = 'sold_player'
-            rec['buyer_label'] = f'{buyer} (Player)'
-            rec['commission_paid'] = fee
-            rec['net_payout'] = net
-            rec['sold_at'] = ts
-
-            holder_kind = ''
-            holder_obj: dict | None = None
-            prev_accrued = 0
-            created_shelf = False
-            vshelves_ref: dict | None = None
-            owner_l = str(rec.get('owner_lower') or '')
-            if rec.get('store_kind') == 'player_vendor':
-                pven = self.data['player_vendors'].get(vid)
-                if isinstance(pven, dict):
-                    holder_kind = 'player_vendor'
-                    holder_obj = pven
-                    prev_accrued = _clean_int(pven.get('accrued_credits'), 0, low=0)
-                    pven['accrued_credits'] = prev_accrued + net
-            else:
-                vshelves_ref = self.data['shelves'].setdefault(vid, {})
-                created_shelf = owner_l not in vshelves_ref
-                shelf = vshelves_ref.setdefault(
-                    owner_l,
-                    {
-                        'owner': rec['owner'],
-                        'slots': DEFAULT_SHELF_SLOTS,
-                        'rented_at': ts,
-                        'expires_at': ts,
-                        'accrued_credits': 0,
-                    },
-                )
-                holder_kind = 'shelf'
-                holder_obj = shelf
-                prev_accrued = _clean_int(shelf.get('accrued_credits'), 0, low=0)
-                shelf['accrued_credits'] = prev_accrued + net
-
-            try:
-                self._save_unlocked()
-            except Exception as err:
-                rec.clear()
-                rec.update(prev_rec)
-                if holder_kind == 'player_vendor' and isinstance(holder_obj, dict):
-                    holder_obj['accrued_credits'] = prev_accrued
-                elif holder_kind == 'shelf':
-                    if created_shelf and vshelves_ref is not None:
-                        vshelves_ref.pop(owner_l, None)
-                    elif isinstance(holder_obj, dict):
-                        holder_obj['accrued_credits'] = prev_accrued
-                return False, f'{buyer}: failed saving vendor purchase ({err}).'
-
-        return True, (
-            f"[VENDOR] {buyer} bought {rec['name']} from {rec['owner']} for {price} cr "
-            f"({comm_pct}% tax={fee} cr, owner payout queued: {net} cr)."
-        )
+            return vendor_purchase.purchase(
+                self, daemon, rec, buyer, tref, price, fee, comm_pct, ts,
+                DEFAULT_SHELF_SLOTS, _deliver_listing_item,
+            )
 
     def reclaim_unsold(
         self,
@@ -1100,31 +1033,18 @@ class VendorManager:
 
             accrued = int(holder.get('accrued_credits') or 0)
             claim_list = list(holder.get('claim_items') or ()) if target_kind == 'player_vendor' else []
+            if holder.get('pending_payout'):
+                return False, f'{speaker}: previous payout needs review on {display_vendor}.'
             if accrued <= 0 and not claim_list:
                 return False, f'{speaker}: 0 cr waiting for collection on {display_vendor}.'
-
-            # Atomic debit-before-grant (STRESS-1 / AAR-2026-12-06-07 pattern)
-            holder['accrued_credits'] = 0
             if accrued > 0:
-                self.data['payout_history'].append({
-                    'vendor_id': vid,
-                    'vendor_name': display_vendor,
-                    'owner': speaker,
-                    'amount': accrued,
-                    'collected_at': ts,
-                })
-                self.data['payout_history'] = self.data['payout_history'][-200:]
-            self._save_unlocked()
-
-            if accrued > 0:
-                try:
-                    daemon._sandbox_op('grant', tref, 0, accrued, '-')
-                except RuntimeError as err:
-                    holder['accrued_credits'] = accrued
-                    if self.data['payout_history'] and self.data['payout_history'][-1].get('vendor_id') == vid:
-                        self.data['payout_history'].pop()
-                    self._save_unlocked()
-                    return False, f'{speaker}: payout failed ({err}) — credits preserved on {display_vendor}.'
+                paid, message = vendor_purchase.pay_seller(
+                    self, daemon, holder, speaker, tref, accrued, vid, display_vendor, ts)
+                if not paid:
+                    return False, message
+                if target_kind == 'player_vendor':
+                    holder = self.data['player_vendors'][vid]
+                    claim_list = list(holder.get('claim_items') or ())
 
             delivered_items = 0
             kept_claims: list[dict] = []
@@ -1482,11 +1402,15 @@ class VendorManager:
                 'metadata': meta,
             }
             try:
-                self._save_unlocked()
-            except Exception as serr:
-                self.data['listings'].pop(lid, None)
-                _deliver_listing_item(daemon, speaker, tref, resref, meta)
-                return False, f'{speaker}: failed saving stocked item ({serr}) — returned item.'
+                vendor_purchase.save_listing(self, daemon, speaker)
+            except Exception:
+                self._load_unlocked(recover=False)
+                if lid in self.data['listings']:
+                    return False, f'{speaker}: check listing {lid} before retrying.'
+                returned, _ = _deliver_listing_item(daemon, speaker, tref, resref, meta)
+                if not returned:
+                    return False, f'{speaker}: listing failed. Item return needs review.'
+                return False, f'{speaker}: failed saving stocked item — returned item.'
 
         return True, f"[BAZAAR] {speaker} stocked {label} on '{pven['name']}' for {price} cr ({lid})."
 
@@ -1610,7 +1534,7 @@ class VendorManager:
                 listings.pop(lid, None)
                 removed += 1
                 continue
-            if rec.get('status') == 'listed':
+            if rec.get('status') in ('listed', 'purchase_pending', 'delivered'):
                 continue
             ts_val = _clean_float(
                 rec.get('sold_at')

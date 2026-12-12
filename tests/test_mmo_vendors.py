@@ -145,6 +145,11 @@ class _VendorFakeHost:
                     'slot': 255,
                 })
                 return {'ok': True, 'output': [json.dumps({'ok': True})]}
+            if op == 'vault_export':
+                pn = parts[2]
+                data = json.dumps([self.wallets[pn], self.bags[pn]]).encode()
+                record = dict(name=pn, token='123', b64=base64.b64encode(data).decode())
+                return dict(ok=True, output=[json.dumps(dict(ok=True, players=[record]))])
             if op == 'inventory':
                 c = self._find_client(parts[2])
                 if not c:

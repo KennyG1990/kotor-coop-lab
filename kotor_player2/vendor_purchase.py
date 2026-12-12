@@ -1,0 +1,276 @@
+"""MARKET-1/2 settlement under the vendor manager's shared lock.
+
+A listing is reserved before touching the engine. Only a receipt committed
+with the buyer's vault may credit a seller. Never replay engine operations
+after a crash: an unconfirmed reservation needs reconciliation.
+"""
+from contextlib import nullcontext
+import sqlite3
+from uuid import uuid4
+
+
+def _inventory(daemon, buyer, target):
+    view = daemon._sandbox_op('inventory', target)
+    if (view.get('ok') is not True or view.get('guest') != buyer
+            or type(view.get('credits')) is not int or not isinstance(view.get('items'), list)):
+        raise ValueError('Unconfirmed wallet')
+    return view
+
+
+def _observe(daemon, buyer, target, listing):
+    view = _inventory(daemon, buyer, target)
+    meta = listing.get('metadata') or {}
+    kind = meta.get('craft_kind')
+    if kind in ('subcomponent', 'essence', 'schematic'):
+        mgr = daemon.craft_mgr
+        with mgr.lock:
+            mgr._load_unlocked()
+            player = mgr._ensure_crafter_unlocked(buyer)
+            if kind == 'subcomponent':
+                key = meta['subcomponent']['sub_id']
+                count = sum(x.get('sub_id') == key for x in player['subcomponents'])
+            elif kind == 'essence':
+                count = player['essences'].get(meta['essence_id'], 0)
+            else:
+                count = player['schematic_scrolls'].get(meta['blueprint_id'], 0)
+    else:
+        craft = meta['craft_id'] if kind == 'forged' else ''
+        count = sum(int(item.get('stack', 1)) for item in view['items']
+                    if item['resref'].lower() == listing['resref'].lower()
+                    and (item.get('craftId') or '') == craft)
+    return view['credits'], count
+
+
+def _export(daemon, buyer):
+    if not daemon.config.authoritative_vault:
+        return None
+    response = daemon._sandbox_op('vault_export', buyer)
+    rows = response.get('players') or ()
+    if response.get('ok') is not True or len(rows) != 1 or rows[0].get('name') != buyer:
+        raise ValueError('No unique buyer snapshot')
+    token, payload = str(rows[0]['token']), rows[0]['b64']
+    if not token.isdecimal() or not 0 < int(token) < 2**64 or not isinstance(payload, str) or not payload.strip():
+        raise ValueError('Incomplete buyer snapshot')
+    return token, payload
+
+
+def _transaction(manager):
+    store = manager.cluster_store
+    return store.transaction_unlocked() if store.lock is manager.lock else store.transaction()
+
+
+def save_listing(manager, daemon, seller):
+    # A restart immediately after consignment must not restore the seller's old backpack.
+    snapshot = _export(daemon, seller)
+    with _transaction(manager):
+        if snapshot:
+            manager.cluster_store.save_player_vault_unlocked(seller, *snapshot)
+        manager._save_unlocked()
+    if snapshot and seller in daemon.players:
+        daemon.players[seller].update(owner_token=snapshot[0], vault_b64=snapshot[1])
+
+
+def _record(manager, daemon, row, status, snapshot):
+    buyer = row['purchase']['buyer']
+    with _transaction(manager):
+        # Compare under BEGIN IMMEDIATE. Independent managers may have read the same stock.
+        current = manager._load_unlocked(recover=False)['listings'].get(row['listing_id'])
+        if not current:
+            raise ValueError('Missing listing')
+        if status == 'purchase_pending':
+            if current['status'] != 'listed' or any(current.get(k) != v for k, v in row.items() if k != 'purchase'):
+                raise ValueError('Listing changed')
+        elif current['status'] != 'purchase_pending' or current['purchase']['id'] != row['purchase']['id']:
+            raise ValueError('Reservation changed')
+        row['status'] = status
+        manager.data['listings'][row['listing_id']] = row
+        if snapshot:
+            manager.cluster_store.save_player_vault_unlocked(buyer, *snapshot)
+        manager._save_unlocked()
+    if snapshot and buyer in daemon.players:
+        daemon.players[buyer].update(owner_token=snapshot[0], vault_b64=snapshot[1])
+
+
+def settle_deliveries(manager):
+    """The sale and accrued balance are a single SQLite commit. Never repeat a sold row."""
+    if not any(isinstance(r, dict) and r.get('status') == 'delivered'
+               for r in manager.data['listings'].values()):
+        return
+    try:
+        with _transaction(manager):
+            manager._load_unlocked(recover=False)
+            _credit_sellers(manager)
+    except Exception:
+        manager._load_unlocked(recover=False)
+        raise
+
+
+def _credit_sellers(manager):
+    changed = False
+    for row in manager.data['listings'].values():
+        if not isinstance(row, dict) or row.get('status') != 'delivered':
+            continue
+        receipt = row['purchase']
+        vid = row['vendor_id']
+        if row['store_kind'] == 'player_vendor':
+            holder = manager.data['player_vendors'].get(vid)
+            if not holder or holder.get('owner', '').lower() != row['owner_lower']:
+                continue
+        else:
+            shelves = manager.data['shelves'].setdefault(vid, {})
+            holder = shelves.setdefault(row['owner_lower'], dict(
+                owner=row['owner'], slots=receipt['slots'], rented_at=receipt['at'],
+                expires_at=receipt['at'], accrued_credits=0))
+        net = receipt['price'] - receipt['fee']
+        holder['accrued_credits'] = int(holder.get('accrued_credits') or 0) + net
+        row.update(status='sold_player', buyer_label=receipt['buyer'] + ' (Player)',
+                   commission_paid=receipt['fee'], net_payout=net, sold_at=receipt['at'])
+        changed = True
+    if changed:
+        manager._save_unlocked()
+
+
+def _move_credits(daemon, target, delta):
+    try:
+        daemon._sandbox_op('grant', target, 0, delta, '-')
+    except (RuntimeError, OSError):
+        # The engine can apply the change before the reply is lost. Always read back.
+        return
+
+
+def pay_seller(manager, daemon, holder, speaker, target, accrued, vid, display, ts):
+    try:
+        wallet = _inventory(daemon, speaker, target)['credits']
+    except Exception:
+        return False, f'{speaker}: cannot verify wallet. Credits remain on {display}.'
+    def current_holder():
+        state = manager._load_unlocked(recover=False)
+        if vid in state['player_vendors']:
+            return state['player_vendors'][vid]
+        return state['shelves'][vid][speaker.lower()]
+
+    receipt = dict(id=uuid4().hex, amount=accrued, wallet=wallet, at=ts)
+    try:
+        with _transaction(manager):
+            current = current_holder()
+            if current != holder or current.get('pending_payout'):
+                return False, f'{speaker}: balance changed. Refresh the ledger.'
+            current.update(accrued_credits=0, pending_payout=receipt)
+            manager._save_unlocked()
+        _move_credits(daemon, target, accrued)
+        observed = _inventory(daemon, speaker, target)['credits']
+        if observed not in (wallet, wallet + accrued):
+            return False, f'{speaker}: payout needs review on {display}.'
+        snapshot = _export(daemon, speaker) if observed != wallet else None
+        with _transaction(manager):
+            current = current_holder()
+            if current.get('pending_payout') != receipt:
+                return False, f'{speaker}: payout needs review on {display}.'
+            current.pop('pending_payout')
+            if observed == wallet:
+                current['accrued_credits'] += accrued
+                manager._save_unlocked()
+                return False, f'{speaker}: payout failed. Credits preserved on {display}.'
+            history = manager.data['payout_history']
+            history.append(dict(vendor_id=vid, vendor_name=display, owner=speaker, amount=accrued,
+                                collected_at=ts, payout_id=receipt['id']))
+            manager.data['payout_history'] = history[-200:]
+            if snapshot:
+                manager.cluster_store.save_player_vault_unlocked(speaker, *snapshot)
+            manager._save_unlocked()
+        if snapshot and speaker in daemon.players:
+            daemon.players[speaker].update(owner_token=snapshot[0], vault_b64=snapshot[1])
+    except Exception:
+        manager._load_unlocked(recover=False)
+        return False, f'{speaker}: payout needs review on {display}.'
+    return True, ''
+
+
+def _deliver_once(manager, daemon, row, buyer, target, before, paid, count, deliver):
+    # Crafting uses the same store. A failed receipt must roll its locker change back too.
+    locker = (row.get('metadata') or {}).get('craft_kind') in ('subcomponent', 'essence', 'schematic')
+    with _transaction(manager) if locker else nullcontext():
+        try:
+            deliver(daemon, buyer, target, row['resref'], row.get('metadata'))
+        except (RuntimeError, OSError):
+            pass  # A dropped reply does not establish whether the item was granted.
+        observed = _observe(daemon, buyer, target, row)
+        if observed == (paid, count):
+            return False
+        if observed != (paid, count + 1):
+            raise ValueError('Unexpected inventory change')
+        after = _export(daemon, buyer)
+        if before and (after[0] != before[0] or after[1] == before[1]):
+            raise ValueError('Buyer vault did not confirm a change')
+        row['purchase']['outcome'] = 'delivered'
+        try:
+            _record(manager, daemon, row, 'delivered', after)
+        except (OSError, sqlite3.OperationalError):
+            # Only retry the SQLite write, never the engine action.
+            _record(manager, daemon, row, 'delivered', after)
+    return True
+
+
+def purchase(manager, daemon, row, buyer, target, price, fee, pct, ts, slots, deliver):
+    lid = row['listing_id']
+    kind = (row.get('metadata') or {}).get('craft_kind')
+    if kind in ('subcomponent', 'essence', 'schematic'):
+        if getattr(getattr(daemon, 'craft_mgr', None), 'cluster_store', None) is not manager.cluster_store:
+            return False, f'{buyer}: crafting storage unavailable. No payment attempted.'
+    try:
+        wallet, count = _observe(daemon, buyer, target, row)
+        if wallet < price:
+            return False, f"{buyer}: need {price} cr for {row['name']} (you have {wallet} cr)."
+        before = _export(daemon, buyer)
+    except Exception:
+        return False, f'{buyer}: cannot confirm your wallet or character. No payment attempted.'
+
+    receipt = dict(id=uuid4().hex, buyer=buyer, at=ts, price=price, fee=fee,
+                   slots=slots, wallet=wallet, quantity=count)
+    row['purchase'] = receipt
+    try:
+        _record(manager, daemon, row, 'purchase_pending', before)
+    except Exception:
+        manager._load_unlocked(recover=False)
+        return False, f'{buyer}: cannot reserve {lid}. No payment attempted.'
+
+    pending = f'{buyer}: purchase {lid} needs review. The listing is on hold.'
+    try:
+        _move_credits(daemon, target, -price)
+        paid = wallet - price
+        observed = _observe(daemon, buyer, target, row)
+        if observed == (wallet, count):
+            receipt['outcome'] = 'declined'
+            _record(manager, daemon, row, 'listed', before)
+            return False, f'{buyer}: payment failed. No credits deducted.'
+        if observed != (paid, count):
+            return False, pending
+
+        try:
+            delivered = _deliver_once(manager, daemon, row, buyer, target, before, paid, count, deliver)
+        except Exception:
+            # Re-read both stores after rollback. Compensate only a confirmed missing item.
+            manager._load_unlocked(recover=False)
+            if manager.data['listings'][lid]['status'] != 'purchase_pending':
+                raise
+            if _observe(daemon, buyer, target, row) != (paid, count):
+                raise
+            delivered = False
+        if not delivered:
+            _move_credits(daemon, target, price)
+            if _observe(daemon, buyer, target, row) != (wallet, count):
+                return False, pending
+            receipt['outcome'] = 'refunded'
+            _record(manager, daemon, row, 'listed', _export(daemon, buyer))
+            return False, f'{buyer}: delivery failed — refunded {price} cr.'
+        settle_deliveries(manager)
+    except Exception as err:
+        manager._load_unlocked(recover=False)
+        log = getattr(daemon, '_log_admin', None)
+        if log:
+            log(f'[VENDOR] {lid} {receipt["id"]} requires reconciliation ({type(err).__name__})')
+        return False, pending
+    if manager.data['listings'][lid]['status'] != 'sold_player':
+        return False, pending
+    return True, (f"[VENDOR] {buyer} bought {row['name']} from {row['owner']} for {price} cr "
+                  f"({pct}% tax={fee} cr, owner payout queued: {price - fee} cr).")

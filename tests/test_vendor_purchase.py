@@ -1,0 +1,257 @@
+"""STAB-2. Faults at the shared store and live inventory boundaries."""
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+import pytest
+
+import test_mmo_vendors as fixtures
+from kotor_player2.mmo_vendors import VendorManager
+
+ITEM = 'g_i_medeqpmnt01'
+
+
+@pytest.fixture
+def shop(tmp_path):
+    host, daemon = fixtures.MmoVendorsTests()._make_daemon(tmp_path)
+    seller = host.clients[0]
+    host.bags['Revan'].append(dict(resref=ITEM, name='Medpac', stack=1, equipped=False))
+    shop = daemon.vendor_mgr
+    assert shop.rent_shelf(daemon, seller, 'Revan')[0]
+    assert shop.consign_item(daemon, seller, 'Revan', ITEM, 400)[0]
+    return host, daemon, shop
+
+
+def buy(shop, index=1):
+    host, daemon, manager = shop
+    client = host.clients[index]
+    return manager.buy_from_vendor(daemon, client, client['name'], 'L0001')
+
+
+def balance(host):
+    return (host.wallets['Bastila'], sum(i.get('stack', 1) for i in host.bags['Bastila']
+                                       if i['resref'] == ITEM))
+
+
+def test_storage_outage_does_not_charge_or_deliver(shop):
+    host, _, manager = shop
+    before = balance(host)
+    with patch.object(manager, '_save_unlocked', side_effect=OSError('disk full')):
+        assert not buy(shop)[0]
+    assert balance(host) == before
+    assert manager.data['listings']['L0001']['status'] == 'listed'
+    assert buy(shop)[0]
+    assert balance(host) == (before[0] - 400, before[1] + 1)
+
+
+def test_missing_refund_must_not_be_reported_or_resold(shop):
+    host, daemon, manager = shop
+    host.skip_grant_resrefs.add(ITEM)
+    original = daemon._sandbox_op
+
+    def no_refund(op, *args):
+        if op == 'grant' and args[2] == 400:
+            raise RuntimeError('offline')
+        return original(op, *args)
+
+    with patch.object(daemon, '_sandbox_op', no_refund):
+        ok, message = buy(shop)
+    assert not ok and 'refunded' not in message.lower()
+    reopened = VendorManager(manager.server_dir)
+    assert reopened.prune_terminal_listings_unlocked(retention_sec=0, max_terminal=0) == 0
+    assert reopened.data['listings']['L0001']['status'] == 'purchase_pending'
+    assert not reopened.browse_vendor_stock('hub_tar_m02aa')
+    assert not buy(shop, 2)[0]
+
+
+def test_reopen_after_delivery_before_seller_settlement(shop):
+    host, _, manager = shop
+    before = balance(host)
+    save = manager._save_unlocked
+
+    def reject_final():
+        if manager.data['listings']['L0001']['status'] == 'sold_player':
+            raise OSError('ledger unavailable')
+        save()
+
+    with patch.object(manager, '_save_unlocked', reject_final):
+        assert not buy(shop)[0]
+    for _ in range(2):
+        reopened = VendorManager(manager.server_dir)
+        assert reopened.data['listings']['L0001']['status'] == 'sold_player'
+        assert reopened.data['shelves']['hub_tar_m02aa']['revan']['accrued_credits'] == 380
+        assert reopened.cluster_store.load_player_vault('Bastila')[1]
+    assert not buy(shop)[0]
+    assert balance(host) == (before[0] - 400, before[1] + 1)
+
+
+@pytest.mark.parametrize('phase', ['debit', 'delivery', 'refund'])
+def test_lost_reply_must_not_repeat_a_completed_action(shop, phase):
+    host, daemon, _ = shop
+    original = daemon._sandbox_op
+    before = balance(host)
+    if phase == 'refund':
+        host.skip_grant_resrefs.add(ITEM)
+
+    def drop_reply(op, *args):
+        result = original(op, *args)
+        if op == 'grant' and args[2] == {'debit': -400, 'delivery': 0, 'refund': 400}[phase]:
+            raise RuntimeError('reply lost')
+        return result
+
+    with patch.object(daemon, '_sandbox_op', drop_reply):
+        ok, message = buy(shop)
+    if phase == 'refund':
+        assert not ok and 'refunded' in message and balance(host) == before
+    else:
+        assert ok, message
+        assert balance(host) == (before[0] - 400, before[1] + 1)
+
+
+def test_two_buyers_only_one_payment(shop):
+    host, _, manager = shop
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda i: buy(shop, i), [1, 2]))
+    assert sum(ok for ok, _ in results) == 1
+    assert host.wallets['Bastila'] + host.wallets['Carth'] == 9600
+    assert manager.data['shelves']['hub_tar_m02aa']['revan']['accrued_credits'] == 380
+
+
+def test_receipt_retry_only_retries_storage(shop):
+    host, _, manager = shop
+    save = manager._save_unlocked
+    before = balance(host)
+    failures = []
+
+    def interrupt_receipt():
+        if manager.data['listings']['L0001']['status'] == 'delivered' and not failures:
+            failures.append(True)
+            raise OSError('interrupted write')
+        save()
+
+    with patch.object(manager, '_save_unlocked', interrupt_receipt):
+        assert buy(shop)[0]
+    assert failures
+    assert balance(host) == (before[0] - 400, before[1] + 1)
+    reopened = VendorManager(manager.server_dir)
+    assert reopened.get_owner_ledger('Revan')['accrued_credits'] == 380
+
+
+def test_crafting_rollback_when_receipt_unwritable(shop):
+    host, daemon, manager = shop
+    row = manager.data['listings']['L0001']
+    row['metadata'] = dict(craft_kind='essence', essence_id='keen_edge')
+    manager._save_unlocked()
+    save = manager._save_unlocked
+
+    def reject_receipt():
+        if manager.data['listings']['L0001']['status'] == 'delivered':
+            raise OSError('disk full')
+        save()
+
+    with patch.object(manager, '_save_unlocked', reject_receipt):
+        assert not buy(shop)[0]
+    reopened = VendorManager(manager.server_dir)
+    crafting = reopened.cluster_store.load_crafting() or {}
+    record = crafting.get('players', {}).get('bastila', {})
+    assert not record.get('essences', {}).get('keen_edge')
+    assert host.wallets['Bastila'] == 5000
+    assert reopened.data['listings']['L0001']['status'] == 'listed'
+
+
+def test_payout_reply_lost_cannot_be_collected_twice(shop):
+    host, daemon, manager = shop
+    assert buy(shop)[0]
+    before = host.wallets['Revan']
+    original = daemon._sandbox_op
+
+    def lose_reply(op, *args):
+        result = original(op, *args)
+        if op == 'grant':
+            raise RuntimeError('reply lost')
+        return result
+
+    with patch.object(daemon, '_sandbox_op', lose_reply):
+        assert manager.collect_earnings(daemon, host.clients[0], 'Revan')[0]
+    assert not manager.collect_earnings(daemon, host.clients[0], 'Revan')[0]
+    assert host.wallets['Revan'] == before + 380
+
+
+def test_wrong_live_identity_cannot_be_charged(shop):
+    host, daemon, manager = shop
+    assert not manager.buy_from_vendor(daemon, host.clients[2], 'Bastila', 'L0001')[0]
+    assert host.wallets['Carth'] == 5000
+
+
+def test_stale_managers_do_not_both_reserve(shop):
+    from threading import Barrier
+    host, daemon, manager = shop
+    second = VendorManager(manager.server_dir)
+    gate = Barrier(2)
+    original = daemon._sandbox_op
+
+    def align(op, *args):
+        result = original(op, *args)
+        if op == 'vault_export' and host.wallets[args[0]] == 5000:
+            gate.wait(timeout=5)
+        return result
+
+    with patch.object(daemon, '_sandbox_op', align), ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(buy, shop, 1), pool.submit(buy, (host, daemon, second), 2)]
+        assert sum(f.result()[0] for f in results) == 1
+    assert host.wallets['Bastila'] + host.wallets['Carth'] == 9600
+
+
+def test_stale_managers_cannot_both_pay_seller(shop):
+    from threading import Barrier
+    host, daemon, manager = shop
+    assert buy(shop)[0]
+    before = host.wallets['Revan']
+    second = VendorManager(manager.server_dir)
+    gate = Barrier(2)
+    original = daemon._sandbox_op
+
+    def align(op, *args):
+        result = original(op, *args)
+        if op == 'inventory' and result['credits'] == before:
+            gate.wait(timeout=5)
+        return result
+
+    with patch.object(daemon, '_sandbox_op', align), ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(m.collect_earnings, daemon, host.clients[0], 'Revan') for m in (manager, second)]
+        assert sum(f.result()[0] for f in results) == 1
+    assert host.wallets['Revan'] == before + 380
+
+
+def test_separate_crafting_storage_refuses_before_debit(shop, tmp_path):
+    from kotor_player2.mmo_crafting import CraftingManager
+    host, daemon, manager = shop
+    manager.data['listings']['L0001']['metadata'] = dict(craft_kind='essence', essence_id='keen_edge')
+    manager._save_unlocked()
+    daemon.craft_mgr = CraftingManager(tmp_path / 'other')
+    with patch.object(daemon, '_sandbox_op', wraps=daemon._sandbox_op) as commands:
+        assert not buy(shop)[0]
+        commands.assert_not_called()
+    assert host.wallets['Bastila'] == 5000
+    assert manager.data['listings']['L0001']['status'] == 'listed'
+
+
+def test_listing_and_seller_snapshot_commit_together(shop):
+    import base64
+    import json
+    host, _, manager = shop
+    reopened = VendorManager(manager.server_dir)
+    _, blob = reopened.cluster_store.load_player_vault('Revan')
+    assert json.loads(base64.b64decode(blob)) == [host.wallets['Revan'], host.bags['Revan']]
+    assert reopened.data['listings']['L0001']['status'] == 'listed'
+
+
+def test_renewal_preserves_unresolved_payout(shop):
+    host, daemon, manager = shop
+    before = host.wallets['Revan']
+    receipt = dict(id='interrupted', amount=380)
+    manager.data['shelves']['hub_tar_m02aa']['revan']['pending_payout'] = receipt
+    manager._save_unlocked()
+    assert not manager.rent_shelf(daemon, host.clients[0], 'Revan')[0]
+    reopened = VendorManager(manager.server_dir)
+    assert reopened.data['shelves']['hub_tar_m02aa']['revan']['pending_payout'] == receipt
+    assert host.wallets['Revan'] == before

@@ -113,6 +113,11 @@ class _CraftFakeHost:
                 spec = json.loads(base64.b64decode(parts[3]).decode('utf-8'))
                 self.menus.append((parts[2], spec))
                 return {'ok': True, 'output': [json.dumps({'ok': True})]}
+            if op == 'vault_export':
+                pn = parts[2]
+                data = json.dumps([self.wallets[pn], self.bags[pn]]).encode()
+                record = dict(name=pn, token='123', b64=base64.b64encode(data).decode())
+                return dict(ok=True, output=[json.dumps(dict(ok=True, players=[record]))])
             if op == 'inventory':
                 c = self._find_client(parts[2])
                 if not c:
@@ -267,7 +272,8 @@ class MmoCraftingTests(unittest.TestCase):
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, td, cfg, seed=77)
         daemon.messages = []
         daemon._say = lambda txt: daemon.messages.append(str(txt))
-        daemon.craft_mgr = craft_mod.CraftingManager(td, server_seed=77, lock=daemon.shared_players_lock)
+        # Keep the manager created by the daemon. Purchases and crafting share a transaction.
+        assert daemon.craft_mgr.cluster_store is daemon.vendor_mgr.cluster_store
         return host, daemon
 
     def test_craft1_planetary_survey_harvest_cooldown_and_bag_cap(self):
