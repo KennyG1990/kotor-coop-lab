@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import time
-from .. import settings_page
+from .. import sandbox, settings_page
 
 from .menu_actions import _BoundMenuActions
 
@@ -183,37 +183,51 @@ class RemoteMenusMixin:
             self.last_give_error = f'send_menu {client_ref}: {err}'
             return False
 
-    def redirect_guest(self, client_or_name, target_addr):
+    def redirect_guest(self, client_or_name, target_addr, *, prepared_name=None):
         gname = None
         try:
             net = self.host.state('netstatus')
             for c in (net or {}).get('clients') or ():
                 if str(c.get('id')) == str(client_or_name) or str((c.get('guest') or {}).get('name') or c.get('name') or '').lower() == str(client_or_name).lower():
                     gname = (c.get('guest') or {}).get('name') or c.get('name')
-                    if isinstance(c.get('id'), int):
-                        self._pending_menus.pop(int(c['id']), None)
-                        self._last_hud_sent.pop(int(c['id']), None)
                     break
         except Exception:
             pass
+        if prepared_name is not None and gname != prepared_name:
+            return False
         if gname is None and str(client_or_name) in self.players:
             gname = str(client_or_name)
-        if gname:
+        if gname and prepared_name is None:
             self.sync_vault_snapshots(filter_name=gname)
-            self._dirty_players.add(gname)
-            had_hidden = gname in self.hidden_spawns
-            prec = self.players.get(gname)
-            if isinstance(prec, dict):
-                fq = prec.get('active_faction_quest')
-                if isinstance(fq, dict) and (fq.get('is_hidden') or had_hidden):
-                    prec['active_faction_quest'] = None
-            self._save_players(names=[gname])
+
+        # Persist departure before the destination reads it, but undo it on a refused redirect.
+        player = self.players.get(gname)
+        previous = {}
+        if player is not None:
+            quest = player.get('active_faction_quest')
+            if isinstance(quest, dict) and (quest.get('is_hidden') or gname in self.hidden_spawns):
+                previous['active_faction_quest'] = quest
+                player['active_faction_quest'] = None
+            if sandbox.is_ship_zone(self.zone.zone_id) and player.get('visiting_ship_owner'):
+                previous['visiting_ship_owner'] = player['visiting_ship_owner']
+                player['visiting_ship_owner'] = ''
+        ok = False
         try:
+            if gname:
+                self._save_players(names=[gname])
             res = self._sandbox_op('redirect', client_or_name, target_addr)
-            ok = bool(res.get('ok', True))
-            if ok and gname:
-                self._evict_player(gname, transferring=True)
-            return ok
+            ok = res.get('ok') is True
         except RuntimeError as err:
             self.last_give_error = str(err)
-            return False
+        finally:
+            if not ok and previous:
+                player.update(previous)
+                self._dirty_players.add(gname)
+                self._save_players(names=[gname])
+        if ok and gname:
+            try:
+                self._evict_player(gname, transferring=True)
+            except Exception as err:
+                # The native redirect is committed. Cancelling its route would strand the guest.
+                self.last_give_error = f'redirect cleanup failed: {type(err).__name__}'
+        return ok

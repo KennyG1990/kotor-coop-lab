@@ -435,8 +435,9 @@ class TransitAndHudMixin:
 
     def expect_player_phase(self, player_name: str, phase_id: int) -> bool:
         try:
-            self._sandbox_op('phase', 'expect', str(player_name), int(phase_id))
-            return True
+            reply = self._sandbox_op('phase', 'expect', str(player_name), int(phase_id))
+            return (reply.get('ok') is True and reply.get('player') == player_name
+                    and reply.get('phase_id') == phase_id)
         except RuntimeError:
             return False
 
@@ -1166,18 +1167,16 @@ class TransitAndHudMixin:
             self._dirty_players.add(speaker)
         elif sandbox_mod.is_ship_zone(self.zone.zone_id):
             prec = self._ensure_player(speaker, mark_dirty=True)
-            prec['ship_planet'] = zid if zid in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
-            prec['visiting_ship_owner'] = ''
+            if self.transfer_callback is None or guest_entry is None:
+                prec['ship_planet'] = zid if zid in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
+                prec['visiting_ship_owner'] = ''
             self._dirty_players.add(speaker)
             action_msg = f"disembarking at {sandbox_mod.ZONE_BY_ID[zid].label}"
         else:
             prec = self._ensure_player(speaker)
             action_msg = f"taking local transit to {sandbox_mod.ZONE_BY_ID[zid].label}"
         if self.transfer_callback is not None and guest_entry is not None:
-            self._despawn_personal_champion(speaker)
-            fq = prec.get('active_faction_quest')
-            if isinstance(fq, dict) and fq.get('is_hidden'):
-                prec['active_faction_quest'] = None
+            # Only redirect_guest and successful eviction may retire source encounters.
             self._dirty_players.add(speaker)
             self._save_players()
             if sandbox_mod.is_ship_zone(self.zone.zone_id):

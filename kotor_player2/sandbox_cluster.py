@@ -27,6 +27,7 @@ import subprocess
 import threading
 import time
 
+from .mmo_server.handoff import HandoffRefused, prepare_character, require_connected
 from . import (
     ailive_cards as ailive_cards_mod,
     ailive_councils as ailive_councils_mod,
@@ -1313,18 +1314,32 @@ class SandboxClusterCoordinator:
 
         dest['last_occupied_at'] = now
         cid = guest_entry.get('id')
-        # Sync & push authoritative character vault snapshot to destination BEFORE redirecting client
+        authoritative = self.config.authoritative_vault
         try:
-            source_daemon.sync_vault_snapshots()
-            dest['daemon'].import_player_vault(gname)
-        except Exception:
-            pass
-        if sandbox_mod.is_ship_zone(zid):
-            try:
+            if authoritative:
+                prepare_character(source_daemon, dest['daemon'], gname, cid)
+            else:
+                # Optional seeding for hosts that allow client-owned characters.
+                try:
+                    source_daemon.sync_vault_snapshots()
+                    dest['daemon'].import_player_vault(gname)
+                except Exception as exc:
+                    self._record_error(dest_key, 'optional_vault', type(exc).__name__)
+            if sandbox_mod.is_ship_zone(zid):
                 sinfo = source_daemon._ship_instance_for(gname, refresh_owner=True)
-                dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
-            except Exception:
-                pass
+                if not dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id'])):
+                    raise HandoffRefused('Ship phase not confirmed')
+        except Exception as exc:
+            if mux_reserved is not None:
+                self._udp_mux.cancel_transfer(*mux_reserved[:3], transfer_nonce=mux_reserved[3])
+            reason = str(exc) if isinstance(exc, HandoffRefused) else type(exc).__name__
+            self._record_error(dest_key, 'character_handoff', reason)
+            try:
+                require_connected(source_daemon, gname, cid)
+                source_daemon._sandbox_op('say_to', cid, '[TRAVEL] Transfer cancelled. Your character could not be confirmed. Please retry.')
+            except Exception as notice:
+                self._record_error(dest_key, 'handoff_notice', type(notice).__name__)
+            return False
 
         redirect_target = (
             f'{self.config.public_host}:{target_port}'
@@ -1337,7 +1352,11 @@ class SandboxClusterCoordinator:
         with self._boot_lock:
             self._expected_shard_for_player[gname.lower()] = dest_key
             self._expected_shard_expiry[gname.lower()] = now + 120.0
-        ok = source_daemon.redirect_guest(tref, redirect_target)
+        try:
+            ok = source_daemon.redirect_guest(tref, redirect_target, prepared_name=gname if authoritative else None)
+        except Exception as exc:
+            self._record_error(dest_key, 'redirect', type(exc).__name__)
+            ok = False
         if not ok:
             if mux_reserved is not None and self._udp_mux is not None:
                 self._udp_mux.cancel_transfer(
@@ -1423,17 +1442,7 @@ class SandboxClusterCoordinator:
                 allow_defer = True
             src_d = item['source_daemon']
             g_ent = item['guest_entry']
-            gname = item['gname']
-            # Refresh guest entry if player moved/rebound id on source shard before shard boot finished
-            try:
-                live_g = src_d._find_guest_by_name(
-                    (self.shards.get(getattr(src_d, 'shard_key', ''), {}) or {}).get('last_clients') or (),
-                    gname,
-                )
-                if isinstance(live_g, dict):
-                    g_ent = live_g
-            except Exception:
-                pass
+            # A delayed request belongs to its original connection, even after a same-name rejoin.
             self._complete_player_transfer(
                 src_d,
                 g_ent,

@@ -120,6 +120,7 @@ class OpsGroupsAndScalingTest(unittest.TestCase):
 
             # 17th player on danm14aa spills cleanly onto horizontal overflow `danm14aa#2`
             src_guest = {'id': 99, 'name': 'Traveller17', 'guest': {'id': 299, 'name': 'Traveller17'}, 'address': '127.0.0.1:40099'}
+            gw['daemon'].host.clients = [src_guest]
             ok = coord.request_player_transfer(gw['daemon'], src_guest, 'danm14aa')
             self.assertTrue(ok)
             self.assertIn('danm14aa#2', coord.shards)

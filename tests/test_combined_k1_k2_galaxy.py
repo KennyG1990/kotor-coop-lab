@@ -58,15 +58,30 @@ class _FakeDaemon:
         self.port = port
         self.redirects = []
         self.vault_imports = []
+        self.players = {}
         self.boss = None
         self.camps = ()
         self.patrols = ()
         self.events = []
-        self.host = None
+        self.host = mock.Mock()
+        self.host.state.return_value = {'clients': [{'id': 2, 'guest': {'name': 'Hero'}}]}
         self.hub_legends = {}
         self.roaming_bots = {}
         self.quest_broker = None
         self.quest_actors = ()
+
+    def _ensure_player(self, name, mark_dirty=False):
+        return {}
+
+    def _save_players(self, names, write_vaults):
+        assert write_vaults and names == ['Hero']
+
+    def _sandbox_op(self, op, name, *args):
+        if op == 'vault_export':
+            return dict(ok=True, players=[dict(name=name, token='123', b64='AAAA')])
+        assert op == 'vault_import' and args == ('123', 'AAAA')
+        self.vault_imports.append(name)
+        return dict(ok=True, name=name, token=args[0])
 
     def sync_vault_snapshots(self):
         return None
@@ -77,7 +92,7 @@ class _FakeDaemon:
     def expect_player_phase(self, name: str, phase: int):
         return None
 
-    def redirect_guest(self, tref: str, target: str) -> bool:
+    def redirect_guest(self, tref: str, target: str, *, prepared_name=None) -> bool:
         self.redirects.append((tref, target))
         return True
 

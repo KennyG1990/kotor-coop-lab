@@ -98,6 +98,12 @@ class _CountingFakeHost:
                 return {'ok': True, 'output': [f'{{"ok":true,"id":{self.next_id},"maxhp":120}}']}
             if op in ('safe_point',):
                 return {'ok': True, 'output': [f'{{"ok":true,"x":{args[0]},"y":{args[1]},"z":{args[2]}}}']}
+            if op == 'vault_export':
+                rows = [dict(name=c['name'], token=str(c['id']), b64='AAAA') for c in self.clients
+                        if not args or c['name'] == args[0]]
+                return dict(ok=True, output=[json.dumps(dict(ok=True, players=rows))])
+            if op == 'vault_import':
+                return dict(ok=True, output=[json.dumps(dict(ok=True, name=args[0], token=args[1]))])
             if op == 'redirect':
                 return {'ok': True, 'output': ['{"ok":true}']}
             if op == 'chat_poll':
