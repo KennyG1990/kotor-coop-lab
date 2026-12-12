@@ -26,8 +26,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 
-import mmo_combined_k1_k2_poc_harness as poc_h  # noqa: E402
-import mmo_systematic_overhaul_harness as mmo_h  # noqa: E402
 from kotor_player2 import engine as eng_mod, sandbox_cluster as sbx_clu, sandbox_server as sbx_srv  # noqa: E402
 from kotor_player2.mmo_server import daemon_players as dp_mod  # noqa: E402
 from kotor_player2.profile import ProfileStore
@@ -77,6 +75,10 @@ def inventory_preserved(worlds):
 
 
 def main():
+    # The inventory invariant is also used by offline CI without the rendering stack.
+    import mmo_combined_k1_k2_poc_harness as poc_h
+    import mmo_systematic_overhaul_harness as mmo_h
+
     ap = argparse.ArgumentParser()
     ap.add_argument('--lab', required=True)
     ap.add_argument('--out', required=True)
