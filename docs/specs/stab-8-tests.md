@@ -3,11 +3,11 @@ id: STAB-8
 title: Separate useful regressions from obsolete scripts
 repo: kotor-unscripted
 milestone: v0.9.0-stabilization
-status: Todo
+status: In Progress
 labels: spec-sheet, repo:kotor-unscripted
 source_ref: tests/, tools/, tools/package.py
-commits: pending
-validation: Pending
+commits: 2fdea66
+validation: Partial, see #287
 ---
 
 # [STAB-8] Separate useful regressions from obsolete scripts
@@ -35,5 +35,9 @@ Reject removal of a unique failure case, indirectly imported fixture or referenc
 ## Validation
 
 Compare collection and package manifests before and after. Run tests/test_package.py and any replacement checks.
+
+## Candidate evidence
+
+No whole Python scripts in the inventory were exact duplicates. Two matching helper implementations now serve five existing tools. All 2,536 previously collected test IDs remain, plus a new package boundary test. The package allowlist is unchanged. A two-client restart test passed all 17 checks using the shared helper. No unique scenario was removed. A clean release package still needs integrated verification.
 
 Workflow v4, contract 1. Start from a12e5ea or reconcile the current base. Use isolated fixtures, hidden clients only and no paid calls. Retain sanitized evidence on the owning issue. Revert the isolated change on regression. Independent review and protected verification remain separate from builder checks.

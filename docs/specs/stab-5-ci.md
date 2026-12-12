@@ -3,11 +3,11 @@ id: STAB-5
 title: Make automated checks representative on Windows and Linux
 repo: kotor-unscripted
 milestone: v0.9.0-stabilization
-status: Todo
+status: In Progress
 labels: spec-sheet, repo:kotor-unscripted
 source_ref: .github/workflows/ci.yml, tests/test_diagnostics_and_crash_reporter.py
-commits: pending
-validation: Pending
+commits: c9018cd, 8b51395
+validation: Partial, see #282
 ---
 
 # [STAB-5] Make automated checks representative on Windows and Linux
@@ -35,5 +35,9 @@ Use disposable fixtures without credentials, live APIs, local game data or netwo
 ## Validation
 
 Compare the original five failures with fresh GitHub Actions results on the candidate. Include tests/test_spec_sheets.py.
+
+## Candidate evidence
+
+The first matrix run exposed a rendering dependency during inventory test collection. The offline comparison now imports without the rendering stack. Both Python jobs in [run 48988612064](https://github.com/KennyG1990/kotor-unscripted/actions/runs/48988612064) passed at 8b51395, including all five previous failures. Each recorded 157 passes, 27 subtests and one skip for the unstaged engine. The skipped library check passed separately against the staged Windows build. Later commits need their own integrated evidence.
 
 Workflow v4, contract 1. Start from a12e5ea or reconcile the current base. Use isolated fixtures, hidden clients only and no paid calls. Retain sanitized evidence on the owning issue. Revert the isolated change on regression. Independent review and protected verification remain separate from builder checks.

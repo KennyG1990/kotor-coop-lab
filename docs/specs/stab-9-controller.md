@@ -3,11 +3,11 @@ id: STAB-9
 title: Separate companion memory, personality and conversation code
 repo: kotor-unscripted
 milestone: v0.9.0-stabilization
-status: Todo
+status: In Progress
 labels: spec-sheet, repo:kotor-unscripted
 source_ref: controller.py, timeline.py, persona.py, talk.py
-commits: pending
-validation: Pending
+commits: 78d6c1e
+validation: Partial, see #288
 ---
 
 # [STAB-9] Separate companion memory, personality and conversation code
@@ -35,5 +35,9 @@ Check two companions, late responses after reload, a failed recall and no live A
 ## Validation
 
 Compare controller method signatures and run tests/test_timeline.py, tests/test_memory.py, tests/test_character_sheet.py and offline conversation and intent tests.
+
+## Candidate evidence
+
+The controller now spans 1,001 lines. Twelve modules own companion behavior, with a separate module for shared rules. The structural comparison covered all 205 methods. One controller still owns the runtime state. A source scan in the quest test now includes extracted modules. See #294 for the failed iteration and #283 for the subsequent save and reload checks. Further isolation of shared state remains open.
 
 Workflow v4, contract 1. Start from a12e5ea or reconcile the current base. Use isolated fixtures, hidden clients only and no paid calls. Retain sanitized evidence on the owning issue. Revert the isolated change on regression. Independent review and protected verification remain separate from builder checks.
