@@ -9,6 +9,7 @@ Serves `launcher_ui.html`, the 16-slide convention hype deck (`/slides/*`), and 
 """
 from dataclasses import asdict
 from datetime import date
+from functools import wraps
 import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -200,6 +201,16 @@ def create_desktop_shortcut(root):
         return False, f'Could not create shortcut: {error}'
 
 
+def _serialize_game_launch(method):
+    """Keep the running check, spawn and registration together for the shared game slot."""
+    @wraps(method)
+    def launch(self, *args, **kwargs):
+        # Preflight also takes the state lock. Keep status and heartbeat requests responsive.
+        with self._game_launch_lock:
+            return method(self, *args, **kwargs)
+    return launch
+
+
 class LauncherState:
     """Thread-safe state controller for the Launcher HTTP server."""
 
@@ -212,6 +223,7 @@ class LauncherState:
                  sandbox_server_dir=None, sandbox_loopback_only=False):
         self.root = Path(root).resolve()
         self._lock = threading.Lock()
+        self._game_launch_lock = threading.Lock()
         self._client_factory = client_factory
         self._balance_fn = balance_fn
         self._voice_client_factory = voice_client_factory
@@ -683,6 +695,7 @@ class LauncherState:
         chosen_label = model or 'Account Default'
         return dict(ok=True, message=f'OpenRouter verified & active ({chosen_label}).', preflight=pf)
 
+    @_serialize_game_launch
     def launch_game(self, *, allow_unverified_ai=False):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
@@ -724,6 +737,7 @@ class LauncherState:
             self.game_client_profile_dir = None
         return dict(ok=True, pid=proc.pid, message='Launching KotOR: Unscripted! Stepping aboard...')
 
+    @_serialize_game_launch
     def launch_sandbox(self, *, player_name='', class_key='guardian', zone_id=sandbox_mod.DEFAULT_HUB_ZONE_ID, bot_count=16):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
@@ -1480,6 +1494,7 @@ class LauncherState:
             'error_message': err_msg,
         }
 
+    @_serialize_game_launch
     def connect_sandbox_client(self, payload):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
