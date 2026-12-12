@@ -28,6 +28,20 @@ package = tool('package')
 companion = tool('companion')
 
 
+class PackageBoundary(unittest.TestCase):
+    def test_multiplayer_runtime_ships_without_test_clients(self):
+        def included(relative):
+            path = Path(relative)
+            return relative in package.FILES or any(path.is_relative_to(root) for root in package.TREES)
+
+        for name in ('tools/launcher.py', 'tools/sandbox_client.py', 'tools/sandbox_server.py',
+                     'play/fork/host/engine.exe', 'play/fork/join/engine.exe'):
+            self.assertTrue(included(name), name)
+        for name in ('tests/test_package.py', 'tools/hidden_clients.py', 'tools/mmo_crafting_live_probe.py',
+                     'tools/vendor_purchase_hidden_check.py', 'tools/mmo_conquest_headless_harness.py'):
+            self.assertFalse(included(name), name)
+
+
 class TheGameClientId(unittest.TestCase):
     def test_given_or_refused(self):
         self.assertEqual(package.game_client_id(GAME.upper()), GAME)
