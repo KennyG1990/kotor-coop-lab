@@ -719,9 +719,9 @@ class LauncherState:
             out_handle.close()
         with self._lock:
             self.game_proc = proc
-            self.game_client_name = player_name
-            safe_folder = ''.join(c if c.isalnum() or c in '-_' else '_' for c in player_name)
-            self.game_client_profile_dir = self.root / 'local' / 'sandbox-client' / safe_folder
+            # A companion game has no Persistent Galaxy client profile.
+            self.game_client_name = ''
+            self.game_client_profile_dir = None
         return dict(ok=True, pid=proc.pid, message='Launching KotOR: Unscripted! Stepping aboard...')
 
     def launch_sandbox(self, *, player_name='', class_key='guardian', zone_id=sandbox_mod.DEFAULT_HUB_ZONE_ID, bot_count=16):

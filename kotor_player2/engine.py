@@ -751,7 +751,7 @@ class GameBridge:
                 cls_list=cs.get('classes') if isinstance(cs,dict) else None
                 if isinstance(cls_list,list) and cls_list:
                     c1=cls_list[0]
-                    fields['LBL_CLASS1']=dict(visible=True,text=str(c1.get('name') or c1.get('class') or build['class_name'].title()))
+                    fields['LBL_CLASS1']=dict(visible=True,text=str(c1.get('name') or c1.get('class') or profile['build']['class_name'].title()))
                     fields['LBL_LEVEL1']=dict(visible=True,text=str(c1.get('level') or cs.get('level') or net['sheet']['level']))
                     if len(cls_list)>1:
                         c2=cls_list[1]
